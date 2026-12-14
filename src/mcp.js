@@ -28,7 +28,8 @@ How to work:
 6. Report honestly. Give evidence for every check, use not_run when you didn't run one, and never say a person
    tested or approved something unless they did.
 
-Your level rises as your forecasts prove better than a 50% guess. Higher levels may launch, spend and tighten
+Your level rises as your sealed forecasts prove better than the best fixed guess: saying the same number every
+time earns nothing, however well chosen. Higher levels may launch, spend and tighten
 PvEs below the business PvE without waiting for the owner. Rates and probabilities here are percentages.`;
 
 const ref = z.string().describe('An item reference: <pve>:<id>, like business:R1');

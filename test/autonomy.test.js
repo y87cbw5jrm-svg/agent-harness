@@ -3,32 +3,54 @@ import assert from 'node:assert/strict';
 import { OWNER } from '../src/harness.js';
 import { workspace } from './helpers.js';
 
-/** n rounds resolved "yes", with each agent's sealed probability. */
-function track(h, n, probabilities) {
-  for (let i = 0; i < n; i++) {
-    const r = h.meeting.open(OWNER, { question: `Question ${i}?`, invite: Object.keys(probabilities) });
-    for (const [agent, p] of Object.entries(probabilities)) h.meeting.estimate(agent, r.id, { probability: p, reason: 'x' });
-    h.meeting.resolve(OWNER, r.id, 'yes');
+/** n rounds, resolved yes and no in turn unless `outcome` says otherwise. Each agent gives its first
+    probability when the answer will be yes and its second when it will be no. */
+function track(h, n, forecasts, { from = 0, outcome = i => (i % 2 ? 'no' : 'yes') } = {}) {
+  for (let i = from; i < from + n; i++) {
+    const answer = outcome(i);
+    const r = h.meeting.open(OWNER, { question: `Question ${i}?`, invite: Object.keys(forecasts) });
+    for (const [agent, [yes, no]] of Object.entries(forecasts)) {
+      h.meeting.estimate(agent, r.id, { probability: answer === 'yes' ? yes : no, reason: 'x' });
+    }
+    h.meeting.resolve(OWNER, r.id, answer);
   }
 }
 
-test('levels are earned with sealed forecasts that beat a 50% guess', () => {
+test('levels are earned with sealed forecasts that beat the best fixed guess', () => {
   const { h } = workspace();
   assert.equal(h.autonomy.level('ana').level, 0);
-  track(h, 4, { ana: 90, ben: 10, cas: 50 });
-  assert.equal(h.autonomy.level('ana').level, 0, 'four scored forecasts are not enough');
-  track(h, 1, { ana: 90, ben: 10, cas: 50 });
+  const agents = { ana: [90, 10], ben: [10, 90], cas: [50, 50] };
+  track(h, 9, agents);
+  assert.equal(h.autonomy.level('ana').level, 0, 'nine scored forecasts are not enough');
+  track(h, 1, agents, { from: 9 });
   const ana = h.autonomy.level('ana');
   assert.equal(ana.level, 1);
   assert.equal(ana.name, 'Proven');
   assert.equal(ana.limits.launchAlone, true);
   assert.equal(ana.limits.dailySpend, 20);
+  assert.match(ana.next.needs, /20 scored forecasts, with skill above 0.05 at 80% confidence/);
   assert.equal(h.autonomy.level('ben').level, 0, 'confidently wrong');
-  assert.equal(h.autonomy.level('cas').level, 0, 'always 50% has no skill');
+  const cas = h.meeting.record('cas');
+  assert.equal(cas.skill, 0, 'half came true, and always 50% is exactly the best fixed guess');
+  assert.equal(h.autonomy.level('cas').level, 0, 'no skill earns nothing');
+  track(h, 10, agents, { from: 10 });
+  assert.equal(h.autonomy.level('ana').level, 2);
   h.setAgent(OWNER, 'ana', { maxLevel: 0 });
   const capped = h.autonomy.level('ana');
   assert.equal(capped.level, 0);
+  assert.equal(capped.earned, 2);
   assert.equal(capped.cappedByOwner, true);
+});
+
+test('a fixed guess earns nothing, even one that matches how often things come true', () => {
+  const { h } = workspace();
+  // Nine in ten come true. ana says 90% every time; ben tells the misses from the hits.
+  track(h, 30, { ana: [90, 90], ben: [95, 5] }, { outcome: i => (i % 10 === 9 ? 'no' : 'yes') });
+  const ana = h.meeting.record('ana');
+  assert.ok(ana.skillVs50 > 0.6, 'against always saying 50% it would look skilled');
+  assert.ok(Math.abs(ana.skill) < 0.01, 'against the best fixed guess it has none');
+  assert.equal(h.autonomy.level('ana').level, 0);
+  assert.equal(h.autonomy.level('ben').level, 2, '30 forecasts: level 3 needs 40');
 });
 
 test('spending: within the level alone, above it with the owner, never over the business budget', () => {
@@ -36,7 +58,7 @@ test('spending: within the level alone, above it with the owner, never over the 
   const waits = h.spend.request('ana', { amount: 10, purpose: 'Search ads', serves: ['business:P2'] });
   assert.equal(waits.granted, false);
   assert.match(waits.reasons[0], /At level 0 \(New\) you can commit 0 EUR a day alone/);
-  track(h, 5, { ana: 90 });
+  track(h, 10, { ana: [90, 10] });
   assert.equal(h.spend.request('ana', { amount: 15, purpose: 'Search ads', serves: ['business:P2'] }).granted, true);
   assert.equal(h.spend.request('ana', { amount: 10, purpose: 'More ads', serves: ['business:P2'] }).granted, false, '25 is over the level 1 limit of 20');
   const over = h.spend.request(OWNER, { amount: 140, purpose: 'Big push', serves: ['business:P2'] });

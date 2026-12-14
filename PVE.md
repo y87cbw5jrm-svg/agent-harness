@@ -34,11 +34,11 @@ An agent harness that people can use for their agents to build an autonomous bus
 6. [R6] No peeking: an A/B test's sample size is fixed when it is designed, agents never see interim results, and nobody decides before the planned sample.
    Check — test/experiments.test.js: "no peeking" and the tests that run to a decision.
 7. [R7] Guardrails come from every binding rate in the PvE and the PvEs above it. A version that breaks one with 99% confidence is stopped when the test caused it; a limit the product already breaks is reported, not blamed on the test.
-   Check — test/experiments.test.js: the guardrail tests.
+   Check — test/experiments.test.js: the guardrail tests; bench/ab.js measures how often tests get it wrong.
 8. [R8] Launches with false urgency or scarcity, confirmshaming, pre-ticked boxes, sneaking, hidden fees, hard cancelling, tracking without consent, marketing email without opt-in, or an AI without disclosure are blocked. Different prices, declared deadlines or stock, and anything that may reach minors go to the owner.
    Check — test/rules.test.js.
-9. [R9] Autonomy is earned and bounded. What an agent may launch and spend alone follows its level; the business budget holds even for the owner; the stop button pauses experiments and blocks launches and spending; a suspended agent can do nothing.
-   Check — test/autonomy.test.js and test/mcp.test.js.
+9. [R9] Autonomy is earned and bounded. A level needs sealed forecasts that beat the best fixed guess, shown with the policy's confidence, so a fixed guess or a lucky streak earns nothing. What an agent may launch and spend alone follows its level; the business budget holds even for the owner; the stop button pauses experiments and blocks launches and spending; a suspended agent can do nothing.
+   Check — test/autonomy.test.js and test/mcp.test.js; bench/autonomy.js measures who earns which level.
 10. [R10] Nobody can report that a person tested or approved something, unless the owner reports it.
    Check — test/autonomy.test.js: "tasks serve the PvE and report every binding check honestly".
 11. [R11] Every change is in an append-only log, and a change that fails leaves nothing behind.

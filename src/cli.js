@@ -28,7 +28,7 @@ Your decisions
   harness abort <experiment-id> --note "…"     end an experiment without a decision
   harness stop "reason"                        pause every experiment and all launches and spending
   harness resume
-  harness policy [set <key> <json>]            levels, daily limits per level, launchLevel, pveLevel, allowPriceTests, currency
+  harness policy [set <key> <json>]            levels, confidence, daily limits per level, launchLevel, pveLevel, allowPriceTests, currency
 
 Looking
   harness rounds | round <id> | experiments | experiment <id> | findings | log [--limit 30]

@@ -136,7 +136,7 @@ test('unmeasured guardrails are not a breach, and a limit the control breaks too
   assert.match(observations[0].summary, /already breaks business:R1/);
   const b = end.result.comparisons[0];
   assert.equal(b.guardrails[0].ok, true);
-  assert.equal(b.guardrails[0].note, 'The control breaks this limit too.');
+  assert.equal(b.guardrails[0].note, 'The control breaks this limit too, and this version is no worse.');
   assert.equal(end.result.winner, 'B');
 });
 
@@ -147,7 +147,7 @@ test('a version clearly worse than a control that also breaks the limit is still
   h.experiments.launch('ana', e.id);
   const end = feed(h, e.id, { A: { paid: 0.06, refunds: 0.08 }, B: { paid: 0.06, refunds: 0.4 } }, { clock });
   assert.equal(end.stopped, true);
-  assert.match(end.reason, /which breaks it too, but less/);
+  assert.match(end.reason, /against .* for the control\./);
 });
 
 test('only a draft can be revised; a blocked launch can be fixed', () => {

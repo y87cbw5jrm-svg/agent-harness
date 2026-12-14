@@ -1,16 +1,20 @@
 /* Earned autonomy. An agent's level comes from its Meeting track record: how many forecasts have been
-   scored and how much better they were than always saying 50%. The level sets what it may do without
+   scored and how surely they beat the best fixed guess (see trackRecord in meeting.js). A level needs
+   the skill to clear its bar with the policy's confidence, so a lucky streak isn't enough. The level
+   sets what it may do without
    asking: launch, spend up to a daily amount, and tighten or extend PvEs below the business one.
    Some things always need the owner, whatever the level. */
 import { need, OWNER, SYSTEM, dayOf, clean, list } from './util.js';
+import { normInv } from './stats.js';
 
 export const DEFAULT_POLICY = {
   levels: [
     { level: 0, name: 'New', minResolved: 0, minSkill: null },
-    { level: 1, name: 'Proven', minResolved: 5, minSkill: 0.05 },
-    { level: 2, name: 'Trusted', minResolved: 15, minSkill: 0.15 },
-    { level: 3, name: 'Autonomous', minResolved: 30, minSkill: 0.25 },
+    { level: 1, name: 'Proven', minResolved: 10, minSkill: 0 },
+    { level: 2, name: 'Trusted', minResolved: 20, minSkill: 0.05 },
+    { level: 3, name: 'Autonomous', minResolved: 40, minSkill: 0.1 },
   ],
+  confidence: 0.8,
   dailySpend: [0, 20, 100, 500],
   launchLevel: 1,
   pveLevel: 2,
@@ -28,6 +32,25 @@ export const ALWAYS_OWNER = [
   'Spending above the business budget in the PvE',
 ];
 
+/** The skill an agent has shown with the policy's confidence: its skill minus the uncertainty. */
+export function provenSkill(record, policy = DEFAULT_POLICY) {
+  if (record.skill == null) return null;
+  const confidence = policy.confidence ?? DEFAULT_POLICY.confidence;
+  return record.skill - (record.skillSE == null ? Infinity : normInv(confidence) * record.skillSE);
+}
+
+/** The highest level whose conditions the record meets, and every level below it. The proven skill
+    must be above the bar: a fixed guess that happens to equal the base rate shows exactly 0. */
+export function earnedLevel(record, policy = DEFAULT_POLICY) {
+  const proven = provenSkill(record, policy);
+  const qualifies = l => record.resolved >= l.minResolved && (l.minSkill == null || (proven != null && proven > l.minSkill));
+  let earned = 0;
+  for (const l of [...policy.levels].sort((a, b) => a.level - b.level)) {
+    if (qualifies(l)) earned = l.level; else break;
+  }
+  return earned;
+}
+
 export class Autonomy {
   constructor(h) { this.h = h; }
 
@@ -36,11 +59,7 @@ export class Autonomy {
     need(agent, `There is no agent "${agentId}".`, 'not_found');
     const policy = this.h.policy();
     const record = this.h.meeting.record(agentId);
-    const qualifies = l => record.resolved >= l.minResolved && (l.minSkill == null || (record.skill != null && record.skill >= l.minSkill));
-    let earned = 0;
-    for (const l of [...policy.levels].sort((a, b) => a.level - b.level)) {
-      if (qualifies(l)) earned = l.level; else break;
-    }
+    const earned = earnedLevel(record, policy);
     const level = agent.maxLevel != null ? Math.min(earned, agent.maxLevel) : earned;
     const info = policy.levels.find(l => l.level === level) || { name: String(level) };
     const next = policy.levels.find(l => l.level === earned + 1);
@@ -48,6 +67,7 @@ export class Autonomy {
       agent: agentId, model: agent.model, level, name: info.name, earned,
       cappedByOwner: level < earned,
       record,
+      provenSkill: provenSkill(record, policy),
       limits: {
         dailySpend: policy.dailySpend[level] ?? 0,
         currency: policy.currency,
@@ -56,7 +76,7 @@ export class Autonomy {
       },
       next: next ? {
         level: next.level, name: next.name,
-        needs: `${next.minResolved} scored forecasts${next.minSkill != null ? ` with skill of at least ${next.minSkill}` : ''}`,
+        needs: `${next.minResolved} scored forecasts${next.minSkill != null ? `, with skill above ${next.minSkill} at ${Math.round((policy.confidence ?? DEFAULT_POLICY.confidence) * 100)}% confidence` : ''}`,
       } : null,
     };
   }

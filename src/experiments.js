@@ -12,8 +12,13 @@ import { isRate, meets, formatMetric, parseMetric, REF } from './pve.js';
 import { checkLaunch } from './rules.js';
 
 const IDS = ['A', 'B', 'C', 'D'];
-const GUARD_MIN = 50;
-const GUARD_CONFIDENCE = 0.99;
+/* Guardrail settings. bench/ab.js measures what they do: see BENCHMARKS.md.
+   min            units a rate needs before it is judged
+   breach         confidence that a version breaks a limit, before it is stopped
+   controlWithin  one-sided confidence that the control meets the limit, so the version caused the breach
+   worse          one-sided confidence that the version is worse than the control, when the control doesn't
+                  clearly meet the limit */
+export const GUARDRAIL = { min: 50, breach: 0.99, controlWithin: 0.9, worse: 0.99 };
 
 function rate(value, name) {
   need(typeof value === 'number' && value > 0 && value < 100, `${name} is a percentage between 0 and 100.`);
@@ -304,41 +309,48 @@ export class Experiments {
 
   /** Is this rate beyond the limit, with 99% confidence? */
   confidentBreach(metric, r) {
-    if (!r.measured || r.n < GUARD_MIN) return false;
-    const [lo, hi] = wilson(r.x, r.n, GUARD_CONFIDENCE);
+    if (!r.measured || r.n < GUARDRAIL.min) return false;
+    const [lo, hi] = wilson(r.x, r.n, GUARDRAIL.breach);
     const op = metric.op;
     return op === '<=' || op === '<' ? lo > metric.value : op === '>=' || op === '>' ? hi < metric.value : lo > metric.value || hi < metric.value;
   }
 
-  /** Is the version's rate worse than the control's, with 99% confidence? */
-  clearlyWorse(metric, r, c) {
+  /** Is this rate within the limit, with the given one-sided confidence? */
+  confidentlyWithin(metric, r, level) {
+    if (!r.measured || r.n < GUARDRAIL.min) return false;
+    const [lo, hi] = wilson(r.x, r.n, 2 * level - 1);
+    const op = metric.op;
+    return op === '<=' || op === '<' ? hi <= metric.value : op === '>=' || op === '>' ? lo >= metric.value : false;
+  }
+
+  /** Is the version's rate worse than the control's? One-sided test at the given level. */
+  worseThan(metric, r, c, alpha = 0.05) {
     if (!(r.n > 0 && c.n > 0)) return false;
     const t = twoProportion(c.x, c.n, r.x, r.n);
     const op = metric.op;
     const worse = op === '<=' || op === '<' ? t.diff > 0 : op === '>=' || op === '>' ? t.diff < 0 : true;
-    return worse && t.p < 1 - GUARD_CONFIDENCE;
+    return worse && t.p / 2 < alpha;
   }
 
   /** A safety stop. A version is stopped when it breaks a guardrail with 99% confidence and the test
-      caused it: the control meets the limit, or the version is clearly worse than the control. When the
-      control breaks the limit too, the product already has the problem: that is reported once, as an
-      observation, and not blamed on the test. */
+      caused it: the control meets the limit (90%, one-sided), or the version is worse than the control
+      (99%, one-sided), or the control doesn't report the metric at all. While the control has too little
+      data, the check waits. When the control breaks the limit with 99% confidence, the product already
+      has the problem: that is reported once, as an observation. */
   watch(exp) {
     const control = exp.variants[0];
     for (const g of exp.guardrails) {
       const c = this.guardRate(exp, control.id, g);
+      if (this.confidentBreach(g.metric, c)) this.reportGap(exp, g, c, g.ref || 'an added guardrail');
       for (const v of exp.variants.slice(1)) {
         const r = this.guardRate(exp, v.id, g);
         if (!this.confidentBreach(g.metric, r)) continue;
+        if (c.measured && c.n < GUARDRAIL.min) continue;
+        if (c.measured && !this.confidentlyWithin(g.metric, c, GUARDRAIL.controlWithin) && !this.worseThan(g.metric, r, c, 1 - GUARDRAIL.worse)) continue;
         const label = g.ref || 'an added guardrail';
-        const controlBreaks = c.measured && c.n > 0 && !meets(g.metric, c.value);
-        if (controlBreaks) {
-          if (this.confidentBreach(g.metric, c)) this.reportGap(exp, g, c, label);
-          if (!this.clearlyWorse(g.metric, r, c)) continue;
-        }
-        const [lo, hi] = wilson(r.x, r.n, GUARD_CONFIDENCE);
+        const [lo, hi] = wilson(r.x, r.n, GUARDRAIL.breach);
         const reason = `Version ${v.id} breaks ${label} (${formatMetric(g.metric)}): ${percent(r.x / r.n)} measured, 99% interval ${percent(lo)} to ${percent(hi)}`
-          + (c.value != null ? `, against ${percent(c.value)} for the control${controlBreaks ? ', which breaks it too, but less' : ''}.` : '. The control hasn’t reported it.');
+          + (c.measured ? `, against ${percent(c.value)} for the control.` : '. The control doesn’t report it.');
         exp.status = 'stopped';
         exp.stop = { at: this.h.now(), by: SYSTEM, variant: v.id, guardrail: g.ref, reason };
         this.h.store.put('experiment', exp.id, exp, this.h.now());
@@ -374,8 +386,9 @@ export class Experiments {
     const direction = m.goal === 'decrease' ? -1 : 1;
     const control = exp.variants[0];
     const nA = this.units(exp, control.id), xA = exp.data[control.id].counts[m.name] || 0;
-    /* A version passes a guardrail when it meets the limit, or when the control breaks it too and the
-       version is no worse. Not measured: ok is null, and the summary says so. */
+    /* A version passes a guardrail when its measured rate meets the limit: binding means binding. When
+       the control's measured rate breaks the limit too, the version passes if it is no worse. Not
+       measured: ok is null, and the summary says so. */
     const guardrailCheck = v => exp.guardrails.map(g => {
       const r = this.guardRate(exp, v.id, g);
       const c = this.guardRate(exp, control.id, g);
@@ -383,9 +396,9 @@ export class Experiments {
       if (r.value != null) {
         ok = meets(g.metric, r.value);
         if (!ok && c.value != null && !meets(g.metric, c.value)) {
-          const worse = g.metric.op === '<=' || g.metric.op === '<' ? r.value > c.value : g.metric.op === '>=' || g.metric.op === '>' ? r.value < c.value : true;
-          ok = !worse;
-          note = 'The control breaks this limit too.';
+          const op = g.metric.op;
+          ok = op === '<=' || op === '<' ? r.value <= c.value : op === '>=' || op === '>' ? r.value >= c.value : false;
+          note = ok ? 'The control breaks this limit too, and this version is no worse.' : 'The control breaks this limit too, but this version is worse.';
         }
       }
       return { ref: g.ref, metric: formatMetric(g.metric), value: r.value == null ? null : +(r.value * 100).toFixed(2), control: c.value == null ? null : +(c.value * 100).toFixed(2), ok, ...(note ? { note } : {}) };

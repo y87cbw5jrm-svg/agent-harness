@@ -169,9 +169,10 @@ export class Meeting {
       if (round.state === 'round2') this.closeRound2(SYSTEM, roundId);
       round = this.get(roundId);
       const at = this.h.now();
+      const kind = questionKind(round);
       for (const e of this.estimates(roundId)) {
         const final = e.r2 ? e.r2.p : e.r1.p;
-        e.score = { outcome: o, round1: brier(e.r1.p, o), final: brier(final, o), at };
+        e.score = { outcome: o, round1: brier(e.r1.p, o), final: brier(final, o), kind, at };
         this.h.store.put('estimate', `${roundId}:${e.agent}`, e, at);
       }
       round.state = 'resolved';
@@ -266,29 +267,13 @@ export class Meeting {
       });
   }
 
-  /** One agent's record over its last `last` scored forecasts. Earned autonomy uses the sealed round 1
-      estimates only: they are the agent's own judgment. Round 2 comes after seeing everyone else's, so an
-      agent could score well there by copying the group. Skill compares with always saying 50%. */
+  /** One agent's record over its last `last` scored forecasts. See trackRecord. */
   record(agentId, { last = 50 } = {}) {
     const scored = this.h.store.all('estimate')
       .filter(e => e.agent === agentId && e.score)
       .sort((a, b) => a.score.at.localeCompare(b.score.at))
       .slice(-last);
-    const sealed = mean(scored.map(e => e.score.round1));
-    const after = mean(scored.map(e => e.score.final));
-    const baseRate = mean(scored.map(e => e.score.outcome));
-    const reference = baseRate == null ? null : baseRate * (1 - baseRate);
-    return {
-      agent: agentId,
-      resolved: scored.length,
-      brier: sealed,
-      skill: sealed == null ? null : 1 - sealed / 0.25,
-      skillVsBaseRate: sealed == null || !reference ? null : 1 - sealed / reference,
-      brierAfterReveal: after,
-      skillAfterReveal: after == null ? null : 1 - after / 0.25,
-      revealHelped: scored.filter(e => e.score.final < e.score.round1).length,
-      revealHurt: scored.filter(e => e.score.final > e.score.round1).length,
-    };
+    return { agent: agentId, ...trackRecord(scored.map(e => e.score)) };
   }
 
   /** Did talking help? Group answers before and after the reveal, on resolved rounds. */
@@ -302,6 +287,52 @@ export class Meeting {
       brierRound2: mean(rounds.map(r => r.groupScore.round2)),
     };
   }
+}
+
+/** Questions are compared with others of their kind: "will this version win", "will nothing win", or
+    anything else the owner resolves by hand. */
+export function questionKind(round) {
+  if (!round.link) return 'other';
+  return round.link.resolvesWhen === 'no_winner' ? 'no_winner' : 'winner';
+}
+
+/** A track record from scores ({ round1, final, outcome, kind }, oldest first).
+    skill: how much better the sealed round 1 forecasts were than the best fixed guess for the same
+    questions: always saying how often that kind of question came true (smoothed with Laplace's rule).
+    0 is no better, 1 is perfect, below 0 is worse. No fixed guess can show skill, however well it
+    matches the base rate: only telling what will happen from what won't counts. Earned autonomy uses
+    the sealed round only. Round 2 comes after seeing everyone else's, so copying the group earns
+    nothing. skillVs50 compares with always saying 50% instead. */
+export function trackRecord(scores) {
+  const sealed = mean(scores.map(s => s.round1));
+  const after = mean(scores.map(s => s.final));
+  const rates = {};
+  for (const s of scores) {
+    const k = s.kind || 'other';
+    rates[k] = rates[k] || { yes: 0, n: 0 };
+    rates[k].yes += s.outcome;
+    rates[k].n += 1;
+  }
+  const guess = k => (rates[k].yes + 1) / (rates[k].n + 2);
+  const refs = scores.map(s => brier(guess(s.kind || 'other'), s.outcome));
+  const reference = mean(refs);
+  const vs = (score, ref) => (score == null || !ref ? null : 1 - score / ref);
+  /* How sure is the skill? Its standard error, from the round-by-round gains over the fixed guess. */
+  const gains = scores.map((s, i) => refs[i] - s.round1);
+  const g = mean(gains);
+  const spread = gains.length > 1 ? Math.sqrt(gains.reduce((t, x) => t + (x - g) ** 2, 0) / (gains.length - 1)) : null;
+  return {
+    resolved: scores.length,
+    brier: sealed,
+    referenceBrier: reference,
+    skill: vs(sealed, reference),
+    skillSE: spread == null || !reference ? null : spread / Math.sqrt(gains.length) / reference,
+    skillVs50: vs(sealed, 0.25),
+    brierAfterReveal: after,
+    skillAfterReveal: vs(after, reference),
+    revealHelped: scores.filter(s => s.final < s.round1).length,
+    revealHurt: scores.filter(s => s.final > s.round1).length,
+  };
 }
 
 /** The estimate furthest from the median, at least 15 points away, with the strongest evidence. */

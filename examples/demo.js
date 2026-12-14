@@ -285,8 +285,9 @@ export async function runDemo({ out = 'harness-demo', quiet = false, seed = 10 }
   act(`Week ${week()} · Where the season ends`);
   for (const id of AGENTS) {
     const l = level(id);
-    say(`   ${id.padEnd(4)} ${MODELS[id].padEnd(7)} level ${l.level} ${l.name.padEnd(8)} ${String(l.record.resolved).padStart(2)} scored  sealed Brier ${l.record.brier.toFixed(3)}  skill ${l.record.skill >= 0 ? ' ' : ''}${l.record.skill.toFixed(2)}  (after the reveal ${l.record.skillAfterReveal.toFixed(2)})`);
+    say(`   ${id.padEnd(4)} ${MODELS[id].padEnd(7)} level ${l.level} ${l.name.padEnd(8)} ${String(l.record.resolved).padStart(2)} scored  sealed Brier ${l.record.brier.toFixed(3)}  skill ${l.record.skill >= 0 ? ' ' : ''}${l.record.skill.toFixed(2)}, proven ${l.provenSkill >= 0 ? ' ' : ''}${l.provenSkill.toFixed(2)}  (after the reveal ${l.record.skillAfterReveal.toFixed(2)})`);
   }
+  say(`   Skill: how much better than the best fixed guess. Proven: the skill with ${Math.round(h.policy().confidence * 100)}% confidence; levels use it.`);
   const team = h.meeting.teamRecord();
   say(`   The reveal helped the group answer in ${team.round2BeatRound1} of ${team.resolved} rounds and hurt it in ${team.round2WorseThanRound1} (group Brier ${team.brierRound1.toFixed(3)} before, ${team.brierRound2.toFixed(3)} after).`);
   const exps = h.store.all('experiment');

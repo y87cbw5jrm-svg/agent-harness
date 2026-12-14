@@ -12,7 +12,7 @@ test('the demo runs a season and tells the intended story', async () => {
     assert.deepEqual(s.levels, { ana: 1, ben: 0, cas: 0 }, 'the careful forecaster earns autonomy; overconfidence and hedging don’t');
     assert.equal(s.experiments[1].winner, 'B', 'the guided first week wins');
     assert.equal(s.experiments.filter(e => e.status === 'stopped').length, 1, 'one test stopped by a guardrail');
-    assert.ok(s.records.ben.skill < 0, 'overconfidence scores worse than a 50% guess');
+    assert.ok(s.records.ben.skill < 0, 'overconfidence scores worse than the best fixed guess');
     assert.ok(s.records.cas.skillAfterReveal > s.records.cas.skill, 'hedging, then copying the group, only helps after the reveal');
     assert.ok(s.events > 150);
     assert.ok(fs.existsSync(path.join(dir, 'report.html')));

@@ -69,7 +69,10 @@ test('scoring: Brier per estimate, levels use the sealed round only', () => {
   const ana = h.meeting.record('ana');
   assert.equal(ana.resolved, 1);
   assert.ok(Math.abs(ana.brier - 0.04) < 1e-9);
-  assert.ok(Math.abs(ana.skill - 0.84) < 1e-9);
+  assert.ok(Math.abs(ana.skillVs50 - 0.84) < 1e-9, '1 − 0.04/0.25');
+  assert.ok(Math.abs(ana.referenceBrier - 1 / 9) < 1e-9, 'the best fixed guess after one yes: 2/3');
+  assert.ok(Math.abs(ana.skill - 0.64) < 1e-9, '1 − 0.04/(1/9)');
+  assert.equal(ana.skillSE, null, 'one forecast says nothing about how sure the skill is');
   const cas = h.meeting.record('cas');
   assert.ok(Math.abs(cas.brier - 0.81) < 1e-9, 'the sealed 10% counts, not the 75% after the reveal');
   assert.ok(Math.abs(cas.brierAfterReveal - 0.0625) < 1e-9);

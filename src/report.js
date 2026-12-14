@@ -74,15 +74,15 @@ export function renderReport(h) {
     <p class="sub"><code>harness approve ${esc(a.id)}</code> or <code>harness reject ${esc(a.id)} --note "…"</code></p></div>`).join('')
     : '<p class="mut">Nothing. The agents are working within what they may do alone.</p>'}</section>`);
 
-  parts.push(`<section><h2>Agents</h2><div class="card scroll"><table><thead><tr><th>Agent</th><th>Model</th><th>Level</th><th>Scored</th><th>Brier, sealed</th><th>Skill</th><th>Skill after reveal</th><th>Alone, per day</th></tr></thead><tbody>
+  parts.push(`<section><h2>Agents</h2><div class="card scroll"><table><thead><tr><th>Agent</th><th>Model</th><th>Level</th><th>Scored</th><th>Brier, sealed</th><th>Skill</th><th>Skill, proven</th><th>Skill after reveal</th><th>Alone, per day</th></tr></thead><tbody>
     ${agents.map(a => {
-      if (a.status !== 'active') return `<tr><td>${esc(a.id)}</td><td>${esc(a.model)}</td><td colspan="6">${badge('suspended', 'red')}</td></tr>`;
+      if (a.status !== 'active') return `<tr><td>${esc(a.id)}</td><td>${esc(a.model)}</td><td colspan="7">${badge('suspended', 'red')}</td></tr>`;
       const l = h.autonomy.level(a.id);
       return `<tr><td><b>${esc(a.id)}</b></td><td>${esc(a.model)}</td><td>${badge(`${l.level} · ${l.name}`, ['grey', 'blue', 'green', 'green'][l.level] || 'green')}${l.cappedByOwner ? badge('capped', 'amber') : ''}</td>
-        <td class="n">${l.record.resolved}</td><td class="n">${num(l.record.brier)}</td><td class="n">${num(l.record.skill, 2)}</td><td class="n">${num(l.record.skillAfterReveal, 2)}</td>
+        <td class="n">${l.record.resolved}</td><td class="n">${num(l.record.brier)}</td><td class="n">${num(l.record.skill, 2)}</td><td class="n">${l.provenSkill == null || !Number.isFinite(l.provenSkill) ? '–' : num(l.provenSkill, 2)}</td><td class="n">${num(l.record.skillAfterReveal, 2)}</td>
         <td class="n">${l.limits.launchAlone ? 'launch · ' : ''}${l.limits.dailySpend} ${esc(l.limits.currency)}</td></tr>`;
     }).join('')}</tbody></table>
-    <p class="sub">Brier: (probability − outcome)², averaged; 0 is perfect, 0.25 is always saying 50%. Skill: how much better than always saying 50%. Levels use the sealed round 1 estimates only, so copying the group after the reveal earns nothing.</p></div></section>`);
+    <p class="sub">Brier: (probability − outcome)², averaged; 0 is perfect, 0.25 is always saying 50%. Skill: how much better than the best fixed guess, which always says how often such questions came true; 0 is no better, below 0 is worse. Proven: the skill with ${Math.round(h.policy().confidence * 100)}% confidence, which is what levels use. Levels use the sealed round 1 estimates only, so copying the group after the reveal earns nothing.</p></div></section>`);
 
   parts.push(`<section><h2>Programme of requirements</h2>${pveTree(h.pve.all()).map(({ doc, depth }) => {
     const items = (section, label) => doc[section].length ? `<p class="sub" style="margin-top:12px">${label}</p>${doc[section].map(it => {

@@ -96,6 +96,8 @@ export class Harness {
       need(key in DEFAULT_POLICY, `Unknown policy setting "${key}". Settings: ${Object.keys(DEFAULT_POLICY).join(', ')}.`);
       if (key === 'levels') {
         need(Array.isArray(value) && value.length && value.every((l, i) => l.level === i && Number.isInteger(l.minResolved)), 'levels is a list starting at level 0, each with minResolved and minSkill.');
+      } else if (key === 'confidence') {
+        need(typeof value === 'number' && value >= 0.5 && value < 1, 'confidence is a number from 0.5 to 1, like 0.8: how sure a level needs the skill to be.');
       } else if (key === 'dailySpend') {
         need(Array.isArray(value) && value.every(v => typeof v === 'number' && v >= 0), 'dailySpend is a list of amounts, one per level.');
       } else if (key === 'launchLevel' || key === 'pveLevel') {
