@@ -7,12 +7,13 @@ import { Pve } from './pve.js';
 import { Tasks } from './tasks.js';
 import { Meeting } from './meeting.js';
 import { Understand } from './understand.js';
-import { Experiments } from './experiments.js';
+import { Experiments, ENDED } from './experiments.js';
+import { Data, SOURCE_KINDS, FRESH_DAYS } from './data.js';
 import { Autonomy, Spend, DEFAULT_POLICY, ALWAYS_OWNER } from './autonomy.js';
 import { Approvals } from './approvals.js';
 import { checkLaunch } from './rules.js';
 
-export { HarnessError, OWNER, SYSTEM, DEFAULT_POLICY, ALWAYS_OWNER, checkLaunch };
+export { HarnessError, OWNER, SYSTEM, DEFAULT_POLICY, ALWAYS_OWNER, SOURCE_KINDS, FRESH_DAYS, checkLaunch };
 
 export class Harness {
   constructor({ path = ':memory:', now } = {}) {
@@ -23,6 +24,7 @@ export class Harness {
     this.meeting = new Meeting(this);
     this.understand = new Understand(this);
     this.experiments = new Experiments(this);
+    this.data = new Data(this);
     this.autonomy = new Autonomy(this);
     this.spend = new Spend(this);
     this.approvals = new Approvals(this);
@@ -102,10 +104,12 @@ export class Harness {
         need(Array.isArray(value) && value.every(v => typeof v === 'number' && v >= 0), 'dailySpend is a list of amounts, one per level.');
       } else if (key === 'launchLevel' || key === 'pveLevel') {
         need(Number.isInteger(value) && value >= 0, `${key} is a level number.`);
-      } else if (key === 'allowPriceTests') {
-        need(typeof value === 'boolean', 'allowPriceTests is true or false.');
+      } else if (key === 'allowPriceTests' || key === 'requireProfit') {
+        need(typeof value === 'boolean', `${key} is true or false.`);
       } else if (key === 'currency') {
         need(typeof value === 'string' && /^[A-Z]{3}$/.test(value), 'currency is a three-letter code, like EUR.');
+        const stored = this.store.moneyCurrency();
+        need(!stored || stored === value, `The money already imported is in ${stored}. Amounts can't be converted afterwards, so the currency stays.`, 'conflict');
       }
       next[key] = value;
     }
@@ -192,14 +196,23 @@ export class Harness {
 
   /* ---- overview ---- */
 
+  /** Applies what the clock decides: tests past their days end undecided. Called before every overview. */
+  tick() {
+    return this.store.tx(() => this.experiments.expire());
+  }
+
   status(actor) {
     this.requireActor(actor);
+    this.tick();
     const trace = this.pve.trace();
     const findings = this.understand.findings({ open: true }).map(f => ({ id: f.id, kind: f.kind, summary: f.summary }));
-    const experiments = this.experiments.list(actor).filter(e => !['concluded', 'stopped'].includes(e.status));
+    const experiments = this.experiments.list(actor).filter(e => !ENDED.includes(e.status));
+    const m = this.data.money({ days: 28 });
     const base = {
       workspace: (this.workspace() || {}).name,
       stopped: this.stopState(),
+      profit: { days: m.days, currency: m.currency, in: m.in, out: m.out, profit: m.profit, measured: m.measured, ...(m.note ? { note: m.note } : {}) },
+      sources: this.data.sources().map(s => ({ id: s.id, kind: s.kind, status: s.status, provides: s.provides, lastImport: s.lastImport, fresh: s.fresh })),
       pves: this.pve.list(),
       gaps: trace.summary,
       openFindings: findings,
@@ -219,7 +232,7 @@ export class Harness {
       waitingForYou: this.meeting.list(actor).filter(r => r.waitingForYou),
       yourRequests: this.approvals.list({ status: 'pending' }).filter(a => a.requestedBy === actor).map(a => ({ id: a.id, type: a.type, summary: a.summary, reasons: a.reasons })),
       alwaysOwner: ALWAYS_OWNER,
-      next: 'Seal any rounds waiting for you first. Then work on open findings and gaps: every task, experiment and euro must serve an item in the PvE.',
+      next: 'Seal any rounds waiting for you first. Then work on open findings and gaps: every task, experiment and euro must serve an item in the PvE. Only real-world data from the owner’s sources counts as progress, and profit is the gold standard.',
     };
   }
 }

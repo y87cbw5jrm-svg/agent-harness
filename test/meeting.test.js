@@ -108,6 +108,6 @@ test('a round linked to an experiment must be sealed before there is data', () =
   assert.throws(() => h.meeting.open('ana', { question: 'x', experiment: e.id, resolvesWhen: 'winner:A' }), /other than the control/);
   h.setPolicy(OWNER, { launchLevel: 0 });
   assert.equal(h.experiments.launch('ana', e.id).launched, true);
-  h.experiments.record('ana', e.id, { variant: 'A', exposures: 10, counts: { trial: 10 } });
+  h.data.ingest(OWNER, 'analytics', [{ at: h.now(), metric: 'trial', value: 10, experiment: e.id, version: 'A' }]);
   assert.throws(() => h.meeting.open('ana', { question: 'Will B win?', experiment: e.id }), /already has data/);
 });

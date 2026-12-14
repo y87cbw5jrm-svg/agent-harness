@@ -1,14 +1,16 @@
 /* A simulated business run by three scripted agents, to show every part of the harness working
    together. The agents are stand-ins with fixed styles, not language models: ana forecasts carefully,
    ben is overconfident and cas always hedges near 50%. Customers are simulated too: each version of
-   each test has a true conversion rate that the agents don't know. Real agents connect over MCP and
-   use the same calls (see README). */
+   each test has a true conversion rate that the agents don't know. Their data reaches the harness the
+   way real data does: through the owner's sources (analytics, payments, ads), imported once a day.
+   Nothing here is real, so nothing here counts as progress: that takes a real business's profit.
+   Real agents connect over MCP and use the same calls (see README). */
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Harness, OWNER } from '../src/harness.js';
 import { renderReport } from '../src/report.js';
-import { seeded } from '../src/util.js';
+import { seeded, money } from '../src/util.js';
 import { normCdf, normInv, median } from '../src/stats.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -30,7 +32,11 @@ const SEASON = [
   { by: 'cas', title: 'Dinner-time reminder', idea: 'A push reminder at 17:00 on planned days.', truth: { A: 0.058, B: 0.074 } },
   { by: 'ana', title: 'Family portions by default', idea: 'Portions for the household size, set once.', truth: { A: 0.058, B: 0.066 } },
   { by: 'ben', title: 'Dark mode', idea: 'A dark theme for evening planning.', truth: { A: 0.058, B: 0.058 } },
+  { by: 'cas', title: 'First month for €3', idea: 'Half price for the first month, then €6.', truth: { A: 0.058, B: 0.095 }, prices: { A: 6, B: 3 } },
 ];
+const ADS_PER_DAY = 30;
+/** The payment provider's fee on one payment. */
+const fee = amount => Math.round((0.25 + 0.015 * amount) * 100) / 100;
 
 export async function runDemo({ out = 'harness-demo', quiet = false, seed = 10 } = {}) {
   fs.mkdirSync(out, { recursive: true });
@@ -58,7 +64,11 @@ export async function runDemo({ out = 'harness-demo', quiet = false, seed = 10 }
   const level = id => h.autonomy.level(id);
   let unit = 0;
 
-  const winChance = (exp, truth) => {
+  /** The chance that B wins. The scripted agents know what each version is worth: one that makes less
+      money per trial user can't win, however many more people pay. */
+  const winChance = (exp, truth, prices = { A: 6, B: 6 }) => {
+    const worth = v => truth[v] * (prices[v] - fee(prices[v]));
+    if (worth('B') < worth('A')) return 0.02;
     const n = exp.design.perVersion;
     const [p1, p2] = [truth.A, truth.B];
     const se = Math.sqrt((p1 * (1 - p1)) / n + (p2 * (1 - p2)) / n);
@@ -66,9 +76,9 @@ export async function runDemo({ out = 'harness-demo', quiet = false, seed = 10 }
   };
 
   /** A sealed round for an experiment: round 1, the reveal, round 2. */
-  const forecast = (exp, truth, question) => {
+  const forecast = (exp, truth, question, prices) => {
     const r = h.meeting.open(exp.createdBy, { question, experiment: exp.id });
-    const chance = winChance(exp, truth);
+    const chance = winChance(exp, truth, prices);
     const p1 = {};
     for (const id of AGENTS) {
       p1[id] = STYLE[id].forecast(chance);
@@ -99,27 +109,40 @@ export async function runDemo({ out = 'harness-demo', quiet = false, seed = 10 }
     return res;
   };
 
-  /** Simulated customers, day by day, until the test decides or a guardrail stops it. */
-  const simulate = (expId, by, truth, perDay, { refundsB = 0.03, stopAfter, plans = { A: 0.64, B: 0.64 } } = {}) => {
+  /** Simulated customers, day by day, until the test decides or a guardrail stops it. Each evening the
+      owner's job imports the day: payments (with the paying person, so the version follows from the
+      split), ad spend, and the analytics counts per version. */
+  const simulate = (expId, truth, perDay, { refundsB = 0.03, stopAfter, plans = { A: 0.64, B: 0.64 }, prices = { A: 6, B: 6 } } = {}) => {
     for (let day = 1; day <= 200; day++) {
       t += DAY;
       if (stopAfter && day === stopAfter) return { paused: true };
+      const at = new Date(t).toISOString();
       const add = {};
+      const pay = [];
       for (let i = 0; i < perDay; i++) {
-        const v = h.experiments.assign(expId, `u${unit++}`);
-        const a = add[v] || (add[v] = { trial: 0, plan_day1: 0, paid: 0, refunds: 0, complaints: 0 });
+        const u = `u${unit++}`;
+        const v = h.experiments.assign(expId, u);
+        const a = add[v] || (add[v] = { exposures: 0, trial: 0, plan_day1: 0, paid: 0, refunds: 0, complaints: 0 });
+        a.exposures++;
         a.trial++;
         if (rnd() < plans[v]) a.plan_day1++;
         if (rnd() < truth[v]) {
           a.paid++;
-          if (rnd() < (v === 'B' ? refundsB : 0.03)) a.refunds++;
+          const amount = prices[v];
+          pay.push({ id: `pay-${u}`, at, metric: 'payment', value: amount, currency: 'EUR', unit: u, experiment: expId });
+          pay.push({ id: `fee-${u}`, at, metric: 'fee', value: -fee(amount), currency: 'EUR', unit: u, experiment: expId });
+          if (rnd() < (v === 'B' ? refundsB : 0.03)) {
+            a.refunds++;
+            pay.push({ id: `refund-${u}`, at, metric: 'refund', value: -amount, currency: 'EUR', unit: u, experiment: expId });
+          }
           if (rnd() < 0.004) a.complaints++;
         }
       }
-      for (const [v, a] of Object.entries(add)) {
-        const res = h.experiments.record(by, expId, { variant: v, exposures: a.trial, counts: a });
-        if (res.stopped || res.concluded) return { ...res, days: day };
-      }
+      if (pay.length) h.data.ingest(OWNER, 'payments', pay);
+      h.data.ingest(OWNER, 'ads', [{ id: `ads-${at.slice(0, 10)}`, at, metric: 'ads', value: -ADS_PER_DAY, currency: 'EUR' }]);
+      const counts = Object.entries(add).flatMap(([v, a]) => Object.entries(a).map(([metric, value]) => ({ at, metric, value, experiment: expId, version: v })));
+      const res = h.data.ingest(OWNER, 'analytics', counts).experiments.find(e => e.experiment === expId);
+      if (res && res.status !== 'running') return { ...res, days: day };
     }
     return {};
   };
@@ -132,6 +155,18 @@ export async function runDemo({ out = 'harness-demo', quiet = false, seed = 10 }
   say(`   Workspace "Weekly meal planner". Agents: ana (claude), ben (gpt), cas (qwen); all at level 0.`);
   say(`   Business PvE imported from a Systems Engineering file: ${business.requirements.length} requirements, ${business.constraints.length} constraints, ${business.preferences.length} preferences.`);
   say('   The agents differ on purpose: ana forecasts carefully, ben is overconfident, cas always hedges near 50%.');
+
+  act('Day 1 · The owner connects the data sources');
+  h.data.addSource(OWNER, { id: 'analytics', kind: 'analytics', provides: ['exposures', 'trial', 'plan_day1', 'paid', 'refunds', 'complaints'], note: 'Product analytics: counts per day and test version.' });
+  h.data.addSource(OWNER, { id: 'payments', kind: 'payments', provides: ['payment', 'refund', 'fee'], note: 'The payment provider, with the paying person on every row.' });
+  h.data.addSource(OWNER, { id: 'ads', kind: 'ads', provides: ['ads'], note: 'Daily ad spend.' });
+  say('   analytics (counts per test version), payments (payments, refunds, fees) and ads (ad spend), imported every evening.');
+  say('   Only their data counts as progress, and profit is the gold standard: money in minus money out, from these sources.');
+  try {
+    h.data.ingest('ben', 'analytics', [{ at: new Date(t).toISOString(), metric: 'paid', value: 40 }]);
+  } catch (error) {
+    say(`   ben tries to add numbers himself: "${error.message}"`);
+  }
 
   act('Day 1 · Understand before acting (Wicked Problems)');
   const f1 = h.understand.addFinding('cas', { summary: 'Only 4% of trial users pay after 14 days. Most never make a first weekly plan.', refs: ['business:P1'] });
@@ -204,7 +239,7 @@ export async function runDemo({ out = 'harness-demo', quiet = false, seed = 10 }
   let res = launch(exp, 'ana');
   h.approvals.decide(OWNER, res.waiting, 'approve', 'Go.');
   say('   The owner approves.');
-  let sim = simulate(exp.id, 'ana', truth1, 300, { plans: { A: 0.38, B: 0.66 } });
+  let sim = simulate(exp.id, truth1, 300, { plans: { A: 0.38, B: 0.66 } });
   say(`   ${sim.days} days later the planned sample is reached. ${sim.result.summary}`);
   const r1 = h.meeting.view(OWNER, h.experiments.view(OWNER, exp.id).rounds[0].id);
   say(`   ${r1.id} resolves itself: ${r1.outcome}. Brier scores: ${r1.round1.map(x => `${x.agent} ${h.meeting.view(x.agent, r1.id).yours.score.final.toFixed(3)}`).join(', ')}.`);
@@ -243,14 +278,17 @@ export async function runDemo({ out = 'harness-demo', quiet = false, seed = 10 }
     const truth = s.truth;
     exp = h.experiments.design(s.by, {
       pve: 'trial', title: s.title, hypothesis: s.idea, objective: 'P1', baseline: 5.8, mde: 2, dailyTraffic: 600,
-      variants: [{ name: 'Current', copy: 'Start your free 14-day trial.' }, { name: s.title, copy: s.idea }],
+      variants: [
+        { name: 'Current', copy: 'Start your free 14-day trial.', ...(s.prices ? { price: s.prices.A } : {}) },
+        { name: s.title, copy: s.idea, ...(s.prices ? { price: s.prices.B } : {}) },
+      ],
     });
     say(`\n   ${exp.id} "${s.title}" by ${s.by}`);
-    forecast(exp, truth, `Will "${s.title}" beat the current trial on paid/trial?`);
+    forecast(exp, truth, `Will "${s.title}" win?`, s.prices);
     res = launch(exp, s.by);
     if (res.waiting) { h.approvals.decide(OWNER, res.waiting, 'approve', 'OK.'); say('   The owner approves.'); }
     if (s.stopMidway) {
-      simulate(exp.id, s.by, truth, 600, { stopAfter: 3 });
+      simulate(exp.id, truth, 600, { stopAfter: 3 });
       const stopped = h.stop(OWNER, 'Checking a spike in support emails.');
       say(`   Day 3: the owner presses stop. Paused: ${stopped.paused.join(', ') || 'nothing'}.`);
       const blocked = h.spend.request('ana', { amount: 10, purpose: 'Search ads', serves: ['business:P2'] });
@@ -262,8 +300,8 @@ export async function runDemo({ out = 'harness-demo', quiet = false, seed = 10 }
         if (res.waiting) { h.approvals.decide(OWNER, res.waiting, 'approve', 'OK.'); say('   The owner approves.'); }
       }
     }
-    sim = simulate(exp.id, s.by, truth, 600, { refundsB: s.refundsB });
-    if (sim.stopped) say(`   Stopped by a guardrail. ${sim.reason} Its forecasts aren't scored.`);
+    sim = simulate(exp.id, truth, 600, { refundsB: s.refundsB, prices: s.prices });
+    if (sim.status === 'stopped') say(`   Stopped by a guardrail. ${sim.reason} Its forecasts aren't scored.`);
     else say(`   ${sim.result.summary}`);
     for (const id of AGENTS) {
       const l = level(id);
@@ -288,10 +326,15 @@ export async function runDemo({ out = 'harness-demo', quiet = false, seed = 10 }
     say(`   ${id.padEnd(4)} ${MODELS[id].padEnd(7)} level ${l.level} ${l.name.padEnd(8)} ${String(l.record.resolved).padStart(2)} scored  sealed Brier ${l.record.brier.toFixed(3)}  skill ${l.record.skill >= 0 ? ' ' : ''}${l.record.skill.toFixed(2)}, proven ${l.provenSkill >= 0 ? ' ' : ''}${l.provenSkill.toFixed(2)}  (after the reveal ${l.record.skillAfterReveal.toFixed(2)})`);
   }
   say(`   Skill: how much better than the best fixed guess. Proven: the skill with ${Math.round(h.policy().confidence * 100)}% confidence; levels use it.`);
+  const days = Math.round((t - start) / DAY) + 1;
+  const m = h.data.money({ days });
+  say(`   Profit over the season, ${m.from} to ${m.to}: ${money(m.profit)}. In ${money(m.in)}, out ${money(m.out)}: ${m.byMetric.map(x => `${x.metric} ${money(x.total)}`).join(', ')}.`);
+  say(`   Profit per week, last ${Math.min(8, m.weeks.length)}: ${m.weeks.slice(-8).map(w => money(w.profit, 'EUR', 0)).join(', ')}.`);
+  say('   All of it simulated: none of it counts as progress. The same report on a real business’s sources would.');
   const team = h.meeting.teamRecord();
   say(`   The reveal helped the group answer in ${team.round2BeatRound1} of ${team.resolved} rounds and hurt it in ${team.round2WorseThanRound1} (group Brier ${team.brierRound1.toFixed(3)} before, ${team.brierRound2.toFixed(3)} after).`);
   const exps = h.store.all('experiment');
-  say(`   Experiments: ${exps.filter(e => e.status === 'concluded' && e.result.winner).length} winners, ${exps.filter(e => e.status === 'concluded' && !e.result.winner).length} without a winner, ${exps.filter(e => e.status === 'stopped').length} stopped by a guardrail, ${exps.filter(e => ['draft', 'underpowered'].includes(e.status)).length} not launched.`);
+  say(`   Experiments: ${exps.filter(e => e.status === 'concluded' && e.result.winner).length} winners, ${exps.filter(e => e.status === 'concluded' && !e.result.winner).length} without a winner, ${exps.filter(e => e.status === 'undecided').length} undecided, ${exps.filter(e => e.status === 'stopped').length} stopped by a guardrail, ${exps.filter(e => ['draft', 'underpowered'].includes(e.status)).length} not launched.`);
   say(`   Waiting for the owner: ${h.approvals.list({ status: 'pending' }).map(a => `${a.id} (${a.summary})`).join(', ') || 'nothing'}.`);
   say(`   ${h.store.eventCount()} events in the append-only log.`);
 
@@ -302,7 +345,8 @@ export async function runDemo({ out = 'harness-demo', quiet = false, seed = 10 }
   const summary = {
     levels: Object.fromEntries(AGENTS.map(id => [id, level(id).level])),
     records: Object.fromEntries(AGENTS.map(id => [id, level(id).record])),
-    experiments: exps.map(e => ({ id: e.id, status: e.status, winner: e.result ? e.result.winner : null })),
+    experiments: exps.map(e => ({ id: e.id, title: e.title, status: e.status, winner: e.result ? e.result.winner : null, summary: e.result ? e.result.summary : null })),
+    profit: m.profit,
     team,
     pending: h.approvals.list({ status: 'pending' }).length,
     events: h.store.eventCount(),

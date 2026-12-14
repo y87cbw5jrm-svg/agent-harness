@@ -9,14 +9,19 @@ export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '
 export const BUSINESS_MD = fs.readFileSync(path.join(ROOT, 'examples', 'business.pve.md'), 'utf8');
 export const DAY = 86400000;
 
-/** A workspace with the example business PvE and three agents. `clock.advance(days)` moves time. */
-export function workspace({ agents = ['ana', 'ben', 'cas'], pve = true, path: file = ':memory:' } = {}) {
+/** A workspace with the example business PvE, three agents and the owner's two sources: analytics counts
+    every step of the funnel per version, and payments has the money. `clock.advance(days)` moves time. */
+export function workspace({ agents = ['ana', 'ben', 'cas'], pve = true, sources = true, path: file = ':memory:' } = {}) {
   let t = Date.parse('2027-01-04T09:00:00Z');
   const clock = { advance(days = 1) { t += days * DAY; }, now: () => new Date(t).toISOString() };
   const h = new Harness({ path: file, now: clock.now });
   h.init(OWNER, { name: 'Weekly meal planner' });
   for (const id of agents) h.addAgent(OWNER, id, { model: 'test' });
   if (pve) h.pve.importMarkdown(OWNER, BUSINESS_MD, { id: 'business' });
+  if (sources) {
+    h.data.addSource(OWNER, { id: 'analytics', kind: 'analytics', provides: ['exposures', 'trial', 'paid', 'refunds', 'complaints'] });
+    h.data.addSource(OWNER, { id: 'payments', kind: 'payments', provides: ['payment', 'refund'] });
+  }
   return { h, clock };
 }
 
@@ -47,24 +52,40 @@ export function designTest(h, actor = 'ana', overrides = {}) {
   });
 }
 
-/** Adds counts to every version until the test ends: rates per version for paid/trial, refunds/paid
-    and complaints/paid. Counts are exact expectations, so results don't depend on chance. */
-export function feed(h, id, rates, { perDay = 300, days = 60, actor = 'ana', clock } = {}) {
+/** The owner's data for a running test, one day at a time, until the test ends: per version, analytics
+    counts for paid/trial, refunds/paid and complaints/paid, and a payment for each paying unit (minus a
+    refund for each refund) from the payments source. Payments come in first, then the day's counts.
+    Counts are exact expectations, so results don't depend on chance. rates[v]: { paid, refunds,
+    complaints, price }. Stops when the test ends, or when its sample is in and the decision waits for a
+    source. Returns the test's last update: { status, result, reason, progress, waitingFor }. */
+export function feed(h, id, rates, { perDay = 300, days = 60, clock, price = 10, payments = true } = {}) {
   let last = null;
+  const provided = new Set(h.data.source('analytics').provides);
   for (let day = 0; day < days; day++) {
     const exp = h.experiments.get(id);
     if (exp.status !== 'running') break;
     if (clock) clock.advance(1);
+    const at = h.now();
     const share = Math.floor(perDay / exp.variants.length);
+    const counts = [], money = [];
     for (const v of exp.variants) {
       const r = rates[v.id];
       const paid = Math.round(share * r.paid);
-      last = h.experiments.record(actor, id, {
-        variant: v.id, exposures: share,
-        counts: { trial: share, paid, refunds: Math.round(paid * (r.refunds || 0)), complaints: Math.round(paid * (r.complaints || 0)) },
-      });
-      if (last.stopped || last.concluded) return last;
+      const refunds = Math.round(paid * (r.refunds || 0));
+      const complaints = Math.round(paid * (r.complaints || 0));
+      for (const [metric, value] of Object.entries({ exposures: share, trial: share, paid, refunds, complaints })) {
+        if (provided.has(metric)) counts.push({ id: `${id}-${v.id}-${at}-${day}-${metric}`, at, metric, value, experiment: id, version: v.id });
+      }
+      const amount = r.price ?? price;
+      for (let k = 0; k < paid; k++) {
+        const unit = `${id}-${v.id}-${at}-${day}-${k}`;
+        money.push({ id: `pay-${unit}`, at, metric: 'payment', value: amount, currency: 'EUR', unit, experiment: id, version: v.id });
+        if (k < refunds) money.push({ id: `ref-${unit}`, at, metric: 'refund', value: -amount, currency: 'EUR', unit, experiment: id, version: v.id });
+      }
     }
+    if (payments && money.length) h.data.ingest(OWNER, 'payments', money);
+    last = h.data.ingest(OWNER, 'analytics', counts).experiments.find(e => e.experiment === id);
+    if (last.status !== 'running' || last.waitingFor) return last;
   }
   return last;
 }

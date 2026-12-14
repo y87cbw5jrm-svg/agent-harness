@@ -31,12 +31,18 @@ test('every agent gets the same tools, acting as itself', async () => {
   const { h } = workspace();
   const ana = await connect(h, 'ana');
   const { tools } = await ana.listTools();
-  assert.equal(tools.length, 27);
-  for (const name of ['status', 'pve_get', 'pve_propose', 'meeting_estimate', 'understand_save', 'experiment_design', 'experiment_launch', 'spend_request']) {
+  assert.equal(tools.length, 28);
+  for (const name of ['status', 'pve_get', 'pve_propose', 'meeting_estimate', 'understand_save', 'experiment_design', 'experiment_launch', 'spend_request', 'money', 'sources']) {
     assert.ok(tools.some(t => t.name === name), name);
   }
   assert.ok(!tools.some(t => /approve|stop|resolve/.test(t.name)), 'the owner’s decisions are not tools');
+  assert.ok(!tools.some(t => t.name === 'experiment_record' || /import|ingest|source_add/.test(t.name)), 'agents can’t write the data they are judged on');
   assert.match(ana.getInstructions(), /programme of requirements/);
+  assert.match(ana.getInstructions(), /Only real-world data counts as progress, and profit is the gold standard/);
+  const money = await call(ana, 'money', { days: 14 });
+  assert.equal(money.value.days, 14);
+  assert.equal(money.value.measured, true, 'a payments source is connected');
+  assert.deepEqual((await call(ana, 'sources')).value.map(s => s.id), ['analytics', 'payments']);
 
   const status = await call(ana, 'status');
   assert.equal(status.error, false);

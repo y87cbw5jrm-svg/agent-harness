@@ -4,65 +4,131 @@ These benchmarks measure the harness's own rules: when an A/B test declares a wi
 earns autonomy. Simulated customers and simulated forecasters go through the harness's own code. No AI
 model is involved, so nothing here says how well a model uses the harness.
 
+By the harness's own rule, none of this is progress: only real-world data counts, with profit as the
+gold standard. These simulations show that the rules do what they promise. The benchmark that matters is
+a real business's profit.
+
 ```sh
-npm run bench     # both, about 30 seconds
+npm run bench     # both, about two minutes
 node bench/ab.js 1000 [case ids] [guardrail settings as JSON] [--json]
 node bench/autonomy.js 2000 [policy settings as JSON]
 ```
 
-The random seed is fixed, so the numbers below come out the same on every run. With 1,000 runs, a share
-near 3% is accurate to about half a point either way, and a share near 50% to about 1.6 points.
+The random seed is fixed, so the numbers below come out the same on every run. Each case draws its own
+random numbers, so a case run alone gives the same numbers, and with other settings it sees the same
+customers. With 1,000 runs, a share near 3% is accurate to about half a point either way, and a share
+near 50% to about 1.6 points.
 
 ## A/B tests: `bench/ab.js`
 
-Each case runs 1,000 tests through the real harness: design, launch, daily counts, guardrails and the
-decision. The setup:
+Each case runs 1,000 tests through the real harness: design, launch, a daily import from the owner's
+sources, guardrails and the decision. The setup:
 
 - Two versions share 600 trial users a day. In the control, 5% of trial users pay and 3% of payments are
   refunded, unless the case says otherwise.
 - The test is designed to find a rise of 1.5 points, with 80% power at 5% two-sided. That is 3,780 trial
   users per version, about 13 days.
 - The PvE has the requirement `refunds/paid <= 5%`, so every test has it as a guardrail.
+- Every evening the analytics source imports the day's counts per version. In the profit cases below,
+  the payments source also imports a payment for every paying customer, and a refund for each refund.
+  The cases in this table measure conversion and guardrails alone, with `requireProfit` off.
 
-The same simulated data is also judged the way an agent without the harness often judges it: check
-every day, stop at the first "significant" result (p < 0.05) in favour of B, and ignore refunds. That is
-the last column, "peeking".
+The same simulated customers are also judged the way an agent without the harness often judges them:
+check every day, stop at the first "significant" result (p < 0.05) in favour of B, or at the planned
+sample, and ignore refunds and profit. That is the last column, "peeking".
 
 | Case | B wins | Stopped early (median day) | Blocked at the decision | Peeking: B wins |
 | --- | ---: | ---: | ---: | ---: |
-| No real difference | 2.7% | 0.2% (day 5) | 0.3% | 9.8% |
-| B is worse: 4% against 5% | 0.0% | 0.1% (day 10) | 0.0% | 0.7% |
-| B is better by 0.75 points: half the designed size | 30.4% | 0.1% (day 6) | 1.3% | 45.8% |
-| B is better by 1.5 points: the designed size | 78.8% | 0.2% (day 5) | 2.6% | 88.9% |
-| B is better by 3 points | 97.5% | 0.0% | 2.5% | 100.0% |
-| B is better, with 4.5% refunds: within the limit | 52.3% | 0.9% (day 5) | 28.8% | 87.4% |
-| B is better, with 5% refunds: at the limit | 42.1% | 2.1% (day 7) | 37.8% | 86.1% |
-| B is better, with 8% refunds: over the limit | 2.8% | 40.9% (day 8) | 46.5% | 77.1% |
-| B is better, with 12% refunds: far over the limit | 0.0% | 92.9% (day 6) | 5.4% | 55.0% |
-| Both have 8% refunds, and B is better: the product's problem | 38.6% | 4.0% (day 6) | 38.9% | 85.3% |
+| No real difference | 2.5% | 0.1% (day 5) | 0.0% | 10.8% |
+| B is worse: 4% against 5% | 0.0% | 0.0% | 0.0% | 0.8% |
+| B is better by 0.75 points: half the designed size | 28.7% | 0.0% | 1.7% | 47.2% |
+| B is better by 1.5 points: the designed size | 80.2% | 0.0% | 3.4% | 90.1% |
+| B is better by 3 points | 97.6% | 0.0% | 2.4% | 100.0% |
+| B is better, with 4.5% refunds: within the limit | 55.2% | 1.1% (day 7) | 23.7% | 87.0% |
+| B is better, with 5% refunds: at the limit | 40.3% | 1.7% (day 6) | 38.7% | 86.2% |
+| B is better, with 8% refunds: over the limit | 2.9% | 38.0% (day 8) | 48.2% | 82.0% |
+| B is better, with 12% refunds: far over the limit | 0.0% | 93.0% (day 6) | 6.0% | 63.0% |
+| Both have 8% refunds, and B is better: the product's problem | 42.6% | 3.5% (day 6) | 35.9% | 87.0% |
 
 "Blocked at the decision": B did better on conversion, but its measured refunds broke the limit.
 
 What this shows:
 
-1. **No peeking works.** When the versions are the same, the harness declares B the winner in 2.7% of
+1. **No peeking works.** When the versions are the same, the harness declares B the winner in 2.5% of
    tests: the 5% two-sided design allows 2.5% on B's side. Checking every day and stopping at the first
-   significant result gives 9.8%, almost four times as many false winners.
-2. **The design keeps its promise.** A rise of the designed size is found in 78.8% of tests; the design
-   promises 80%. Half that rise is found in 30%, which is why the design tells you up front what it can
-   and can't detect.
+   significant result gives 10.8%, four times as many false winners.
+2. **The design keeps its promise.** A rise of the designed size is found in 80.2% of tests here, and
+   78.6% in the same case with prices below; the design promises 80%. Half that rise is found in 29%,
+   which is why the design tells you up front what it can and can't detect.
 3. **Guardrails stop clear harm.** A version with 12% refunds never wins and is stopped early in 93% of
-   tests. Judged on conversion alone, with daily checks, it wins 55% of the time.
+   tests. Judged on conversion alone, with daily checks, it wins 63% of the time.
 4. **Guardrails are measured on fewer people than the objective.** That is the main weakness found, and
    it isn't fixed yet. Refunds are counted per payment: about 250 paying customers per version at the
    planned sample, against 3,780 trial users. That can't tell 4.5% from 5% reliably. A version within the
-   limit is blocked in about a third of the tests it should win (28.8% of 81%), and one with 8% refunds
-   gets through in 2.8%. A fix would size the test for its guardrails too, or warn at design time which
+   limit is blocked in 3 of 10 tests it should win (23.7% of 79%), and one with 8% refunds gets through
+   in 2.9%. A fix would size the test for its guardrails too, or warn at design time which
    rates a guardrail can tell apart.
 
-### What changed: who gets blamed for refunds
+### Profit decides too
 
-The first version (commit `631e22d`) stopped a version that broke a limit with 99% confidence, unless the
+Profit is the gold standard: a version wins only if it beats the control on conversion, meets every
+guardrail, and made at least as much profit per trial user as the control. These cases import a payment
+for every paying customer. The control costs €10, and B's price changes what B's extra customers are
+worth. Profit per trial user is the share that pays times the price, less refunds.
+
+| Case | B's profit per trial user | B wins | Blocked by profit | B wins, with a 95% rule | Peeking: B wins |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| No difference, same price | same | 2.3% | 0.0% | 2.3% | 11.0% |
+| B better by 1.5 points, same price | +30% | 78.6% | 0.0% | 78.6% | 89.1% |
+| B better by 1.5 points at €8.50 | +10% | 75.6% | 0.4% | 76.0% | 87.1% |
+| B better by 1.5 points at €7.70 | same | 49.2% | 27.3% | 76.5% | 87.6% |
+| B better by 1.5 points at €7 | −9% | 14.2% | 65.7% | 72.5% | 87.7% |
+| B better by 3 points at €5 | −20% | 1.2% | 96.7% | 22.8% | 100.0% |
+
+"Blocked by profit": B beat the control on conversion and met the guardrails, but made less profit per
+trial user. "With a 95% rule": the same customers, with B barred only when it made less profit with 95%
+confidence (`node bench/ab.js 1000 p-aa,p-full,p-more,p-even,p-less,p-cut '{"profit":0.95}'`).
+
+What this shows:
+
+1. **When B makes more money, the profit rule costs almost nothing.** At the same price, no winner was
+   blocked. At €8.50, B makes 10% more, and 0.4% of the tests were blocked. To beat the control on
+   conversion, B needs so many more paying customers that its measured profit is almost always higher
+   too.
+2. **It stops wins that lose money.** At €7, B gets 30% more people to pay and makes 9% less profit.
+   Judged by conversion alone, B wins 79.9% of these tests (its wins plus the ones blocked by profit),
+   and 87.7% with daily peeking. With the profit rule, 14.2%. At €5, B gets 60% more people to pay and
+   makes 20% less: it wins 1.2% of the time.
+3. **Ties go either way.** At €7.70, B's extra customers exactly make up for the lower price. B wins in
+   about half the tests (49.2%), whichever way chance moved its measured profit.
+4. **Why any measured shortfall, and not 95% confidence.** Most trial users pay nothing, so profit per
+   trial user is noisy, and a 95% rule rarely reaches its confidence: at €7 it lets 72.5% of the
+   money-losing versions win, almost as many as no rule. Barring any measured shortfall
+   (`GUARDRAIL.profit` 0.5) catches most of them. Its cost, in these cases: 0.4% of the wins where B
+   made 10% more.
+
+### What changed: data from imports
+
+Before, agents reported each version's counts and the harness checked the guardrails after each report.
+Now the owner's sources import a day's data at once, and the harness checks once, after the import. The
+benchmark changed with it:
+
+- Each case draws its own random numbers, as described at the top.
+- The peeking column judges its own data, up to the planned sample. Before, when the peeker found no
+  early winner, it took the harness's verdict, so a test the harness stopped or blocked for refunds
+  counted against the peeker too, though the peeker ignores refunds. With 12% refunds, peeking now wins
+  63% instead of 55%.
+- The cases with prices are new.
+
+Other rows moved by up to 5 points. The largest moves were rechecked with 4,000 tests on this version and
+on commit `371b628`, and came out close on both: the version within the refund limit is blocked at the
+decision in 25.1% and 25.3% of tests, and tests where both versions have 8% refunds are stopped early in
+2.9% and 3.6%. The moves come from different random numbers, not a different rule.
+
+### What changed earlier: who gets blamed for refunds
+
+The numbers in this section are from before the switch to imports: the first version (commit `631e22d`)
+against commit `371b628`. The first version stopped a version that broke a limit with 99% confidence, unless the
 control broke it too. But it judged the control by its measured rate alone. When the product already had
 8% refunds, the control's rate could look fine in the first days by chance, and the test was stopped and
 blamed for a problem the product already had.
@@ -72,7 +138,7 @@ in the denominator, and only if the control is within the limit with 90% confide
 clearly worse than the control (99% confidence). When the control itself breaks the limit with 99%
 confidence, that is reported once as a gap in the product.
 
-| Case | Stopped early, first version | Stopped early, now | B wins, first version | B wins, now |
+| Case | Stopped early, first version | Stopped early, after the fix | B wins, first version | B wins, after the fix |
 | --- | ---: | ---: | ---: | ---: |
 | B is better, with 4.5% refunds: within the limit | 2.2% (day 5) | 0.9% (day 5) | 51.3% | 52.3% |
 | B is better, with 5% refunds: at the limit | 3.1% (day 4) | 2.1% (day 7) | 40.9% | 42.1% |
@@ -86,12 +152,15 @@ and the share that wins (2.4% against 2.8%) is within the noise of 1,000 runs. J
 than the control" at 95% instead of 99% was also tried and rejected: 7.5% of the versions with 8%
 refunds won, and 10.8% of the tests where both had 8% were still stopped.
 
-To get the first version's numbers, run the same benchmark file on that commit:
+To get these numbers, run the benchmark file of commit `371b628` on both commits (the current one needs
+the imports):
 
 ```sh
 git worktree add ../harness-v1 631e22d
-cp bench/ab.js ../harness-v1/bench/ab.js
-cd ../harness-v1 && npm ci && node bench/ab.js 1000
+mkdir -p ../harness-v1/bench && git show 371b628:bench/ab.js > ../harness-v1/bench/ab.js
+(cd ../harness-v1 && npm ci && node bench/ab.js 1000)
+git worktree add ../harness-v2 371b628
+(cd ../harness-v2 && npm ci && node bench/ab.js 1000)
 ```
 
 ## Earned autonomy: `bench/autonomy.js`
@@ -168,6 +237,10 @@ through, and `harness policy set levels '[…]'` changes the bars.
 
 - **AI agents.** The customers and forecasters here follow fixed rules. Whether a model forecasts well,
   follows the PvE, or tries to get around a check needs benchmarks with real models.
-- **Real customers.** Every visitor converts independently at a fixed rate, and refunds are counted at
-  once. Real traffic has weekly cycles and novelty effects, and refunds arrive weeks after payment.
+- **Real customers and real money.** Every visitor converts independently at a fixed rate, and payments
+  and refunds are imported the same day. Real traffic has weekly cycles and novelty effects, payments
+  can come after the decision, and refunds arrive weeks after payment.
+- **Profit beyond the first payment.** A test compares the money its customers brought in by the
+  decision. Renewals, lifetime value and costs that aren't per customer (ads, tools) are in the
+  business's profit, not in a test's.
 - **Tests with more than two versions**, other metrics than rates, and guardrails other than refunds.

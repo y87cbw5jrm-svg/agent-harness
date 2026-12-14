@@ -20,6 +20,9 @@ export const DEFAULT_POLICY = {
   pveLevel: 2,
   allowPriceTests: false,
   currency: 'EUR',
+  /* Profit is the gold standard: without money from the test in the owner's sources, a test can't produce
+     a winner and its forecasts aren't scored. */
+  requireProfit: true,
 };
 
 export const ALWAYS_OWNER = [

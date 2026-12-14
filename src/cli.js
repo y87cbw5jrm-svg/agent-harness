@@ -2,9 +2,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { Harness, HarnessError, OWNER } from './harness.js';
+import { Harness, HarnessError, OWNER, SOURCE_KINDS } from './harness.js';
 import { renderReport } from './report.js';
 import { formatMetric } from './pve.js';
+import { money } from './util.js';
 
 const HELP = `harness: agents run the business, the owner's programme of requirements (PvE) decides what counts.
 
@@ -19,8 +20,17 @@ The PvE
   harness pve import <file.md> --id <id> --parent <id> --kind funnel
   harness pve list | show <id> | export <id> [--out file.md] | history <id> | trace
 
+Real-world data: only this counts as progress, and profit is the gold standard
+  harness source add <id> --kind <kind> --provides a,b [--note "…"]
+                                               connect a source: ${SOURCE_KINDS.join(', ')}
+  harness source list | on <id> | off <id> | provides <id> a,b
+  harness import <file> --source <id>          add its rows: CSV with a header, JSON, or JSON Lines. Columns:
+                                               at, metric, value; currency for money (+ in, - out); experiment,
+                                               version and unit for a test; id, the source's own row id
+  harness money [--days 28]                    money in and out per week, and profit
+
 Your decisions
-  harness status                               what waits for you, agents, experiments, gaps
+  harness status                               what waits for you, profit, agents, experiments, gaps
   harness approvals                            the queue
   harness approve <approval-id> [--note "…"]
   harness reject <approval-id> --note "…"
@@ -28,7 +38,8 @@ Your decisions
   harness abort <experiment-id> --note "…"     end an experiment without a decision
   harness stop "reason"                        pause every experiment and all launches and spending
   harness resume
-  harness policy [set <key> <json>]            levels, confidence, daily limits per level, launchLevel, pveLevel, allowPriceTests, currency
+  harness policy [set <key> <json>]            levels, confidence, dailySpend, launchLevel, pveLevel, allowPriceTests,
+                                               currency, requireProfit
 
 Looking
   harness rounds | round <id> | experiments | experiment <id> | findings | log [--limit 30]
@@ -47,6 +58,11 @@ function show(value, json) {
 function statusText(s) {
   const lines = [s.workspace || 'Harness'];
   lines.push(s.stopped.on ? `STOPPED since ${s.stopped.at}: ${s.stopped.reason}` : 'Running.');
+  const p = s.profit;
+  lines.push('', p.measured
+    ? `Profit, last ${p.days} days: ${money(p.profit, p.currency)} (${money(p.in, p.currency)} in, ${money(p.out, p.currency)} out)${p.note ? `. ${p.note}` : ''}`
+    : `Profit: unknown. ${p.note}`);
+  lines.push(`Sources: ${s.sources.map(x => `${x.id} (${x.kind}${x.status !== 'active' ? ', off' : x.fresh ? '' : ', not up to date'})`).join(', ') || 'none yet. harness source add <id> --kind payments --provides payment,refund'}`);
   lines.push('', `Waiting for you (${s.approvals.length}):`);
   for (const a of s.approvals) {
     lines.push(`  ${a.id}  ${a.type.padEnd(10)} ${a.summary}  (${a.requestedBy})`);
@@ -66,6 +82,35 @@ function statusText(s) {
   lines.push(`Open findings: ${s.openFindings.length}`);
   for (const f of s.openFindings.slice(0, 5)) lines.push(`  ${f.id} ${f.kind}: ${f.summary}`);
   return lines.join('\n');
+}
+
+function moneyText(m) {
+  const lines = [`Money from ${m.from} to ${m.to}, from the owner's sources only (${m.currency})`];
+  if (!m.measured) lines.push(m.note);
+  const w = [12, 12, 12];
+  lines.push(`  ${'Week'.padEnd(24)} ${'In'.padStart(w[0])} ${'Out'.padStart(w[1])} ${'Profit'.padStart(w[2])}`);
+  for (const x of m.weeks) lines.push(`  ${`${x.from} to ${x.to}`.padEnd(24)} ${money(x.in, m.currency).padStart(w[0])} ${money(x.out, m.currency).padStart(w[1])} ${money(x.profit, m.currency).padStart(w[2])}`);
+  lines.push(`  ${'Total'.padEnd(24)} ${money(m.in, m.currency).padStart(w[0])} ${money(m.out, m.currency).padStart(w[1])} ${money(m.profit, m.currency).padStart(w[2])}`);
+  if (m.byMetric.length) lines.push('', `By kind: ${m.byMetric.map(x => `${x.metric} ${money(x.total, m.currency)}`).join(', ')}`);
+  if (m.measured && m.note) lines.push(m.note);
+  return lines.join('\n');
+}
+
+function importText(r) {
+  const lines = [`Imported ${r.added} rows from ${r.source} (${r.batch})${r.duplicates ? `; ${r.duplicates} were already there` : ''}.`];
+  for (const e of r.experiments) {
+    if (e.result) lines.push(`  ${e.experiment} ${e.status}: ${e.result.summary}`);
+    else if (e.reason) lines.push(`  ${e.experiment} stopped: ${e.reason}`);
+    else if (e.waitingFor) lines.push(`  ${e.experiment}: ${e.note}`);
+    else if (e.progress) lines.push(`  ${e.experiment} running: ${e.progress.map(x => `${x.version} ${x.done}%`).join(', ')} of the planned sample`);
+  }
+  if (r.expired) lines.push(`  Ended undecided, out of time: ${r.expired.join(', ')}`);
+  return lines.join('\n');
+}
+
+function sourcesText(list) {
+  return list.map(s => `${s.id.padEnd(14)} ${s.kind.padEnd(10)} ${s.status.padEnd(7)} ${String(s.rows).padStart(7)} rows  last import ${s.lastImport ? s.lastImport.slice(0, 16) : 'never'}${s.status === 'active' && !s.fresh ? ' (not up to date)' : ''}\n${''.padEnd(15)}provides ${s.provides.join(', ')}`).join('\n')
+    || 'No sources yet. The first: harness source add <id> --kind payments --provides payment,refund';
 }
 
 function pveText(doc) {
@@ -89,6 +134,7 @@ export async function run(argv) {
     options: {
       db: { type: 'string' }, json: { type: 'boolean' }, name: { type: 'string' }, model: { type: 'string' },
       id: { type: 'string' }, kind: { type: 'string' }, parent: { type: 'string' }, note: { type: 'string' },
+      source: { type: 'string' }, provides: { type: 'string' }, days: { type: 'string' },
       out: { type: 'string' }, agent: { type: 'string' }, force: { type: 'boolean' }, limit: { type: 'string' },
       help: { type: 'boolean', short: 'h' },
     },
@@ -160,6 +206,27 @@ export async function run(argv) {
         } else throw new HarnessError('invalid', 'harness pve import | list | show | export | history | trace');
         break;
       }
+      case 'source': {
+        if (a === 'add') {
+          const s = h.data.addSource(OWNER, { id: b, kind: o.kind, provides: o.provides, note: o.note });
+          say(`Added ${s.id} (${s.kind}), providing ${s.provides.join(', ')}. Add its rows with: harness import <file> --source ${s.id}`);
+        } else if (a === 'list' || !a) show(o.json ? h.data.sources() : sourcesText(h.data.sources()), o.json);
+        else if (a === 'on' || a === 'off') { h.data.setSource(OWNER, b, { status: a === 'on' ? 'active' : 'off' }); say(`${b} is ${a}.`); }
+        else if (a === 'provides') { const s = h.data.setSource(OWNER, b, { provides: c }); say(`${b} provides ${s.provides.join(', ')}.`); }
+        else throw new HarnessError('invalid', 'harness source add | list | on | off | provides');
+        break;
+      }
+      case 'import': {
+        if (!a || !o.source) throw new HarnessError('invalid', 'harness import <file> --source <id>');
+        const r = h.data.ingest(OWNER, o.source, h.data.parse(fs.readFileSync(a, 'utf8'), a), { note: o.note });
+        show(o.json ? r : importText(r), o.json);
+        break;
+      }
+      case 'money': {
+        const m = h.data.money({ days: Number(o.days) || 28 });
+        show(o.json ? m : moneyText(m), o.json);
+        break;
+      }
       case 'approvals': {
         const list = h.approvals.list({ status: 'pending' });
         show(o.json ? list : list.map(x => [`${x.id}  ${x.type}  ${x.summary}  (${x.requestedBy})`, ...x.reasons.map(r => `    · ${r}`)].join('\n')).join('\n') || 'Nothing waits for you.', o.json);
@@ -199,6 +266,7 @@ export async function run(argv) {
         break;
       }
       case 'report': {
+        h.tick();
         const out = o.out || 'report.html';
         fs.writeFileSync(out, renderReport(h));
         say(`Wrote ${out}.`);

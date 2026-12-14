@@ -38,3 +38,33 @@ test('the owner’s command line, end to end', () => {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('the owner’s data on the command line: sources, imports and money', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-cli-'));
+  const run = (...args) => {
+    const r = spawnSync(process.execPath, [path.join(ROOT, 'bin', 'harness.js'), ...args], { cwd: dir, encoding: 'utf8' });
+    return { code: r.status, out: r.stdout, err: r.stderr };
+  };
+  try {
+    run('init', '--name', 'Weekly meal planner');
+    assert.match(run('status').out, /Profit: unknown\. No payments source yet/);
+    assert.match(run('source', 'add', 'stripe', '--kind', 'payments', '--provides', 'payment,refund,fee').out, /Added stripe \(payments\), providing payment, refund, fee/);
+    assert.equal(run('source', 'add', 'x', '--kind', 'nope', '--provides', 'a').code, 1);
+    const today = new Date().toISOString().slice(0, 10);
+    fs.writeFileSync(path.join(dir, 'stripe.csv'), `id,at,metric,value,currency\nch_1,${today},payment,60,EUR\nch_2,${today},payment,60,EUR\nfee_1,${today},fee,-2.10,EUR\n`);
+    assert.match(run('import', 'stripe.csv', '--source', 'stripe').out, /^Imported 3 rows from stripe \(import-1\)\./);
+    assert.match(run('import', 'stripe.csv', '--source', 'stripe').out, /^Imported 0 rows from stripe \(import-2\); 3 were already there\./);
+    fs.writeFileSync(path.join(dir, 'bad.csv'), `at,metric,value,currency\n${today},payment,60,USD\n`);
+    assert.match(run('import', 'bad.csv', '--source', 'stripe').err, /Nothing was imported: 1 row can't be read\. Row 1: Money is in EUR/);
+    const money = run('money', '--days', '7');
+    assert.match(money.out, /Total +€120\.00 +-€2\.10 +€117\.90/);
+    assert.match(money.out, /By kind: payment €120\.00, fee -€2\.10/);
+    assert.match(run('status').out, /Profit, last 28 days: €117\.90 \(€120\.00 in, -€2\.10 out\)\nSources: stripe \(payments\)/);
+    assert.match(run('source', 'list').out, /stripe +payments +active +3 rows/);
+    assert.equal(run('source', 'off', 'stripe').code, 0);
+    assert.match(run('import', 'stripe.csv', '--source', 'stripe').err, /is off/);
+    assert.match(run('help').out, /harness import <file> --source <id>/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -12,6 +12,10 @@ test('the demo runs a season and tells the intended story', async () => {
     assert.deepEqual(s.levels, { ana: 1, ben: 0, cas: 0 }, 'the careful forecaster earns autonomy; overconfidence and hedging don’t');
     assert.equal(s.experiments[1].winner, 'B', 'the guided first week wins');
     assert.equal(s.experiments.filter(e => e.status === 'stopped').length, 1, 'one test stopped by a guardrail');
+    const discount = s.experiments.find(e => e.title === 'First month for €3');
+    assert.equal(discount.winner, null);
+    assert.match(discount.summary, /^No version wins\. B beat the control on paid\/trial but made less profit per unit/, 'more people pay, less money comes in');
+    assert.ok(s.profit > 0);
     assert.ok(s.records.ben.skill < 0, 'overconfidence scores worse than the best fixed guess');
     assert.ok(s.records.cas.skillAfterReveal > s.records.cas.skill, 'hedging, then copying the group, only helps after the reveal');
     assert.ok(s.events > 150);

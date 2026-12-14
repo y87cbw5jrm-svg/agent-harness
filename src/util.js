@@ -46,6 +46,21 @@ export function points(x, digits = 1) {
   return (x > 0 ? '+' : '') + v + ' points';
 }
 
+/** An amount of money, like €12.50 or -€300.00. */
+export function money(x, currency = 'EUR', digits = 2) {
+  if (x == null || !Number.isFinite(x)) return 'n/a';
+  try {
+    return new Intl.NumberFormat('en-US', { style: 'currency', currency, minimumFractionDigits: digits, maximumFractionDigits: digits }).format(x);
+  } catch {
+    return `${x.toFixed(digits)} ${currency}`;
+  }
+}
+
+/** Money per unit, like €0.042: small amounts get a third decimal. */
+export function perUnit(x, currency = 'EUR') {
+  return money(x, currency, x != null && x !== 0 && Math.abs(x) < 1 ? 3 : 2);
+}
+
 export function dayOf(iso) {
   return String(iso).slice(0, 10);
 }

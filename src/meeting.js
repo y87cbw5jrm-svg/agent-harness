@@ -11,6 +11,7 @@
 import { randomBytes } from 'node:crypto';
 import { need, clean, list, OWNER, SYSTEM } from './util.js';
 import { brier, median, mean } from './stats.js';
+import { ENDED } from './experiments.js';
 
 export const EVIDENCE_KINDS = { data: 'Data or result', past: 'Past outcome', doc: 'Document', exp: 'Experience only' };
 const RANK = { data: 4, past: 3, doc: 2, exp: 1 };
@@ -59,7 +60,7 @@ export class Meeting {
       let link = null;
       if (experiment) {
         const exp = this.h.experiments.get(experiment);
-        need(!['concluded', 'stopped'].includes(exp.status), 'That experiment has ended. Forecasts are sealed before results exist.', 'conflict');
+        need(!ENDED.includes(exp.status), 'That experiment has ended. Forecasts are sealed before results exist.', 'conflict');
         need(!this.h.experiments.hasData(exp), 'That experiment already has data. Forecasts are sealed before results come in.', 'conflict');
         const when = resolvesWhen || `winner:${exp.variants[1].id}`;
         const valid = when === 'no_winner' || exp.variants.some(v => `winner:${v.id}` === when && v.id !== exp.variants[0].id);

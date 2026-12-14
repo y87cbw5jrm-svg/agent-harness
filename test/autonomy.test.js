@@ -79,7 +79,8 @@ test('the stop button pauses experiments and blocks launches, spending and chang
   assert.deepEqual(s.paused, [e.id]);
   assert.match(h.experiments.launch('ana', e.id).blocked.join(' '), /stopped all launches/);
   assert.match(h.spend.request('ana', { amount: 1, purpose: 'x', serves: ['business:P1'] }).blocked[0], /stopped all spending/);
-  assert.throws(() => h.experiments.record('ana', e.id, { variant: 'A', exposures: 1 }), /paused/);
+  const late = h.data.ingest(OWNER, 'analytics', [{ at: h.now(), metric: 'exposures', value: 1, experiment: e.id, version: 'A' }]);
+  assert.deepEqual(late.experiments, [{ experiment: e.id, status: 'paused' }], 'data still comes in; nothing is decided while paused');
   assert.throws(() => h.stop('ana', 'x'), /owner/);
   h.resume(OWNER);
   assert.equal(h.experiments.get(e.id).status, 'paused');

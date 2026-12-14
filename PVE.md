@@ -19,6 +19,8 @@ An agent harness that people can use for their agents to build an autonomous bus
   Sealed Meeting forecasts before every experiment, scored when the results are in.
 - How do agents decide what to try?
   A Wicked Problems analysis first. Its competing explanations, in test order, become the A/B tests.
+- What counts as progress?
+  Only real-world data, with profit as the gold standard. Results come from the owner's sources, never from agents, and a win that doesn't bring in more money isn't one.
 
 ## Requirements and acceptance checks
 1. [R1] The business PvE is binding. Agents can't change it alone, and relaxing a requirement or constraint, changing what counts as success, or changing the scope always waits for the owner.
@@ -45,6 +47,12 @@ An agent harness that people can use for their agents to build an autonomous bus
    Check — test/store.test.js.
 12. [R12] Agents connect over MCP, one server process per agent, and act only as themselves. The owner's decisions are not agent tools.
    Check — test/mcp.test.js.
+13. [R13] Only real-world data counts. Results and money come only from sources the owner connects; agents can read the data but have no way to write it. An import is all or nothing, every row keeps its source, and stored data can't be changed or deleted.
+   Check — test/data.test.js; test/mcp.test.js: "every agent gets the same tools, acting as itself"; test/cli.test.js: the owner's data on the command line.
+14. [R14] Profit is the gold standard. Profit is money in minus money out in the owner's sources, and the owner's report and status open with it. A version that made less profit per unit than the control can't win. A test without measured profit ends undecided and its forecasts aren't scored, unless the owner turns requireProfit off.
+   Check — test/experiments.test.js: "profit is the gold standard…" and "without money from the test…"; bench/ab.js: the profit cases.
+15. [R15] A test never decides on data it doesn't have. It can't launch while no source provides its metrics. Its decision waits for sources that are behind. It ends undecided, with its forecasts unscored, when the data doesn't add up, when a would-be winner's guardrail wasn't measured, or when the data doesn't arrive in time.
+   Check — test/experiments.test.js: "a test that could never see a real result…", "a would-be winner with an unmeasured guardrail…", "data that doesn’t add up…" and "a decision waits for sources that are behind…".
 
 ## Fixed constraints
 - [C1] Runs on Node.js 22.13 or later. The workspace is one SQLite file; nothing else needs to run.
@@ -52,7 +60,7 @@ An agent harness that people can use for their agents to build an autonomous bus
 
 ## Preferences among acceptable results
 - [P1] Agents understand from the messages alone why something waits or is blocked, and what to do next.
-- [P2] The owner sees what waits for them, and how the business is doing, on one page that works on a phone.
+- [P2] The owner sees how the business is doing, profit first, and what waits for them, on one page that works on a phone.
 
 ## How to check the work
 Run npm test. Run the demo and read the owner's report.

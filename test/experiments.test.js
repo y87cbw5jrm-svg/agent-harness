@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { OWNER } from '../src/harness.js';
-import { workspace, designTest, feed } from './helpers.js';
+import { workspace, designTest, feed, DAY } from './helpers.js';
 
 const level0Launch = h => h.setPolicy(OWNER, { launchLevel: 0 });
 
@@ -60,9 +60,12 @@ test('no peeking: agents never see interim results, and nobody decides before th
   const e = designTest(h);
   level0Launch(h);
   h.experiments.launch('ana', e.id);
-  const out = h.experiments.record('ana', e.id, { variant: 'B', exposures: 500, counts: { trial: 500, paid: 40, refunds: 0, complaints: 0 } });
-  assert.equal(out.concluded, undefined);
-  assert.deepEqual(Object.keys(out).sort(), ['progress', 'recorded']);
+  const rows = Object.entries({ exposures: 500, trial: 500, paid: 40, refunds: 0, complaints: 0 })
+    .map(([metric, value]) => ({ at: h.now(), metric, value, experiment: e.id, version: 'B' }));
+  assert.throws(() => h.data.ingest('ana', 'analytics', rows), /Agents read it; they can’t report it/, 'agents can’t write results');
+  const out = h.data.ingest(OWNER, 'analytics', rows).experiments[0];
+  assert.deepEqual(Object.keys(out).sort(), ['experiment', 'progress', 'status']);
+  assert.equal(out.status, 'running');
   const agent = h.experiments.view('ben', e.id);
   assert.match(agent.interim, /Hidden/);
   assert.ok(!JSON.stringify(agent).includes('"rate"'));
@@ -83,15 +86,18 @@ test('a clear winner is decided at the planned sample, and linked rounds resolve
   level0Launch(h);
   h.experiments.launch('ana', e.id);
   const end = feed(h, e.id, { A: { paid: 0.04, refunds: 0.03 }, B: { paid: 0.06, refunds: 0.03 } }, { clock });
-  assert.equal(end.concluded, true);
+  assert.equal(end.status, 'concluded');
   assert.equal(end.result.winner, 'B');
   assert.match(end.result.summary, /^Version B \(Guided first week\) wins/);
+  assert.match(end.result.summary, /Profit per unit: A €0\.\d+, B €0\.\d+\.$/);
+  assert.ok(end.result.comparisons[0].profit.difference > 0, 'more paying units at the same price: more profit');
   const round = h.meeting.get(r.id);
   assert.equal(round.state, 'resolved');
   assert.equal(round.outcome, 1);
   assert.equal(h.meeting.record('ana').resolved, 1);
   assert.equal(h.understand.findings().filter(f => f.kind === 'result').length, 1);
-  assert.throws(() => h.experiments.record('ana', e.id, { variant: 'A', exposures: 1 }), /isn't running/);
+  const late = h.data.ingest(OWNER, 'payments', [{ at: h.now(), metric: 'refund', value: -10, currency: 'EUR', unit: 'late', experiment: e.id, version: 'B' }]);
+  assert.deepEqual(late.experiments, [{ experiment: e.id, status: 'concluded' }], 'late data is kept, and the decision stands');
 });
 
 test('no winner when the difference is within noise', () => {
@@ -114,23 +120,21 @@ test('a guardrail stops a version that breaks a limit the control meets; the for
   level0Launch(h);
   h.experiments.launch('ana', e.id);
   const end = feed(h, e.id, { A: { paid: 0.05, refunds: 0.02 }, B: { paid: 0.08, refunds: 0.2 } }, { clock });
-  assert.equal(end.stopped, true);
+  assert.equal(end.status, 'stopped');
   assert.match(end.reason, /Version B breaks business:R1 \(refunds\/paid <= 5%\)/);
   assert.equal(h.experiments.get(e.id).status, 'stopped');
   assert.equal(h.meeting.get(r.id).state, 'void');
   assert.equal(h.understand.findings().filter(f => f.kind === 'guardrail').length, 1);
 });
 
-test('unmeasured guardrails are not a breach, and a limit the control breaks too is reported once, not blamed', () => {
+test('a limit the control breaks too is reported once, not blamed', () => {
   const { h, clock } = workspace();
   const e = designTest(h);
   level0Launch(h);
   h.experiments.launch('ana', e.id);
-  const first = h.experiments.record('ana', e.id, { variant: 'B', exposures: 150, counts: { trial: 150, paid: 9 } });
-  assert.deepEqual(first.notReported, ['refunds', 'complaints']);
   // Both versions have 20% refunds: a gap in the product, not something the test caused.
   const end = feed(h, e.id, { A: { paid: 0.05, refunds: 0.2 }, B: { paid: 0.07, refunds: 0.2 } }, { clock });
-  assert.equal(end.concluded, true, 'the test runs to its planned sample');
+  assert.equal(end.status, 'concluded', 'the test runs to its planned sample');
   const observations = h.understand.findings().filter(f => f.kind === 'observation');
   assert.equal(observations.length, 1);
   assert.match(observations[0].summary, /already breaks business:R1/);
@@ -146,7 +150,7 @@ test('a version clearly worse than a control that also breaks the limit is still
   level0Launch(h);
   h.experiments.launch('ana', e.id);
   const end = feed(h, e.id, { A: { paid: 0.06, refunds: 0.08 }, B: { paid: 0.06, refunds: 0.4 } }, { clock });
-  assert.equal(end.stopped, true);
+  assert.equal(end.status, 'stopped');
   assert.match(end.reason, /against .* for the control\./);
 });
 
@@ -176,4 +180,115 @@ test('launches wait for the owner below the launch level; the owner can approve 
   const again = h.experiments.launch('ana', e.id);
   h.approvals.decide(OWNER, again.waiting, 'approve');
   assert.equal(h.experiments.get(e.id).status, 'running');
+});
+
+test('profit is the gold standard: a version that wins on its metric but makes less money doesn’t win', () => {
+  const { h, clock } = workspace();
+  const e = designTest(h);
+  const r = h.meeting.open('ana', { question: 'Will B win?', experiment: e.id });
+  h.meeting.estimate('ana', r.id, { probability: 80, reason: 'Cheaper converts better.' });
+  level0Launch(h);
+  h.experiments.launch('ana', e.id);
+  // B gets 50% more people to pay, at half the price.
+  const end = feed(h, e.id, { A: { paid: 0.04, price: 10 }, B: { paid: 0.06, price: 5 } }, { clock });
+  assert.equal(end.status, 'concluded');
+  const b = end.result.comparisons[0];
+  assert.equal(b.significant && b.better && b.guardrailsOk, true, 'B beat the control on paid/trial');
+  assert.equal(b.profit.lower, true);
+  assert.equal(end.result.winner, null);
+  assert.match(end.result.summary, /^No version wins\. B beat the control on paid\/trial but made less profit per unit \(€0\.300 against €0\.400\), and profit is the gold standard\./);
+  assert.equal(h.meeting.get(r.id).outcome, 0, 'decided, so the forecast is scored: B didn’t win');
+});
+
+test('without money from the test, a test can’t produce a winner, and its forecasts aren’t scored', () => {
+  const { h, clock } = workspace();
+  const e = designTest(h);
+  const r = h.meeting.open('ana', { question: 'Will B win?', experiment: e.id });
+  h.meeting.estimate('ana', r.id, { probability: 80, reason: 'a' });
+  level0Launch(h);
+  h.experiments.launch('ana', e.id);
+  const end = feed(h, e.id, { A: { paid: 0.04 }, B: { paid: 0.06 } }, { clock, payments: false });
+  assert.equal(end.status, 'running', 'the payments source never imported: the decision waits for it');
+  assert.deepEqual(end.waitingFor, ['payments']);
+  const now = h.data.ingest(OWNER, 'payments', [{ at: h.now(), metric: 'payment', value: 10, currency: 'EUR', unit: 'someone-else' }]).experiments[0];
+  assert.equal(now.status, 'undecided');
+  assert.match(now.result.summary, /^Undecided\. No money from units in this test came in/);
+  assert.equal(now.result.winner, null);
+  assert.equal(h.meeting.get(r.id).state, 'void');
+  assert.equal(h.meeting.record('ana').resolved, 0);
+
+  const { h: h2, clock: c2 } = workspace();
+  h2.setPolicy(OWNER, { launchLevel: 0, requireProfit: false });
+  const e2 = designTest(h2);
+  h2.experiments.launch('ana', e2.id);
+  h2.data.setSource(OWNER, 'payments', { status: 'off' });
+  const decided = feed(h2, e2.id, { A: { paid: 0.04 }, B: { paid: 0.06 } }, { clock: c2, payments: false });
+  assert.equal(decided.result.winner, 'B', 'with requireProfit off, the objective decides alone');
+  assert.equal(decided.result.profit, null);
+});
+
+test('a test that could never see a real result, or never produce a winner, doesn’t launch', () => {
+  const { h } = workspace({ sources: false });
+  level0Launch(h);
+  const e = designTest(h);
+  const blocked = h.experiments.launch('ana', e.id).blocked.join(' ');
+  assert.match(blocked, /No data source provides paid and trial/);
+  assert.match(blocked, /No data source provides refunds, complaints, so a guardrail could never be checked/);
+  assert.match(blocked, /No payments source is connected/);
+  h.data.addSource(OWNER, { id: 'analytics', kind: 'analytics', provides: 'trial,paid,refunds,complaints' });
+  assert.match(h.experiments.launch('ana', e.id).blocked.join(' '), /^No payments source is connected/);
+  h.setPolicy(OWNER, { requireProfit: false });
+  assert.equal(h.experiments.launch('ana', e.id).launched, true);
+});
+
+test('a would-be winner with an unmeasured guardrail is undecided, not a winner', () => {
+  const { h, clock } = workspace({ sources: false });
+  h.data.addSource(OWNER, { id: 'analytics', kind: 'analytics', provides: ['exposures', 'trial', 'paid', 'refunds'] });
+  h.data.addSource(OWNER, { id: 'support', kind: 'other', provides: ['complaints'] });
+  h.data.addSource(OWNER, { id: 'payments', kind: 'payments', provides: ['payment', 'refund'] });
+  level0Launch(h);
+  const e = designTest(h);
+  assert.equal(h.experiments.launch('ana', e.id).launched, true);
+  h.data.setSource(OWNER, 'support', { status: 'off' });
+  const end = feed(h, e.id, { A: { paid: 0.04 }, B: { paid: 0.06 } }, { clock });
+  assert.equal(end.status, 'undecided');
+  assert.match(end.result.reason, /^Version B beat the control on paid\/trial, but business:R3 \(complaints\/paid <= 2%\) wasn’t measured/);
+});
+
+test('data that doesn’t add up ends the test undecided', () => {
+  const { h, clock } = workspace();
+  level0Launch(h);
+  const e = designTest(h);
+  h.experiments.launch('ana', e.id);
+  clock.advance(1);
+  h.data.ingest(OWNER, 'analytics', [{ id: 'bogus', at: h.now(), metric: 'paid', value: 9999, experiment: e.id, version: 'A' }]);
+  const end = feed(h, e.id, { A: { paid: 0.04 }, B: { paid: 0.06 } }, { clock });
+  assert.equal(end.status, 'undecided');
+  assert.match(end.result.reason, /^The data doesn’t add up: version A has \d+ paid but only \d+ trial/);
+});
+
+test('a decision waits for sources that are behind, and a test that runs out of time ends undecided', () => {
+  const { h, clock } = workspace();
+  level0Launch(h);
+  const e = designTest(h);
+  h.experiments.launch('ana', e.id);
+  // Payments stop coming in halfway: when the sample is reached, the payments data is days old.
+  feed(h, e.id, { A: { paid: 0.04 }, B: { paid: 0.06 } }, { clock, days: 11 });
+  const end = feed(h, e.id, { A: { paid: 0.04 }, B: { paid: 0.06 } }, { clock, payments: false });
+  assert.equal(end.status, 'running');
+  assert.deepEqual(end.waitingFor, ['payments']);
+  assert.deepEqual(h.experiments.view(OWNER, e.id).waitingForData, ['payments']);
+  const caught = h.data.ingest(OWNER, 'payments', [{ id: 'catch-up', at: h.now(), metric: 'payment', value: 10, currency: 'EUR', unit: 'x', experiment: e.id, version: 'B' }]);
+  assert.equal(caught.experiments[0].status, 'concluded');
+  assert.equal(caught.experiments[0].result.winner, 'B');
+
+  const late = designTest(h);
+  h.experiments.launch('ana', late.id);
+  feed(h, late.id, { A: { paid: 0.04 }, B: { paid: 0.06 } }, { clock, days: 3 });
+  clock.advance(late.design.maxDays + 2);
+  assert.equal(h.status(OWNER).experiments.some(x => x.id === late.id), false, 'ended when anyone looks');
+  const ended = h.experiments.view(OWNER, late.id);
+  assert.equal(ended.status, 'undecided');
+  assert.match(ended.result.reason, /^The planned sample wasn’t reached within 30 days \(A: 450 of 3156, B: 450 of 3156\)/);
+  assert.ok(DAY > 0);
 });

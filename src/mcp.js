@@ -15,6 +15,11 @@ The owner's programme of requirements (PvE) is the backbone. Requirements and co
 Preferences (wensen) say what to improve among results that meet every requirement. Items are referred to as
 <pve>:<id>, like business:R1. Every task, experiment and euro must serve an item in the PvE.
 
+Only real-world data counts as progress, and profit is the gold standard. Results come from the owner's data
+sources (payments, analytics, ads): you can read them, but nobody can report results by hand. Profit is money in
+minus money out in those sources. A version that made less profit per unit than the control can't win, and a test
+without measured profit ends undecided, so its forecasts aren't scored.
+
 How to work:
 1. Call status first. It shows your level, what you may do alone, and what waits for you.
 2. Seal Meeting estimates that wait for you before anything else. Seal your own judgment before you read anyone
@@ -22,7 +27,8 @@ How to work:
 3. Understand before acting. For a finding or a problem, read understand_guide and save an analysis: a cause map,
    all eight lenses, and competing explanations that each predict something the others don't.
 4. Turn the first explanation in the test order into an experiment. Open a Meeting round on it before it launches,
-   so that everyone's forecast is sealed before results exist. Results stay hidden until the planned sample.
+   so that everyone's forecast is sealed before results exist. Results stay hidden until the planned sample, and
+   the test decides itself as the owner's data comes in.
 5. Never try to get around a check. If a launch is blocked, fix the cause. If you think a requirement is wrong,
    propose a change and say why; relaxing a requirement is always the owner's decision.
 6. Report honestly. Give evidence for every check, use not_run when you didn't run one, and never say a person
@@ -102,7 +108,7 @@ export function createServer(h, agentId) {
     }));
 
   tool('status', 'Start here',
-    'Your level and what you may do alone, whether the owner has stopped everything, rounds waiting for your estimate, your requests waiting for the owner, experiments, open findings and gaps in the PvE.',
+    'Your level and what you may do alone, profit over the last 28 days, the data sources, whether the owner has stopped everything, rounds waiting for your estimate, your requests waiting for the owner, experiments, open findings and gaps in the PvE.',
     {}, () => h.status(me), read);
 
   /* ---- the PvE ---- */
@@ -238,13 +244,18 @@ export function createServer(h, agentId) {
   tool('experiment_assign', 'Which version a unit sees', 'Deterministic: sha256("<experiment>:<unit>").',
     { experiment: z.string(), unit: z.string() },
     ({ experiment, unit }) => ({ version: h.experiments.assign(experiment, unit) }), read);
-  tool('experiment_record', 'Record results',
-    'Add counts for one version: exposures and counts per metric, like { "trial": 120, "paid": 6, "refunds": 0 }.',
-    { experiment: z.string(), version: z.string(), exposures: z.number().int().min(0).optional(), counts: z.record(z.string(), z.number().int().min(0)).optional() },
-    ({ experiment, version: v, exposures, counts }) => h.experiments.record(me, experiment, { variant: v, exposures, counts }));
   tool('experiment_get', 'Read experiments', 'One experiment, or the list. Interim results stay hidden until the planned sample is reached.',
     { experiment: z.string().optional() },
     ({ experiment }) => (experiment ? h.experiments.view(me, experiment) : h.experiments.list(me)), read);
+
+  /* ---- real-world data: read only ---- */
+  tool('money', 'Money and profit',
+    'Money in and out over the last days, from the owner’s sources only, by week and by kind (payment, refund, ads, ...). Profit is the gold standard.',
+    { days: z.number().int().min(1).max(365).optional() },
+    ({ days }) => h.data.money({ days: days || 28 }), read);
+  tool('sources', 'Data sources',
+    'The owner’s data sources: what each provides and when it last imported. Only their data counts; agents can’t add any.',
+    {}, () => h.data.sources(), read);
 
   tool('launch_check', 'Check a page before launch',
     'Runs the launch checks on versions without launching anything.',

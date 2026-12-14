@@ -1,6 +1,7 @@
-/* The owner's view as one static HTML page: what waits for you, the agents and their levels, the PvEs
-   with their gaps, experiments, forecast rounds, findings and recent activity. */
-import { OWNER } from './util.js';
+/* The owner's view as one static HTML page. It opens with profit, the gold standard, and the sources it
+   comes from; then what waits for you, the agents and their levels, the PvEs with their gaps,
+   experiments, forecast rounds, findings and recent activity. */
+import { OWNER, money, perUnit } from './util.js';
 import { formatMetric } from './pve.js';
 import { EVIDENCE_KINDS } from './meeting.js';
 
@@ -9,7 +10,7 @@ const num = (x, d = 3) => (x == null || !Number.isFinite(x) ? '–' : x.toFixed(
 const when = iso => esc(String(iso || '').replace('T', ' ').slice(0, 16));
 const GAP = { no_check: ['No check', 'amber'], no_work: ['No work', 'grey'], untraced: ['Untraced', 'amber'], failing: ['Failing', 'red'] };
 const STATE = {
-  draft: 'grey', underpowered: 'amber', awaiting_approval: 'amber', running: 'blue', paused: 'amber', concluded: 'green', stopped: 'red',
+  draft: 'grey', underpowered: 'amber', awaiting_approval: 'amber', running: 'blue', paused: 'amber', concluded: 'green', undecided: 'amber', stopped: 'red',
   round1: 'blue', round2: 'blue', answered: 'blue', resolved: 'green', void: 'grey',
 };
 const badge = (label, tone = 'grey') => `<span class="badge ${tone}">${esc(label)}</span>`;
@@ -55,17 +56,34 @@ export function renderReport(h) {
   const analyses = h.store.all('analysis');
   const events = h.store.events({ limit: 40 });
   const team = h.meeting.teamRecord();
+  const m = h.data.money({ days: 28 });
+  const sources = h.data.sources();
+  const cur = m.currency;
   const parts = [];
 
   parts.push(`<header><p class="eyebrow">Harness · the owner's view</p><h1>${esc(ws.name)}</h1>
   <p class="mut">Generated ${when(h.now())} UTC. ${agents.length} agents · ${h.pve.all().length} PvEs · ${experiments.length} experiments · ${rounds.length} forecast rounds.</p>
   ${stop.on ? `<div class="banner">Stopped since ${when(stop.at)}: ${esc(stop.reason)}. Nothing launches or spends until you run <code>harness resume</code>.</div>` : ''}
   <div class="grid">
+    <div class="card stat"><b>${m.measured ? money(m.profit, cur) : 'Unknown'}</b><span class="mut">profit, last ${m.days} days</span></div>
     <div class="card stat"><b>${approvals.length}</b><span class="mut">waiting for you</span></div>
     <div class="card stat"><b>${experiments.filter(e => e.status === 'running').length}</b><span class="mut">experiments running</span></div>
     <div class="card stat"><b>${trace.gaps.length}</b><span class="mut">PvE items with gaps</span></div>
     <div class="card stat"><b>${team.resolved ? `${team.round2BeatRound1} of ${team.resolved}` : '–'}</b><span class="mut">rounds where talking helped</span></div>
   </div></header>`);
+
+  parts.push(`<section><h2>Profit</h2><div class="card">
+    ${m.measured
+    ? `<p><b>${money(m.profit, cur)}</b> profit from ${esc(m.from)} to ${esc(m.to)}: ${money(m.in, cur)} in, ${money(m.out, cur)} out.</p>${m.note ? `<p>${badge('not up to date', 'amber')}${esc(m.note)}</p>` : ''}`
+    : `<p><b>Unknown.</b> ${esc(m.note)}</p>`}
+    <div class="scroll"><table><thead><tr><th>Week</th><th>Profit</th><th>In</th><th>Out</th></tr></thead><tbody>
+    ${m.weeks.map(w => `<tr><td class="n">${esc(w.from.slice(5))} – ${esc(w.to.slice(5))}</td><td class="n"><b>${money(w.profit, cur, 0)}</b></td><td class="n">${money(w.in, cur, 0)}</td><td class="n">${money(w.out, cur, 0)}</td></tr>`).join('')}</tbody></table></div>
+    ${m.byMetric.length ? `<p class="sub">By kind: ${m.byMetric.map(x => `${esc(x.metric)} ${money(x.total, cur)}`).join(' · ')}</p>` : ''}
+    <p class="sub">Only real-world data counts: money and counts from the sources below. Agents read it; nobody reports results by hand.</p></div>
+    <div class="card scroll"><table><thead><tr><th>Source</th><th>Kind</th><th>Provides</th><th>Rows</th><th>Last import</th></tr></thead><tbody>
+    ${sources.map(s => `<tr><td><b>${esc(s.id)}</b></td><td>${esc(s.kind)}</td><td>${s.provides.map(esc).join(', ')}</td><td class="n">${s.rows.toLocaleString('en-US')}</td>
+      <td class="n">${s.lastImport ? when(s.lastImport) : 'never'} ${s.status !== 'active' ? badge('off') : s.fresh ? badge('up to date', 'green') : badge('not up to date', 'amber')}</td></tr>`).join('')
+      || '<tr><td colspan="5" class="mut">No sources yet. Connect one: <code>harness source add stripe --kind payments --provides payment,refund</code></td></tr>'}</tbody></table></div></section>`);
 
   parts.push(`<section><h2>Waiting for you</h2>${approvals.length ? approvals.map(a => `<div class="card">
     <p>${badge(a.type.replace('_', ' '), 'amber')}<b>${esc(a.summary)}</b></p>
@@ -98,11 +116,13 @@ export function renderReport(h) {
 
   parts.push(`<section><h2>Experiments</h2>${experiments.length ? experiments.slice().reverse().map(e => {
     const v = h.experiments.view(OWNER, e.id);
-    const result = v.result ? `<div class="scroll"><table><thead><tr><th>Version</th><th>Rate</th><th>Control</th><th>Difference</th><th>95% interval</th><th>p</th><th>Guardrails</th></tr></thead><tbody>
+    const guards = c => (!c.guardrailsOk ? badge('broken', 'red') : c.guardrails.some(g => g.ok === null) ? badge('not measured', 'amber') : badge('ok', 'green'));
+    const profit = c => (c.profit ? `${perUnit(c.profit.perUnit, cur)} against ${perUnit(c.profit.control, cur)} ${c.profit.lower ? badge('lower', 'red') : badge('ok', 'green')}` : '–');
+    const result = v.result ? `${v.result.comparisons ? `<div class="scroll"><table><thead><tr><th>Version</th><th>Rate</th><th>Control</th><th>Difference</th><th>95% interval</th><th>p</th><th>Guardrails</th><th>Profit per unit</th></tr></thead><tbody>
       ${v.result.comparisons.map(c => `<tr><td>${esc(c.version)}</td><td class="n">${c.rate}%</td><td class="n">${c.control}%</td><td class="n">${c.difference > 0 ? '+' : ''}${c.difference}</td>
-      <td class="n">${c.interval[0]} to ${c.interval[1]}</td><td class="n">${c.pValue}</td><td>${c.guardrailsOk ? badge('ok', 'green') : badge('broken', 'red')}</td></tr>`).join('')}</tbody></table></div>
+      <td class="n">${c.interval[0]} to ${c.interval[1]}</td><td class="n">${c.pValue}</td><td>${guards(c)}</td><td class="n">${profit(c)}</td></tr>`).join('')}</tbody></table></div>` : ''}
       <p><b>${esc(v.result.summary)}</b></p>` : '';
-    const progress = v.progress ? `<p class="sub">Progress: ${v.progress.map(p => `${esc(p.version)} ${p.units.toLocaleString('en-US')} of ${p.planned.toLocaleString('en-US')}`).join(' · ')}. Interim numbers stay out of this page.</p>` : '';
+    const progress = v.progress ? `<p class="sub">Progress: ${v.progress.map(p => `${esc(p.version)} ${p.units.toLocaleString('en-US')} of ${p.planned.toLocaleString('en-US')}`).join(' · ')}. Interim numbers stay out of this page.${v.waitingForData ? ` The planned sample is reached; the decision waits for up-to-date data from ${v.waitingForData.map(esc).join(', ')}.` : ''}</p>` : '';
     return `<div class="card"><p>${badge(e.status.replace('_', ' '), STATE[e.status])}<b>${esc(e.title)}</b> <span class="id">${esc(e.id)}</span></p>
       <p class="sub">${esc(e.hypothesis)}</p>
       <p class="sub">Objective ${esc(v.objective.ref)} <code>${esc(v.objective.metric)}</code> · guardrails ${v.guardrails.map(g => `<code>${esc(g.metric)}</code>`).join(' ') || 'none'} ·

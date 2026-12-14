@@ -1,5 +1,6 @@
-/* The workspace: one SQLite file. Records are JSON documents by kind and id. The event log and the
-   PvE version history are append-only: triggers in the database refuse updates and deletes. */
+/* The workspace: one SQLite file. Records are JSON documents by kind and id. The event log, the PvE
+   version history and the real-world data (observations) are append-only: triggers in the database
+   refuse updates and deletes. */
 import { createRequire } from 'node:module';
 import { fail } from './util.js';
 
@@ -60,6 +61,28 @@ CREATE TRIGGER IF NOT EXISTS versions_no_update BEFORE UPDATE ON versions
   BEGIN SELECT RAISE(ABORT, 'PvE versions are append-only'); END;
 CREATE TRIGGER IF NOT EXISTS versions_no_delete BEFORE DELETE ON versions
   BEGIN SELECT RAISE(ABORT, 'PvE versions are append-only'); END;
+CREATE TABLE IF NOT EXISTS observations (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT,
+  source TEXT NOT NULL,
+  ext_id TEXT NOT NULL,
+  at TEXT NOT NULL,
+  metric TEXT NOT NULL,
+  value REAL NOT NULL,
+  currency TEXT,
+  unit TEXT,
+  experiment TEXT,
+  variant TEXT,
+  batch TEXT NOT NULL,
+  imported_at TEXT NOT NULL,
+  UNIQUE (source, ext_id)
+);
+CREATE INDEX IF NOT EXISTS observations_experiment ON observations (experiment, variant, metric);
+CREATE INDEX IF NOT EXISTS observations_at ON observations (at);
+CREATE INDEX IF NOT EXISTS observations_import ON observations (source, imported_at);
+CREATE TRIGGER IF NOT EXISTS observations_no_update BEFORE UPDATE ON observations
+  BEGIN SELECT RAISE(ABORT, 'Real-world data is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS observations_no_delete BEFORE DELETE ON observations
+  BEGIN SELECT RAISE(ABORT, 'Real-world data is append-only'); END;
 `;
 
 export class Store {
@@ -87,6 +110,20 @@ export class Store {
       saveVersion: p('INSERT INTO versions (doc, version, data, at, by, note) VALUES (?, ?, ?, ?, ?, ?)'),
       versions: p('SELECT version, at, by, note FROM versions WHERE doc = ? ORDER BY version'),
       version: p('SELECT data FROM versions WHERE doc = ? AND version = ?'),
+      observe: p(`INSERT INTO observations (source, ext_id, at, metric, value, currency, unit, experiment, variant, batch, imported_at)
+                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
+      observation: p('SELECT value, currency FROM observations WHERE source = ? AND ext_id = ?'),
+      counts: p(`SELECT variant, metric, SUM(value) AS total FROM observations
+                 WHERE experiment = ? AND currency IS NULL GROUP BY variant, metric`),
+      moneyByUnit: p(`SELECT variant, unit, SUM(value) AS total FROM observations
+                      WHERE experiment = ? AND currency IS NOT NULL GROUP BY variant, unit`),
+      hasObservations: p('SELECT 1 AS yes FROM observations WHERE experiment = ? LIMIT 1'),
+      money: p(`SELECT substr(at, 1, 10) AS day, metric, SUM(value) AS total, COUNT(*) AS n FROM observations
+                WHERE currency IS NOT NULL AND at >= ? AND at < ? GROUP BY day, metric ORDER BY day`),
+      sourceStats: p(`SELECT source, COUNT(*) AS n, MAX(imported_at) AS lastImport, MIN(at) AS first, MAX(at) AS last
+                      FROM observations GROUP BY source`),
+      importedSince: p('SELECT 1 AS yes FROM observations WHERE source = ? AND imported_at >= ? LIMIT 1'),
+      hasMoney: p('SELECT currency FROM observations WHERE currency IS NOT NULL LIMIT 1'),
     };
   }
 
@@ -164,6 +201,50 @@ export class Store {
   version(doc, version) {
     const row = this.q.version.get(doc, version);
     return row ? JSON.parse(row.data) : null;
+  }
+
+  /* ---- real-world data ---- */
+
+  /** Adds one observation. Returns 'added', 'duplicate' (same id, same value) or 'conflict'. */
+  observe(o) {
+    const before = this.q.observation.get(o.source, o.extId);
+    if (before) return before.value === o.value && (before.currency ?? null) === (o.currency ?? null) ? 'duplicate' : 'conflict';
+    this.q.observe.run(o.source, o.extId, o.at, o.metric, o.value, o.currency ?? null, o.unit ?? null,
+      o.experiment ?? null, o.variant ?? null, o.batch, o.importedAt);
+    return 'added';
+  }
+
+  /** Counts per version and metric for one experiment: [{ variant, metric, total }]. */
+  experimentCounts(experiment) {
+    return this.q.counts.all(experiment).map(r => ({ variant: r.variant, metric: r.metric, total: Number(r.total) }));
+  }
+
+  /** Money per unit for one experiment: [{ variant, unit, total }]. */
+  experimentMoney(experiment) {
+    return this.q.moneyByUnit.all(experiment).map(r => ({ variant: r.variant, unit: r.unit, total: Number(r.total) }));
+  }
+
+  hasObservations(experiment) {
+    return !!this.q.hasObservations.get(experiment);
+  }
+
+  /** Money per day and metric, from (inclusive) to (exclusive), as ISO dates. */
+  money(from, to) {
+    return this.q.money.all(from, to).map(r => ({ day: r.day, metric: r.metric, total: Number(r.total), n: Number(r.n) }));
+  }
+
+  sourceStats() {
+    return this.q.sourceStats.all().map(r => ({ source: r.source, rows: Number(r.n), lastImport: r.lastImport, first: r.first, last: r.last }));
+  }
+
+  importedSince(source, at) {
+    return !!this.q.importedSince.get(source, at);
+  }
+
+  /** The currency of the stored money, or null when there is none. */
+  moneyCurrency() {
+    const row = this.q.hasMoney.get();
+    return row ? row.currency : null;
   }
 
   close() {
