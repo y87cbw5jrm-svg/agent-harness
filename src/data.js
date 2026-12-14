@@ -3,15 +3,18 @@
    imports its rows, by hand or from a scheduled job. Agents read the data; they never write it. Every
    row keeps its source and import batch, and can't be changed or deleted afterwards.
 
-   A row: { id, at, metric, value, currency, unit, experiment, version }
+   A row: { id, at, metric, value, currency, unit, experiment, version, channel, via }
    - A count has no currency: value is a whole number of events, like 120 trials. With an experiment and
      a version, it is that version's count, usually for one day.
    - Money has a currency: value is an amount, positive for money in (payments) and negative for money
      out (refunds, fees, ads, tools). Profit is the sum of all money. Money for an experiment comes per
      unit, the person who paid, so that profit per unit can be tested. Without a version, the unit's
      version follows from the experiment's split.
-   - id is the source's own id for the row. Without one, the row's time, metric, experiment, version and
-     unit identify it. The same row twice is skipped; a different value for it is refused.
+   - channel says where the people came from, like organic_search, referral, direct or paid_search, and
+     via says exactly where, like a referring site or a search term. Organic channels are watched for
+     growth (growth.js). Tag payments with the channel the customer came from, so growth can be funded.
+   - id is the source's own id for the row. Without one, the row's time, metric, experiment, version,
+     unit and channel identify it. The same row twice is skipped; a different value for it is refused.
    An import is all or nothing: one bad row and nothing is imported. */
 import { need, clean, list, OWNER, SYSTEM, dayOf, plural } from './util.js';
 
@@ -22,7 +25,12 @@ const TIME = /^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(Z|[+-]\d
 const DAY = 86400000;
 /** A source is fresh when it has imported within this many days. Decisions wait for fresh data. */
 export const FRESH_DAYS = 2;
-const COLUMNS = ['id', 'at', 'metric', 'value', 'currency', 'unit', 'experiment', 'version'];
+const COLUMNS = ['id', 'at', 'metric', 'value', 'currency', 'unit', 'experiment', 'version', 'channel', 'via'];
+
+/** A channel name as analytics tools write it, made into a name: "Organic Search" is organic_search. */
+export function channelName(value) {
+  return clean(String(value ?? ''), 60).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+}
 
 /** An ISO time in UTC. Dates are midnight UTC; times without a zone are read as UTC. */
 function asTime(value) {
@@ -163,8 +171,12 @@ export class Data {
         } else if (version) {
           return problem('A version needs its experiment.');
         }
-        const extId = clean(raw.id, 200) || [at, metric, experiment || '', version || '', unit || ''].join('|');
-        const outcome = this.h.store.observe({ source: sourceId, extId, at, metric, value, currency: cur, unit, experiment, variant: version, batch, importedAt: now });
+        const channel = raw.channel == null || raw.channel === '' ? null : channelName(raw.channel);
+        if (channel !== null && !NAME.test(channel)) return problem(`"${raw.channel}" isn't a channel name, like organic_search or referral.`);
+        const via = clean(raw.via, 100) || null;
+        if (via && !channel) return problem('via says where within a channel, so it needs the channel.');
+        const extId = clean(raw.id, 200) || [at, metric, experiment || '', version || '', unit || ''].join('|') + (channel ? `|${channel}|${via || ''}` : '');
+        const outcome = this.h.store.observe({ source: sourceId, extId, at, metric, value, currency: cur, unit, experiment, variant: version, channel, via, batch, importedAt: now });
         if (outcome === 'conflict') return problem(`Row "${extId}" was imported before with a different value. Real-world data isn't overwritten: send a correction as a new row with its own id.`);
         if (outcome === 'duplicate') duplicates++; else added++;
       });
@@ -173,7 +185,8 @@ export class Data {
       const expired = this.h.experiments.expire();
       const ids = expired.map(e => e.experiment);
       const experiments = [...expired, ...this.h.experiments.updateAll([...touched].filter(id => !ids.includes(id)))];
-      return { source: sourceId, batch, added, duplicates, experiments, ...(ids.length ? { expired: ids } : {}) };
+      const growth = this.h.growth.check();
+      return { source: sourceId, batch, added, duplicates, experiments, ...(ids.length ? { expired: ids } : {}), ...(growth.length ? { growth } : {}) };
     });
   }
 

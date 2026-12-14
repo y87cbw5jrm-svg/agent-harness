@@ -21,6 +21,8 @@ An agent harness that people can use for their agents to build an autonomous bus
   A Wicked Problems analysis first. Its competing explanations, in test order, become the A/B tests.
 - What counts as progress?
   Only real-world data, with profit as the gold standard. Results come from the owner's sources, never from agents, and a win that doesn't bring in more money isn't one.
+- What happens when people start coming on their own?
+  The harness flags the organic growth, an agent researches it, and part of the extra profit it brings in goes back into it.
 
 ## Requirements and acceptance checks
 1. [R1] The business PvE is binding. Agents can't change it alone, and relaxing a requirement or constraint, changing what counts as success, or changing the scope always waits for the owner.
@@ -53,6 +55,8 @@ An agent harness that people can use for their agents to build an autonomous bus
    Check — test/experiments.test.js: "profit is the gold standard…" and "without money from the test…"; bench/ab.js: the profit cases.
 15. [R15] A test never decides on data it doesn't have. It can't launch while no source provides its metrics. Its decision waits for sources that are behind. It ends undecided, with its forecasts unscored, when the data doesn't add up, when a would-be winner's guardrail wasn't measured, or when the data doesn't arrive in time.
    Check — test/experiments.test.js: "a test that could never see a real result…", "a would-be winner with an unmeasured guardrail…", "data that doesn’t add up…" and "a decision waits for sources that are behind…".
+16. [R16] Organic growth is flagged, researched, then funded. Each week of an organic channel is judged once, after it has ended and every source has sent its data for it, against the channel's own usual level and swings. A flag opens a finding, and no money moves until an analysis answers it. Then part of the extra profit the channel brings in is set aside as a daily fund, only while each of the last two weeks shows it clearly, within the business budget. Only the owner says which channels are organic.
+   Check — test/growth.test.js; bench/growth.js measures false flags, and how soon growth is flagged and funded.
 
 ## Fixed constraints
 - [C1] Runs on Node.js 22.13 or later. The workspace is one SQLite file; nothing else needs to run.

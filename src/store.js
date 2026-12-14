@@ -72,6 +72,8 @@ CREATE TABLE IF NOT EXISTS observations (
   unit TEXT,
   experiment TEXT,
   variant TEXT,
+  channel TEXT,
+  via TEXT,
   batch TEXT NOT NULL,
   imported_at TEXT NOT NULL,
   UNIQUE (source, ext_id)
@@ -93,6 +95,10 @@ export class Store {
     this.db.exec('PRAGMA busy_timeout = 5000');
     if (path !== ':memory:') this.db.exec('PRAGMA journal_mode = WAL');
     this.db.exec(SCHEMA);
+    /* Workspaces made before rows had a channel get the columns; nothing else changes. */
+    const columns = this.db.prepare('PRAGMA table_info(observations)').all().map(c => c.name);
+    for (const c of ['channel', 'via']) if (!columns.includes(c)) this.db.exec(`ALTER TABLE observations ADD COLUMN ${c} TEXT`);
+    this.db.exec('CREATE INDEX IF NOT EXISTS observations_channel ON observations (channel, at)');
     this.depth = 0;
     const p = sql => this.db.prepare(sql);
     this.q = {
@@ -110,9 +116,9 @@ export class Store {
       saveVersion: p('INSERT INTO versions (doc, version, data, at, by, note) VALUES (?, ?, ?, ?, ?, ?)'),
       versions: p('SELECT version, at, by, note FROM versions WHERE doc = ? ORDER BY version'),
       version: p('SELECT data FROM versions WHERE doc = ? AND version = ?'),
-      observe: p(`INSERT INTO observations (source, ext_id, at, metric, value, currency, unit, experiment, variant, batch, imported_at)
-                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
-      observation: p('SELECT value, currency FROM observations WHERE source = ? AND ext_id = ?'),
+      observe: p(`INSERT INTO observations (source, ext_id, at, metric, value, currency, unit, experiment, variant, channel, via, batch, imported_at)
+                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
+      observation: p('SELECT value, currency, channel, via FROM observations WHERE source = ? AND ext_id = ?'),
       counts: p(`SELECT variant, metric, SUM(value) AS total FROM observations
                  WHERE experiment = ? AND currency IS NULL GROUP BY variant, metric`),
       moneyByUnit: p(`SELECT variant, unit, SUM(value) AS total FROM observations
@@ -124,6 +130,16 @@ export class Store {
                       FROM observations GROUP BY source`),
       importedSince: p('SELECT 1 AS yes FROM observations WHERE source = ? AND imported_at >= ? LIMIT 1'),
       hasMoney: p('SELECT currency FROM observations WHERE currency IS NOT NULL LIMIT 1'),
+      /* Weeks run Monday to Sunday, UTC; week is the Monday. For money, positive counts the payments. */
+      channelWeeks: p(`SELECT channel, metric, currency IS NOT NULL AS money, date(at, 'weekday 0', '-6 days') AS week,
+                              SUM(value) AS total, SUM(value > 0) AS positive, SUM(value * value) AS sq FROM observations
+                       WHERE channel IS NOT NULL AND at >= ? AND at < ? GROUP BY channel, metric, week`),
+      viaTotals: p(`SELECT via, SUM(CASE WHEN currency IS NULL THEN value ELSE value > 0 END) AS total FROM observations
+                    WHERE channel = ? AND metric = ? AND at >= ? AND at < ? GROUP BY via`),
+      channelStats: p(`SELECT channel, COUNT(*) AS n, MIN(at) AS first, MAX(at) AS last FROM observations
+                       WHERE channel IS NOT NULL GROUP BY channel`),
+      channelCoverage: p(`SELECT metric, source, currency IS NOT NULL AS money, MIN(at) AS first FROM observations
+                          WHERE channel IS NOT NULL GROUP BY metric, source, money`),
     };
   }
 
@@ -208,10 +224,35 @@ export class Store {
   /** Adds one observation. Returns 'added', 'duplicate' (same id, same value) or 'conflict'. */
   observe(o) {
     const before = this.q.observation.get(o.source, o.extId);
-    if (before) return before.value === o.value && (before.currency ?? null) === (o.currency ?? null) ? 'duplicate' : 'conflict';
+    if (before) {
+      const same = before.value === o.value && (before.currency ?? null) === (o.currency ?? null)
+        && (before.channel ?? null) === (o.channel ?? null) && (before.via ?? null) === (o.via ?? null);
+      return same ? 'duplicate' : 'conflict';
+    }
     this.q.observe.run(o.source, o.extId, o.at, o.metric, o.value, o.currency ?? null, o.unit ?? null,
-      o.experiment ?? null, o.variant ?? null, o.batch, o.importedAt);
+      o.experiment ?? null, o.variant ?? null, o.channel ?? null, o.via ?? null, o.batch, o.importedAt);
     return 'added';
+  }
+
+  /** Weekly totals per channel and metric, from (inclusive) to (exclusive): [{ channel, metric, money, week, total, positive }]. */
+  channelWeeks(from, to) {
+    return this.q.channelWeeks.all(from, to).map(r => ({
+      channel: r.channel, metric: r.metric, money: !!r.money, week: r.week, total: Number(r.total), positive: Number(r.positive), sq: Number(r.sq),
+    }));
+  }
+
+  /** Per via, one channel's count (or number of payments, for money) from (inclusive) to (exclusive). */
+  viaTotals(channel, metric, from, to) {
+    return this.q.viaTotals.all(channel, metric, from, to).map(r => ({ via: r.via, total: Number(r.total) }));
+  }
+
+  channelStats() {
+    return this.q.channelStats.all().map(r => ({ channel: r.channel, rows: Number(r.n), first: r.first, last: r.last }));
+  }
+
+  /** Which sources send rows with a channel, per metric, and since when: [{ metric, source, money, first }]. */
+  channelCoverage() {
+    return this.q.channelCoverage.all().map(r => ({ metric: r.metric, source: r.source, money: !!r.money, first: r.first }));
   }
 
   /** Counts per version and metric for one experiment: [{ variant, metric, total }]. */

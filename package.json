@@ -9,7 +9,7 @@
   "scripts": {
     "test": "node --test --test-reporter=spec test/*.test.js",
     "demo": "node bin/harness.js demo",
-    "bench": "node bench/ab.js 1000 && node bench/autonomy.js 2000"
+    "bench": "node bench/ab.js 1000 && node bench/autonomy.js 2000 && node bench/growth.js 1000"
   },
   "engines": { "node": ">=22.13" },
   "license": "UNLICENSED",

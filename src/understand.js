@@ -60,6 +60,7 @@ export class Understand {
         const f = this.finding(a.finding);
         f.analyses = [...(f.analyses || []), a.id];
         this.h.store.put('finding', f.id, f, a.createdAt);
+        if (f.kind === 'growth') this.h.growth.researched(f, a);
       }
       this.h.log(actor, 'understand.saved', a.id, { question: a.question, explanations: a.explanations.length, finding: a.finding || null });
       return a;
@@ -83,13 +84,14 @@ export class Understand {
     };
   }
 
-  /* ---- findings: results, guardrail stops and observations that call for analysis ---- */
+  /* ---- findings: results, guardrail stops, organic growth and observations that call for analysis ---- */
 
   addFinding(actor, { kind = 'observation', summary, refs, experiment, data } = {}) {
     if (actor !== 'system') this.h.requireActor(actor);
     summary = clean(summary, 1000);
     need(summary, 'A finding needs a summary.');
-    need(['observation', 'result', 'guardrail'].includes(kind), 'A finding is an observation, result or guardrail.');
+    need(['observation', 'result', 'guardrail', 'growth'].includes(kind), 'A finding is an observation, result, guardrail or growth.');
+    need(kind !== 'growth' || actor === 'system', 'Growth is flagged by the harness, from the owner’s data. Report what you noticed as an observation.', 'forbidden');
     const refList = list(refs).map(r => clean(r, 80)).filter(Boolean);
     for (const r of refList) need(this.h.pve.resolve(r), `${r} doesn't exist.`, 'not_found');
     const id = `finding-${this.h.store.next('finding')}`;

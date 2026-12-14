@@ -3,6 +3,8 @@
    ben is overconfident and cas always hedges near 50%. Customers are simulated too: each version of
    each test has a true conversion rate that the agents don't know. Their data reaches the harness the
    way real data does: through the owner's sources (analytics, payments, ads), imported once a day.
+   Web analytics count visits per channel too, and in week 9 a cooking blog starts sending people: the
+   harness flags the organic growth, ana researches it, and part of the extra profit funds more of it.
    Nothing here is real, so nothing here counts as progress: that takes a real business's profit.
    Real agents connect over MCP and use the same calls (see README). */
 import fs from 'node:fs';
@@ -35,6 +37,15 @@ const SEASON = [
   { by: 'cas', title: 'First month for €3', idea: 'Half price for the first month, then €6.', truth: { A: 0.058, B: 0.095 }, prices: { A: 6, B: 3 } },
 ];
 const ADS_PER_DAY = 30;
+/* Visits a day per channel, and the share of them that pays, for people who sign up straight from the
+   site, outside the tests. From week 9 a cooking blog links to the planner, and the link stays. */
+const CHANNELS = {
+  organic_search: { visits: 300, pays: 0.02 },
+  email: { visits: 60, pays: 0.04 },
+  referral: { visits: { 'news.example': 25, 'forum.example': 15 }, pays: 0.03 },
+  paid_search: { visits: 150, pays: 0.02 },
+};
+const BLOG = { week: 9, via: 'cookingblog.example', visits: 110 };
 /** The payment provider's fee on one payment. */
 const fee = amount => Math.round((0.25 + 0.015 * amount) * 100) / 100;
 
@@ -47,6 +58,16 @@ export async function runDemo({ out = 'harness-demo', quiet = false, seed = 10 }
   const week = () => Math.floor((t - start) / (7 * DAY)) + 1;
   const h = new Harness({ path: dbPath, now: () => new Date(t).toISOString() });
   const rnd = seeded(seed);
+  /* The site's own visitors have their own random stream: the tests' customers stay the same. */
+  const orng = seeded(seed + 101);
+  const gaussO = () => Math.sqrt(-2 * Math.log(1 - orng())) * Math.cos(2 * Math.PI * orng());
+  const poissonO = mean => {
+    if (mean > 50) return Math.max(0, Math.round(mean + Math.sqrt(mean) * gaussO()));
+    const l = Math.exp(-mean);
+    let k = 0, p = orng();
+    while (p > l) { k++; p *= orng(); }
+    return k;
+  };
   const gauss = () => {
     let u = 0, v = 0;
     while (u === 0) u = rnd();
@@ -109,12 +130,112 @@ export async function runDemo({ out = 'harness-demo', quiet = false, seed = 10 }
     return res;
   };
 
+  /** One day of the owner's web analytics (visits per channel and referring site), and of payments from
+      people who signed up straight from the site, tagged with the channel they came from. Every channel
+      swings about 10% from week to week. */
+  const growthEvents = [];
+  let swing = {}, swingWeek = 0;
+  const organicDay = () => {
+    const at = new Date(t).toISOString();
+    const day = at.slice(0, 10);
+    if (week() !== swingWeek) {
+      swingWeek = week();
+      swing = Object.fromEntries(Object.keys(CHANNELS).map(c => [c, Math.exp(0.1 * gaussO() - 0.005)]));
+    }
+    const visits = [], pay = [];
+    for (const [channel, c] of Object.entries(CHANNELS)) {
+      const parts = typeof c.visits === 'number' ? { '': c.visits } : { ...c.visits };
+      if (channel === 'referral' && week() >= BLOG.week) parts[BLOG.via] = BLOG.visits;
+      for (const [via, mean] of Object.entries(parts)) {
+        const n = poissonO(mean * swing[channel]);
+        const where = { channel, ...(via ? { via } : {}) };
+        visits.push({ at, metric: 'visits', value: n, ...where });
+        const payers = poissonO(n * c.pays);
+        for (let k = 0; k < payers; k++) {
+          const u = `site-${day}-${channel}-${via || 'direct'}-${k}`;
+          pay.push({ id: `pay-${u}`, at, metric: 'payment', value: 6, currency: 'EUR', unit: u, ...where });
+          pay.push({ id: `fee-${u}`, at, metric: 'fee', value: -fee(6), currency: 'EUR', unit: u, ...where });
+        }
+      }
+    }
+    growthEvents.push(...(h.data.ingest(OWNER, 'web', visits).growth || []));
+    if (pay.length) growthEvents.push(...(h.data.ingest(OWNER, 'payments', pay).growth || []));
+  };
+  /** The next day: the clock moves and the owner's web analytics and site payments come in. */
+  const advance = () => { t += DAY; organicDay(); };
+
+  /** ana's research of flagged growth: the Wicked Problems method, as for any finding. */
+  const research = g => h.understand.save('ana', {
+    question: `Why is ${g.channel} growing, and what would make it grow more?`,
+    finding: g.finding, pve: 'business',
+    causeMap: [
+      { area: 'Where they come from', drivers: [{ name: 'A cooking blog', causes: ['A post on planning a week of dinners links to us', 'Its readers already plan meals'] }] },
+      { area: 'Whether it lasts', drivers: [{ name: 'Search', causes: ['The post ranks for "weekly meal plan"'] }, { name: 'Novelty', causes: ['Posts fade after a few weeks'] }] },
+    ],
+    lenses: {
+      lindy: { finding: 'Cooking blogs have sent readers to tools for twenty years; a link in an evergreen post lasts.', evidence: 'moderate' },
+      selection: { finding: 'Readers of a planning post are people who plan: they pay more often than search visitors (3% against 2%).', evidence: 'strong' },
+      crowds: { finding: 'Not a trend we joined: one blog, no other site picked it up.', evidence: 'moderate' },
+      daoist: { finding: 'The blog linked to us on its own. Paying for posts would change what its readers trust.', evidence: 'weak' },
+      extraction: { finding: 'The blog earns nothing from the link; an affiliate deal would make it paid traffic.', evidence: 'moderate' },
+      tacit: { finding: 'The writer answers reader questions in the comments; three ask about family portions.', evidence: 'moderate' },
+      bottlenecks: { finding: 'The blog sends about 110 people a day; the post, not our funnel, limits it.', evidence: 'strong' },
+      leverage: { finding: 'Guest recipes for the blog cost little and give its readers a reason to come back.', evidence: 'weak' },
+    },
+    explanations: [
+      { title: 'One post', claim: 'A single post sends the people, and it will fade', observation: 'Visits via the blog fall week by week', test: 'Watch the blog’s visits for four weeks' },
+      { title: 'A fitting audience', claim: 'The blog’s readers already plan meals, so they pay more often', observation: 'People via the blog pay at least as often as search visitors', test: 'Compare payments per referring site' },
+      { title: 'Search', claim: 'The post ranks in search and keeps sending people', observation: 'Visits via the blog stay level for months', test: 'Check where the post ranks' },
+    ],
+    testOrder: { order: ['E2', 'E1', 'E3'], why: 'Whether they pay decides whether money should follow; whether it fades decides how much.' },
+    scale: 'If every meal app courted the same blogs, links would turn into ads. Recipes its readers want don’t compete that way.',
+    overturn: 'People via the blog paying less often than others, or its visits halving within a month.',
+    conclusion: 'The blog’s readers plan meals and pay. Offer the blog guest recipes, and watch whether the visits last.',
+  });
+
+  /** A new fund: ana asks to spend from it, for what the research says. */
+  const spendFund = g => {
+    const amount = Math.floor(h.growth.left(g));
+    const ask = h.spend.request('ana', { amount, purpose: 'Two guest recipes for the cooking blog', serves: ['business:P2'], growth: g.id });
+    if (ask.granted) say(`   ana spends €${amount} from ${g.id}'s fund today on two guest recipes for the blog, alone: level ${level('ana').level} may.`);
+    else if (ask.waiting) {
+      h.approvals.decide(OWNER, ask.waiting, 'approve', 'Yes: the research holds up.');
+      say(`   ana asks for €${amount} from ${g.id}'s fund for two guest recipes for the blog. At level ${level('ana').level} that waits for the owner, who approves.`);
+    } else say(`   ana asks for €${amount} from ${g.id}'s fund: ${(ask.blocked || []).join(' ')}`);
+  };
+
+  /** What the agents do about organic growth at their next check-in: research a flag, spend a new fund. */
+  const followGrowth = () => {
+    for (const e of growthEvents.splice(0)) {
+      if (e.event === 'flagged') {
+        const g = h.growth.get(e.growth);
+        say(`   ↑ ${g.id}, flagged by the harness on ${g.flaggedAt.slice(0, 10)}: ${g.summary.split(' Research it')[0]}`);
+        const a = research(g);
+        say(`   Before any money moves, ana researches it (${a.id}): ${a.conclusion}`);
+        const now = h.growth.get(g.id);
+        say(now.status === 'funded' ? '   The money already shows the rise.' : `   No fund yet. ${h.growth.view(now).next}`);
+        if (now.status === 'funded') e.event = 'funded';
+      }
+      if (e.event === 'funded') {
+        const g = h.growth.get(e.growth);
+        say(`   ${g.id}'s fund opens: ${money(g.fund.perDay)} a day, ${Math.round(g.fund.reinvest * 100)}% of the smaller of the last two weeks' extra profit (${g.fund.extra.map(x => money(x, 'EUR', 0)).join(' and ')} above the usual ${money(g.usualMoney.perWeek, 'EUR', 0)} a week).`);
+        spendFund(g);
+      }
+      if (e.event === 'widened') {
+        const ev = h.growth.get(e.growth).metrics[e.metric];
+        say(`   ${e.growth}: ${ev.counts} from ${e.channel} rose too, to ${Math.round(ev.recent)} a week from ${Math.round(ev.usual)}.`);
+      }
+      if (e.event === 'fund_closed') say(`   ${e.growth}: the extra profit stopped, so its fund closed.`);
+      if (e.event === 'faded') say(`   ${e.growth} faded: ${e.channel} is back at its old level.`);
+    }
+  };
+
   /** Simulated customers, day by day, until the test decides or a guardrail stops it. Each evening the
       owner's job imports the day: payments (with the paying person, so the version follows from the
       split), ad spend, and the analytics counts per version. */
   const simulate = (expId, truth, perDay, { refundsB = 0.03, stopAfter, plans = { A: 0.64, B: 0.64 }, prices = { A: 6, B: 6 } } = {}) => {
     for (let day = 1; day <= 200; day++) {
-      t += DAY;
+      advance();
       if (stopAfter && day === stopAfter) return { paused: true };
       const at = new Date(t).toISOString();
       const add = {};
@@ -160,7 +281,10 @@ export async function runDemo({ out = 'harness-demo', quiet = false, seed = 10 }
   h.data.addSource(OWNER, { id: 'analytics', kind: 'analytics', provides: ['exposures', 'trial', 'plan_day1', 'paid', 'refunds', 'complaints'], note: 'Product analytics: counts per day and test version.' });
   h.data.addSource(OWNER, { id: 'payments', kind: 'payments', provides: ['payment', 'refund', 'fee'], note: 'The payment provider, with the paying person on every row.' });
   h.data.addSource(OWNER, { id: 'ads', kind: 'ads', provides: ['ads'], note: 'Daily ad spend.' });
-  say('   analytics (counts per test version), payments (payments, refunds, fees) and ads (ad spend), imported every evening.');
+  h.data.addSource(OWNER, { id: 'web', kind: 'analytics', provides: ['visits'], note: 'Web analytics: visits per day, channel and referring site.' });
+  organicDay();
+  say('   analytics (counts per test version), payments (payments, refunds, fees), ads (ad spend) and web (visits per channel), imported every evening.');
+  say('   Payments carry the channel the customer came from: organic_search, email, referral or paid_search.');
   say('   Only their data counts as progress, and profit is the gold standard: money in minus money out, from these sources.');
   try {
     h.data.ingest('ben', 'analytics', [{ at: new Date(t).toISOString(), metric: 'paid', value: 40 }]);
@@ -274,7 +398,7 @@ export async function runDemo({ out = 'harness-demo', quiet = false, seed = 10 }
 
   const shown = Object.fromEntries(AGENTS.map(id => [id, level(id).level]));
   for (const s of SEASON) {
-    t += DAY;
+    advance();
     const truth = s.truth;
     exp = h.experiments.design(s.by, {
       pve: 'trial', title: s.title, hypothesis: s.idea, objective: 'P1', baseline: 5.8, mde: 2, dailyTraffic: 600,
@@ -303,6 +427,7 @@ export async function runDemo({ out = 'harness-demo', quiet = false, seed = 10 }
     sim = simulate(exp.id, truth, 600, { refundsB: s.refundsB, prices: s.prices });
     if (sim.status === 'stopped') say(`   Stopped by a guardrail. ${sim.reason} Its forecasts aren't scored.`);
     else say(`   ${sim.result.summary}`);
+    followGrowth();
     for (const id of AGENTS) {
       const l = level(id);
       if (l.level > shown[id]) {
@@ -319,6 +444,7 @@ export async function runDemo({ out = 'harness-demo', quiet = false, seed = 10 }
     const r = h.spend.request(id, { amount: 15, purpose: 'Search ads for "meal planner"', serves: ['business:P2'] });
     say(`   ${id} asks for €15 today: ${r.granted ? 'granted, within its level' : r.waiting ? `waits for the owner (${r.reasons.join(' ')})` : `blocked: ${r.blocked.join(' ')}`}`);
   }
+  for (const g of h.growth.list({ open: true }).filter(x => x.status === 'funded')) spendFund(g);
 
   act(`Week ${week()} · Where the season ends`);
   for (const id of AGENTS) {
@@ -335,6 +461,12 @@ export async function runDemo({ out = 'harness-demo', quiet = false, seed = 10 }
   say(`   The reveal helped the group answer in ${team.round2BeatRound1} of ${team.resolved} rounds and hurt it in ${team.round2WorseThanRound1} (group Brier ${team.brierRound1.toFixed(3)} before, ${team.brierRound2.toFixed(3)} after).`);
   const exps = h.store.all('experiment');
   say(`   Experiments: ${exps.filter(e => e.status === 'concluded' && e.result.winner).length} winners, ${exps.filter(e => e.status === 'concluded' && !e.result.winner).length} without a winner, ${exps.filter(e => e.status === 'undecided').length} undecided, ${exps.filter(e => e.status === 'stopped').length} stopped by a guardrail, ${exps.filter(e => ['draft', 'underpowered'].includes(e.status)).length} not launched.`);
+  const spentFrom = id => h.store.all('spend').filter(x => x.growth === id && x.status === 'granted').reduce((sum, x) => sum + x.amount, 0);
+  for (const g of h.growth.list()) {
+    const how = g.status === 'funded' ? `funded with ${money(g.fund.perDay)} a day, following the money every week` : g.status;
+    say(`   Organic growth: ${g.id} in ${g.channel}, ${how}; ${money(spentFrom(g.id))} spent from its fund.`);
+  }
+  if (!h.growth.list().length) say('   Organic growth: none flagged.');
   say(`   Waiting for the owner: ${h.approvals.list({ status: 'pending' }).map(a => `${a.id} (${a.summary})`).join(', ') || 'nothing'}.`);
   say(`   ${h.store.eventCount()} events in the append-only log.`);
 
@@ -347,6 +479,7 @@ export async function runDemo({ out = 'harness-demo', quiet = false, seed = 10 }
     records: Object.fromEntries(AGENTS.map(id => [id, level(id).record])),
     experiments: exps.map(e => ({ id: e.id, title: e.title, status: e.status, winner: e.result ? e.result.winner : null, summary: e.result ? e.result.summary : null })),
     profit: m.profit,
+    growth: h.growth.list().map(g => ({ id: g.id, channel: g.channel, status: g.status, researched: !!g.research, funded: !!g.fundedAt, spent: spentFrom(g.id) })),
     team,
     pending: h.approvals.list({ status: 'pending' }).length,
     events: h.store.eventCount(),

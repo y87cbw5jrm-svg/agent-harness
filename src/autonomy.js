@@ -23,6 +23,10 @@ export const DEFAULT_POLICY = {
   /* Profit is the gold standard: without money from the test in the owner's sources, a test can't produce
      a winner and its forecasts aren't scored. */
   requireProfit: true,
+  /* Organic growth (growth.js): the share of a researched growth's extra profit put back into it, and the
+     most of the business budget that growth funds together may hold. */
+  reinvest: 0.5,
+  growthShare: 0.5,
 };
 
 export const ALWAYS_OWNER = [
@@ -100,11 +104,12 @@ export class Autonomy {
     return { allowed: reasons.length === 0, reasons };
   }
 
-  /** Spending already committed today: granted requests plus running experiments' daily spend. */
-  committed(by) {
+  /** Spending already committed today: granted requests plus running experiments' daily spend. With
+      growth: false, without money from growth funds. */
+  committed(by, { growth = true } = {}) {
     const today = dayOf(this.h.now());
     const granted = this.h.store.all('spend')
-      .filter(s => s.status === 'granted' && s.day === today && (!by || s.by === by))
+      .filter(s => s.status === 'granted' && s.day === today && (!by || s.by === by) && (growth || !s.growth))
       .reduce((t, s) => t + s.amount, 0);
     const running = this.h.store.all('experiment')
       .filter(e => e.status === 'running' && e.launch && (!by || e.launch.by === by))
@@ -129,21 +134,28 @@ export class Autonomy {
   }
 
   /** Can this actor commit `amount` more today? Today counts grants made today plus the daily spend of
-      running experiments. Blocks are hard; reasons go to the owner. */
-  gateSpend(actor, amount) {
+      running experiments, and the business budget keeps what growth funds haven't spent yet today. Money
+      from a growth fund (`growth`) doesn't count against the agent's own daily limit: the fund is the
+      limit. Blocks are hard; reasons go to the owner. */
+  gateSpend(actor, amount, { growth } = {}) {
     const blocks = [], reasons = [];
     if (!(amount > 0)) return { blocks, reasons };
     const policy = this.h.policy();
     if (this.h.stopped()) blocks.push('The owner has stopped all spending.');
     const budget = this.budget();
-    if (budget && this.committed() + amount > budget.limit) {
-      blocks.push(`That would go over the business budget of ${budget.limit} ${policy.currency} a day (${budget.ref}). Only the owner can change the PvE.`);
+    const reserved = this.h.growth.reserved(growth);
+    if (budget && this.committed() + reserved + amount > budget.limit + 1e-9) {
+      blocks.push(`That would go over the business budget of ${budget.limit} ${policy.currency} a day (${budget.ref})${reserved ? `: ${reserved} ${policy.currency} of today's is set aside for organic growth` : ''}. Only the owner can change the PvE.`);
     }
     if (actor !== OWNER) {
       const l = this.level(actor);
-      const mine = this.committed(actor);
-      if (mine + amount > l.limits.dailySpend) {
-        reasons.push(`At level ${l.level} (${l.name}) you can commit ${l.limits.dailySpend} ${policy.currency} a day alone; this would make ${mine + amount} today.`);
+      if (growth) {
+        if (!(l.limits.dailySpend > 0)) reasons.push(`At level ${l.level} (${l.name}) all spending waits for the owner, from growth funds too.`);
+      } else {
+        const mine = this.committed(actor, { growth: false });
+        if (mine + amount > l.limits.dailySpend) {
+          reasons.push(`At level ${l.level} (${l.name}) you can commit ${l.limits.dailySpend} ${policy.currency} a day alone; this would make ${mine + amount} today.`);
+        }
       }
     }
     return { blocks, reasons };
@@ -164,11 +176,11 @@ export class Autonomy {
 
 /** Spending requests: every euro serves a requirement or preference, inside the budget and the agent's limit.
     A grant covers one day, the day it is granted. Ask again on another day; running experiments' daily
-    spend counts every day they run. */
+    spend counts every day they run. With `growth`, the money comes from that growth's fund. */
 export class Spend {
   constructor(h) { this.h = h; }
 
-  request(actor, { amount, purpose, serves } = {}) {
+  request(actor, { amount, purpose, serves, growth } = {}) {
     this.h.requireActor(actor);
     need(typeof amount === 'number' && amount > 0 && Number.isFinite(amount), 'The amount is a positive number: what you want to spend today.');
     purpose = clean(purpose, 500);
@@ -176,22 +188,30 @@ export class Spend {
     const refs = list(serves);
     need(refs.length, 'Say which requirement or preference this spending serves, like ["business:P1"].');
     for (const r of refs) need(this.h.pve.resolve(r), `${r} doesn't exist.`, 'not_found');
+    const cur = this.h.policy().currency;
+    if (growth != null) {
+      const g = this.h.growth.get(clean(growth, 40));
+      need(g.status === 'funded', `${g.id} has no fund now. ${this.h.growth.view(g).next}`, 'conflict');
+      const left = this.h.growth.left(g);
+      need(amount <= left + 1e-9, `${g.id}'s fund has ${left} ${cur} left today. Ask for that much or less; anything more is ordinary spending, without growth.`, 'blocked');
+      growth = g.id;
+    }
     return this.h.store.tx(() => {
-      const gate = this.h.autonomy.gateSpend(actor, amount);
+      const gate = this.h.autonomy.gateSpend(actor, amount, { growth });
       const id = `spend-${this.h.store.next('spend')}`;
-      const record = { id, by: actor, amount, purpose, serves: refs, day: dayOf(this.h.now()), createdAt: this.h.now() };
+      const record = { id, by: actor, amount, purpose, serves: refs, ...(growth ? { growth } : {}), day: dayOf(this.h.now()), createdAt: this.h.now() };
       if (gate.blocks.length) {
         this.h.log(actor, 'spend.blocked', id, { amount, blocks: gate.blocks });
         return { id, granted: false, blocked: gate.blocks };
       }
       if (gate.reasons.length) {
-        const approval = this.h.approvals.request(actor, { type: 'spend', subject: id, reasons: gate.reasons, summary: `Spend ${amount} ${this.h.policy().currency} for one day: ${purpose}` });
+        const approval = this.h.approvals.request(actor, { type: 'spend', subject: id, reasons: gate.reasons, summary: `Spend ${amount} ${cur} for one day${growth ? `, from ${growth}'s fund` : ''}: ${purpose}` });
         this.h.store.insert('spend', id, { ...record, status: 'pending', approval: approval.id }, this.h.now());
         return { id, granted: false, waiting: approval.id, reasons: gate.reasons };
       }
       this.h.store.insert('spend', id, { ...record, status: 'granted' }, this.h.now());
-      this.h.log(actor, 'spend.granted', id, { amount, purpose });
-      return { id, granted: true };
+      this.h.log(actor, 'spend.granted', id, { amount, purpose, ...(growth ? { growth } : {}) });
+      return { id, granted: true, ...(growth ? { growth, leftToday: this.h.growth.left(this.h.growth.get(growth)) } : {}) };
     });
   }
 

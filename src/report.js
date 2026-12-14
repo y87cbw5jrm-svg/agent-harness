@@ -1,6 +1,6 @@
 /* The owner's view as one static HTML page. It opens with profit, the gold standard, and the sources it
-   comes from; then what waits for you, the agents and their levels, the PvEs with their gaps,
-   experiments, forecast rounds, findings and recent activity. */
+   comes from; then organic growth, what waits for you, the agents and their levels, the PvEs with their
+   gaps, experiments, forecast rounds, findings and recent activity. */
 import { OWNER, money, perUnit } from './util.js';
 import { formatMetric } from './pve.js';
 import { EVIDENCE_KINDS } from './meeting.js';
@@ -12,6 +12,7 @@ const GAP = { no_check: ['No check', 'amber'], no_work: ['No work', 'grey'], unt
 const STATE = {
   draft: 'grey', underpowered: 'amber', awaiting_approval: 'amber', running: 'blue', paused: 'amber', concluded: 'green', undecided: 'amber', stopped: 'red',
   round1: 'blue', round2: 'blue', answered: 'blue', resolved: 'green', void: 'grey',
+  flagged: 'amber', researched: 'blue', funded: 'green', faded: 'grey', closed: 'grey',
 };
 const badge = (label, tone = 'grey') => `<span class="badge ${tone}">${esc(label)}</span>`;
 
@@ -58,6 +59,8 @@ export function renderReport(h) {
   const team = h.meeting.teamRecord();
   const m = h.data.money({ days: 28 });
   const sources = h.data.sources();
+  const growth = h.growth.list().map(g => h.growth.view(g)).reverse();
+  const channels = h.growth.channels();
   const cur = m.currency;
   const parts = [];
 
@@ -84,6 +87,22 @@ export function renderReport(h) {
     ${sources.map(s => `<tr><td><b>${esc(s.id)}</b></td><td>${esc(s.kind)}</td><td>${s.provides.map(esc).join(', ')}</td><td class="n">${s.rows.toLocaleString('en-US')}</td>
       <td class="n">${s.lastImport ? when(s.lastImport) : 'never'} ${s.status !== 'active' ? badge('off') : s.fresh ? badge('up to date', 'green') : badge('not up to date', 'amber')}</td></tr>`).join('')
       || '<tr><td colspan="5" class="mut">No sources yet. Connect one: <code>harness source add stripe --kind payments --provides payment,refund</code></td></tr>'}</tbody></table></div></section>`);
+
+  const live = g => ['flagged', 'researched', 'funded'].includes(g.status);
+  const shown = [...growth.filter(live), ...growth.filter(g => !live(g)).slice(0, 3)];
+  parts.push(`<section><h2>Organic growth</h2>${shown.map(g => {
+    const metrics = Object.values(g.metrics).map(x => `${esc(x.counts)} ${Math.round(x.recent).toLocaleString('en-US')} a week, ${x.growth == null ? 'from none' : `up ${Math.round(x.growth * 100)}% from ${Math.round(x.usual).toLocaleString('en-US')}`}${x.latest != null ? ` (latest ${Math.round(x.latest).toLocaleString('en-US')})` : ''}`).join(' · ');
+    const fund = g.fund && g.status === 'funded'
+      ? `<p><b>${money(g.fund.perDay, cur)} a day</b> set aside, ${money(g.leftToday, cur)} left today. Extra profit ${g.fund.extra.map(x => money(x, cur, 0)).join(' and ')} in the last two weeks; ${Math.round(g.fund.reinvest * 100)}% goes back in.</p>${g.fund.capped ? `<p>${badge('capped', 'amber')}${esc(g.fund.note)}</p>` : ''}`
+      : '';
+    return `<div class="card"><p>${badge(g.status, STATE[g.status])}<b>${esc(g.channel)}</b> <span class="id">${esc(g.id)}</span></p>
+      <p>${metrics}</p>${g.vias.length ? `<p class="sub">Where from: ${g.vias.map(v => `${esc(v.via)} +${Math.round(v.rise).toLocaleString('en-US')} a week`).join(' · ')}</p>` : ''}
+      <p class="sub">Flagged ${when(g.flaggedAt)} · ${g.research ? `researched in ${esc(g.research)} by ${esc(g.researchedBy)}` : `research: ${esc(g.finding)}, not answered yet`}</p>
+      ${fund}<p class="sub">${esc(g.next)}</p></div>`;
+  }).join('') || `<p class="mut">${channels.length ? 'Nothing flagged. Each organic channel’s last two weeks are compared with the six before them, once a week.' : 'No rows with a channel yet. Add channel (and via) to your analytics and payment rows to have organic growth watched.'}</p>`}
+    ${channels.length ? `<div class="card scroll"><table><thead><tr><th>Channel</th><th>Counts as</th><th>Rows</th></tr></thead><tbody>
+    ${channels.map(c => `<tr><td>${esc(c.channel)}</td><td>${c.kind === 'unknown' ? badge('no class yet', 'amber') : esc(c.kind)}${c.setBy === OWNER ? ' <span class="sub">(set by you)</span>' : ''}</td><td class="n">${c.rows.toLocaleString('en-US')}</td></tr>`).join('')}</tbody></table>
+    <p class="sub">Only organic channels are watched, and you decide which: <code>harness channel &lt;name&gt; organic|paid</code>. A flag needs research before money moves. Then ${Math.round(h.policy().reinvest * 100)}% of the extra profit goes back into the channel, once it stands out from the usual swing two weeks running, within ${Math.round(h.policy().growthShare * 100)}% of the business budget.</p></div>` : ''}</section>`);
 
   parts.push(`<section><h2>Waiting for you</h2>${approvals.length ? approvals.map(a => `<div class="card">
     <p>${badge(a.type.replace('_', ' '), 'amber')}<b>${esc(a.summary)}</b></p>
@@ -136,7 +155,7 @@ export function renderReport(h) {
       <td>${r.state === 'resolved' ? (r.outcome ? 'yes' : 'no') : '–'}</td><td class="n">${r.groupScore ? `${num(r.groupScore.round1)} → ${num(r.groupScore.round2)}` : '–'}</td></tr>`).join('')}</tbody></table>
     <p class="sub">Evidence kinds: ${Object.values(EVIDENCE_KINDS).map(esc).join(', ')}. Agents see each other's arguments without names.</p></div>` : '<p class="mut">None yet.</p>'}</section>`);
 
-  parts.push(`<section><h2>Findings and analyses</h2>${findings.length ? findings.slice().reverse().map(f => `<div class="card"><p>${badge(f.kind, f.kind === 'guardrail' ? 'red' : f.kind === 'result' ? 'green' : 'blue')}${esc(f.summary)}</p>
+  parts.push(`<section><h2>Findings and analyses</h2>${findings.length ? findings.slice().reverse().map(f => `<div class="card"><p>${badge(f.kind, f.kind === 'guardrail' ? 'red' : f.kind === 'result' || f.kind === 'growth' ? 'green' : 'blue')}${esc(f.summary)}</p>
     <p class="sub">${esc(f.id)} · ${when(f.createdAt)} · ${f.analyses && f.analyses.length ? `analysed in ${f.analyses.map(esc).join(', ')}` : 'not analysed yet'}</p></div>`).join('') : '<p class="mut">No findings yet.</p>'}
     ${analyses.map(a => `<div class="card"><p>${badge('analysis', 'blue')}<b>${esc(a.question)}</b> <span class="id">${esc(a.id)}</span></p>
       <ol>${a.testOrder.order.map(id => { const x = a.explanations.find(e => e.id === id); return `<li><b>${esc(x.title)}</b>: ${esc(x.claim)}<div class="sub">Only this predicts: ${esc(x.observation)}</div></li>`; }).join('')}</ol>

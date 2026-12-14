@@ -9,11 +9,12 @@ import { Meeting } from './meeting.js';
 import { Understand } from './understand.js';
 import { Experiments, ENDED } from './experiments.js';
 import { Data, SOURCE_KINDS, FRESH_DAYS } from './data.js';
+import { Growth, GROWTH } from './growth.js';
 import { Autonomy, Spend, DEFAULT_POLICY, ALWAYS_OWNER } from './autonomy.js';
 import { Approvals } from './approvals.js';
 import { checkLaunch } from './rules.js';
 
-export { HarnessError, OWNER, SYSTEM, DEFAULT_POLICY, ALWAYS_OWNER, SOURCE_KINDS, FRESH_DAYS, checkLaunch };
+export { HarnessError, OWNER, SYSTEM, DEFAULT_POLICY, ALWAYS_OWNER, SOURCE_KINDS, FRESH_DAYS, GROWTH, checkLaunch };
 
 export class Harness {
   constructor({ path = ':memory:', now } = {}) {
@@ -25,6 +26,7 @@ export class Harness {
     this.understand = new Understand(this);
     this.experiments = new Experiments(this);
     this.data = new Data(this);
+    this.growth = new Growth(this);
     this.autonomy = new Autonomy(this);
     this.spend = new Spend(this);
     this.approvals = new Approvals(this);
@@ -49,7 +51,9 @@ export class Harness {
     this.approvals.on('spend', {
       approve: a => {
         const s = this.store.get('spend', a.subject);
-        const gate = this.autonomy.gateSpend(OWNER, s.amount);
+        const fund = s.growth ? this.growth.get(s.growth) : null;
+        if (fund) need(fund.status === 'funded' && s.amount <= this.growth.left(fund) + 1e-9, `It can’t be granted now: ${s.growth}'s fund has ${this.growth.left(fund)} ${this.policy().currency} left today.`, 'blocked');
+        const gate = this.autonomy.gateSpend(OWNER, s.amount, { growth: s.growth });
         need(!gate.blocks.length, `It can’t be granted now: ${gate.blocks.join(' ')}`, 'blocked');
         const done = { ...s, status: 'granted', day: dayOf(this.now()), decidedAt: this.now() };
         this.store.put('spend', s.id, done, this.now());
@@ -106,6 +110,8 @@ export class Harness {
         need(Number.isInteger(value) && value >= 0, `${key} is a level number.`);
       } else if (key === 'allowPriceTests' || key === 'requireProfit') {
         need(typeof value === 'boolean', `${key} is true or false.`);
+      } else if (key === 'reinvest' || key === 'growthShare') {
+        need(typeof value === 'number' && value >= 0 && value <= 1, `${key} is a share from 0 to 1, like 0.5.`);
       } else if (key === 'currency') {
         need(typeof value === 'string' && /^[A-Z]{3}$/.test(value), 'currency is a three-letter code, like EUR.');
         const stored = this.store.moneyCurrency();
@@ -196,9 +202,10 @@ export class Harness {
 
   /* ---- overview ---- */
 
-  /** Applies what the clock decides: tests past their days end undecided. Called before every overview. */
+  /** Applies what the clock decides: tests past their days end undecided, and weeks whose data is in are
+      judged for organic growth. Called before every overview. */
   tick() {
-    return this.store.tx(() => this.experiments.expire());
+    return this.store.tx(() => ({ expired: this.experiments.expire(), growth: this.growth.check() }));
   }
 
   status(actor) {
@@ -208,10 +215,18 @@ export class Harness {
     const findings = this.understand.findings({ open: true }).map(f => ({ id: f.id, kind: f.kind, summary: f.summary }));
     const experiments = this.experiments.list(actor).filter(e => !ENDED.includes(e.status));
     const m = this.data.money({ days: 28 });
+    const unclassed = this.growth.channels().filter(c => c.kind === 'unknown').map(c => c.channel);
     const base = {
       workspace: (this.workspace() || {}).name,
       stopped: this.stopState(),
       profit: { days: m.days, currency: m.currency, in: m.in, out: m.out, profit: m.profit, measured: m.measured, ...(m.note ? { note: m.note } : {}) },
+      growth: {
+        open: this.growth.list({ open: true }).map(g => {
+          const v = this.growth.view(g);
+          return { id: g.id, channel: g.channel, status: g.status, since: g.flaggedAt, metrics: Object.values(g.metrics).map(x => ({ metric: x.counts, usual: x.usual, recent: x.recent, growth: x.growth })), fund: g.fund ? { perDay: g.fund.perDay, leftToday: v.leftToday } : null, next: v.next };
+        }),
+        ...(unclassed.length ? { channelsWithoutAClass: unclassed, note: `Only organic channels are watched for growth. The owner classes these: harness channel <name> organic|paid` } : {}),
+      },
       sources: this.data.sources().map(s => ({ id: s.id, kind: s.kind, status: s.status, provides: s.provides, lastImport: s.lastImport, fresh: s.fresh })),
       pves: this.pve.list(),
       gaps: trace.summary,
@@ -232,7 +247,7 @@ export class Harness {
       waitingForYou: this.meeting.list(actor).filter(r => r.waitingForYou),
       yourRequests: this.approvals.list({ status: 'pending' }).filter(a => a.requestedBy === actor).map(a => ({ id: a.id, type: a.type, summary: a.summary, reasons: a.reasons })),
       alwaysOwner: ALWAYS_OWNER,
-      next: 'Seal any rounds waiting for you first. Then work on open findings and gaps: every task, experiment and euro must serve an item in the PvE. Only real-world data from the owner’s sources counts as progress, and profit is the gold standard.',
+      next: 'Seal any rounds waiting for you first. Then research flagged organic growth: no money moves until an analysis answers its finding, and a funded growth has money set aside for it. Then work on open findings and gaps: every task, experiment and euro must serve an item in the PvE. Only real-world data from the owner’s sources counts as progress, and profit is the gold standard.',
     };
   }
 }

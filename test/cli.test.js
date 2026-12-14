@@ -68,3 +68,43 @@ test('the owner’s data on the command line: sources, imports and money', () =>
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('organic growth on the command line: channels, a flag from an import, and the owner’s say', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-cli-'));
+  const run = (...args) => {
+    const r = spawnSync(process.execPath, [path.join(ROOT, 'bin', 'harness.js'), ...args], { cwd: dir, encoding: 'utf8' });
+    return { code: r.status, out: r.stdout, err: r.stderr };
+  };
+  try {
+    run('init', '--name', 'Weekly meal planner');
+    run('source', 'add', 'web', '--kind', 'analytics', '--provides', 'visits');
+    assert.match(run('growth').out, /No organic growth flagged yet/);
+    /* Ten weeks up to last Sunday: referrals triple in the last two. */
+    const DAY = 86400000;
+    const today = Date.parse(new Date().toISOString().slice(0, 10));
+    const monday = today - ((new Date(today).getUTCDay() + 6) % 7) * DAY;
+    const lines = ['at,metric,value,channel,via'];
+    for (let t = monday - 70 * DAY; t < monday; t += DAY) {
+      const day = new Date(t).toISOString().slice(0, 10);
+      const late = t >= monday - 14 * DAY;
+      lines.push(`${day},visits,100,Organic Search,`, `${day},visits,20,referral,news.example`, `${day},visits,30,partner_feed,`);
+      if (late) lines.push(`${day},visits,40,referral,cookingblog.example`);
+    }
+    fs.writeFileSync(path.join(dir, 'web.csv'), lines.join('\n') + '\n');
+    const imported = run('import', 'web.csv', '--source', 'web');
+    assert.equal(imported.code, 0, imported.err);
+    assert.match(imported.out, /growth-1 referral: Organic growth in referral: visits 280 a week over the last 2 weeks, 100% above the usual 140/);
+    assert.match(run('status').out, /Organic growth:\n {2}growth-1 {2}referral, flagged: Research it/);
+    assert.match(run('status').out, /Without a class: partner_feed/);
+    const growth = run('growth').out;
+    assert.match(growth, /growth-1 {2}referral {2}flagged \(flagged \d{4}-\d\d-\d\d\)\n {2}visits: 280 a week, usual 140 \(\+100%\), z [\d.]+; latest 420/);
+    assert.match(growth, /via cookingblog\.example \+140 a week/, 'flagged after the first week of the rise');
+    assert.match(run('channel', 'list').out, /organic_search +organic +default/);
+    assert.match(run('channel', 'partner_feed', 'organic').out, /partner_feed is organic\./);
+    assert.match(run('channel', 'referral', 'paid').out, /referral is paid\. Closed: growth-1\./);
+    assert.match(run('channel', 'referral', 'free').err, /organic or paid/);
+    assert.match(run('help').out, /harness channel list \| <name> organic\|paid/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

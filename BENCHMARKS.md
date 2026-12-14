@@ -1,17 +1,19 @@
 # Benchmarks
 
-These benchmarks measure the harness's own rules: when an A/B test declares a winner or stops, and who
-earns autonomy. Simulated customers and simulated forecasters go through the harness's own code. No AI
-model is involved, so nothing here says how well a model uses the harness.
+These benchmarks measure the harness's own rules: when an A/B test declares a winner or stops, who earns
+autonomy, and when organic growth is flagged and funded. Simulated customers, forecasters and channels go
+through the harness's own code. No AI model is involved, so nothing here says how well a model uses the
+harness.
 
 By the harness's own rule, none of this is progress: only real-world data counts, with profit as the
 gold standard. These simulations show that the rules do what they promise. The benchmark that matters is
 a real business's profit.
 
 ```sh
-npm run bench     # both, about two minutes
+npm run bench     # all three, about six minutes
 node bench/ab.js 1000 [case ids] [guardrail settings as JSON] [--json]
 node bench/autonomy.js 2000 [policy settings as JSON]
+node bench/growth.js 1000 [case ids] [growth settings as JSON] [--json]
 ```
 
 The random seed is fixed, so the numbers below come out the same on every run. Each case draws its own
@@ -233,6 +235,99 @@ What this shows:
 The owner decides the balance: `harness policy set confidence 0.7` promotes sooner and lets more luck
 through, and `harness policy set levels '[…]'` changes the bars.
 
+## Organic growth: `bench/growth.js`
+
+Each case runs 1,000 simulated channels through the real harness for 30 weeks: every Monday an import of
+the week before (daily visits, and a payment for every paying customer, all tagged with the channel), the
+weekly judgment, research as soon as a flag goes up, and the fund. The setup:
+
+- A channel has 100 visits a day, 700 a week, unless the case says otherwise. Each week's level swings at
+  random by 10% (a lognormal factor), and each day's visits are random around it (Poisson).
+- 2% of visitors pay €10: about 14 payments, €140, a week.
+- The change starts in week 16. Week 5 is the first that can be judged: three usual weeks before the two
+  recent ones.
+- The research is a fixed analysis, saved the moment the flag goes up. Real agents take longer, and so
+  does the fund.
+
+The same weeks are also judged the way a dashboard alert often does it: a week at least 20% above the
+week before, and at least 30. Those are the last two columns.
+
+| Case | False flags a channel-year | Flagged within 4 weeks (median weeks) | Funded (median weeks) | Set aside a week (half the extra profit) | Dashboard: alerts a channel-year | Dashboard: alert within 4 weeks |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Steady, swinging 10% a week | 0.09 | – | 1.1% | €0.02 | 5.8 | – |
+| Steady, swinging 20% a week | 0.64 | – | 12.9% | €0.22 | 13.6 | – |
+| Steady and small: 10 visits a day | 0.06 | – | 0.4% | €0.00 | 10.9 | – |
+| Up 30% from week 16 | – | 71.6% (2) | 64.0% (4) | €6 (€21) | – | 83.3% |
+| Up 60% | – | 99.4% (2) | 99.2% (2) | €23 (€42) | – | 99.3% |
+| Doubles | – | 99.4% (1) | 100.0% (2) | €49 (€70) | – | 100.0% |
+| Grows 5% a week | – | 19.2% (7) | 91.5% (9) | €14 (€36) | – | 62.7% |
+| Triples for one week, then back | – | 99.3% (1) | 31.2% (1) | €0.86 | – | 100.0% |
+
+"Funded": a fund opened at some point; for a change, from the change on, with the median weeks after it.
+"Set aside a week": the funds' daily amounts times seven, on average, over all 30 weeks for a steady
+channel and from the change on otherwise. In brackets, half the extra profit the change brought in: what
+a fund that knew the truth would hold.
+
+What this shows:
+
+1. **Few false flags.** A steady channel that swings 10% a week is flagged about once in eleven years
+   (0.09 a year). The dashboard rule alerts 5.8 times a year on the same weeks. A channel that swings 20%
+   a week is flagged 0.64 times a year: the harness counts each channel's own swings, but eight weeks
+   can't show them exactly. A false flag costs one research. Money follows it only if the money rises
+   too: 1.1% and 12.9% of these channels got a fund at some point, €0.02 and €0.22 a week on average.
+2. **Clear growth is caught in a week or two.** A channel that doubles is flagged within four weeks in
+   99.4% of runs, usually in the first week judged after the change; one up 60% also in 99.4%. A 30% rise
+   in a channel that swings 10% a week is harder: 71.6% within four weeks. The dashboard rule catches
+   more of those (83.3%) because it alerts on every good week, and pays for it with 5.8 to 13.6 alerts a
+   year on steady channels.
+3. **Slow growth is flagged late.** At 5% a week, 19.2% are flagged within four weeks; the median is
+   seven weeks, when the channel is 40% up. Each week is compared with the eight before it, and a slow
+   rise lifts those too.
+4. **Money follows lasting growth, and holds back.** A fund opens when each of the last two weeks brought
+   in more than usual by more than the channel's usual swing, and holds half of the smaller week's extra
+   profit. A doubling sets aside €49 a week on average from the change on, against €70 for half of all
+   its extra profit: the fund starts after the research and two weeks of money, and takes the smaller
+   week. A 30% rise brings about four more payments a week, hard to tell from chance: 64% are funded,
+   after a median of four weeks. A one-week spike opens a fund in 31% of runs, for about a week.
+
+### What changed: a log scale, and funds that wait for clear money
+
+The first version of these rules compared the plain weekly counts with the six weeks before, at three
+standard deviations, and opened a fund when each of the last two weeks brought in any extra money. The
+benchmark found two flaws:
+
+- **Swinging channels raised too many false flags**: 0.99 a year at 20% swings. Traffic swings by a share
+  of its level, so on the plain scale a lucky week counts for more than an unlucky one, and six weeks
+  don't show how much a channel swings.
+- **Funds opened on chance.** Two weeks above the usual money happen by chance in one pair of weeks out of
+  four, so a fund often followed a false flag: 35% of the channels that swing 20% got one, and 70% of
+  one-week spikes.
+
+Now weeks are judged on a log scale, against the eight weeks before, at 2.75 standard deviations. A fund
+needs each week's extra money to beat the channel's usual swing: the swing of its money in the usual
+weeks, and at least what counting single payments swings by. Before → now, on the same simulated weeks:
+
+| Case | False flags a channel-year | Flagged within 4 weeks | Funded | Set aside a week |
+| --- | ---: | ---: | ---: | ---: |
+| Steady, swinging 10% a week | 0.12 → 0.09 | – | 4.7% → 1.1% | €0.04 → €0.02 |
+| Steady, swinging 20% a week | 0.99 → 0.64 | – | 35.4% → 12.9% | €0.55 → €0.22 |
+| Steady and small | 0.15 → 0.06 | – | 3.7% → 0.4% | €0.01 → €0.00 |
+| Up 30% | – | 69.6% → 71.6% | 71.6% → 64.0% | €8.05 → €5.55 |
+| Up 60% | – | 98.3% → 99.4% | 98.9% → 99.2% | €26.67 → €23.50 |
+| Doubles | – | 99.3% → 99.4% | 99.7% → 100.0% | €50.36 → €48.93 |
+| Grows 5% a week | – | 18.1% → 19.2% | 92.3% → 91.5% | €14.77 → €14.45 |
+| Triples for one week | – | 99.2% → 99.3% | 69.9% → 31.2% | €1.52 → €0.86 |
+
+False flags fell by a quarter to three fifths, and growth is caught as often as before. The price is in
+the money: small rises are funded later and with less (a 30% rise after a median of four weeks instead
+of two), because a week must beat the usual swing before it counts. The "before" numbers come from this
+benchmark run on a copy of the current code with the old rules put back.
+
+Other settings were tried on the judging rule alone, with 2,000 channels per case. On the plain scale, a
+z of 3.5 gives about as few false flags in swinging channels, but catches 30% rises within four weeks in
+46% of channels, against 69% with the rule chosen. Estimating the swing from up to 26 weeks of history
+helped less than the log scale.
+
 ## What these benchmarks don't cover
 
 - **AI agents.** The customers and forecasters here follow fixed rules. Whether a model forecasts well,
@@ -244,3 +339,6 @@ through, and `harness policy set levels '[…]'` changes the bars.
   decision. Renewals, lifetime value and costs that aren't per customer (ads, tools) are in the
   business's profit, not in a test's.
 - **Tests with more than two versions**, other metrics than rates, and guardrails other than refunds.
+- **Real channels.** The simulated weeks swing at random around a steady level. Real channels have
+  seasons, holidays and slow drifts, which the harness will flag as growth; the research is where an
+  agent should catch that. Attribution is perfect here: every payment carries the right channel.

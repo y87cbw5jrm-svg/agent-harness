@@ -20,10 +20,16 @@ sources (payments, analytics, ads): you can read them, but nobody can report res
 minus money out in those sources. A version that made less profit per unit than the control can't win, and a test
 without measured profit ends undecided, so its forecasts aren't scored.
 
+When people start coming on their own, through search, referrals, word of mouth or posts nobody paid for, the
+harness flags it from the owner's data as organic growth. Research it first: no money moves until an analysis
+answers its finding. Then the harness puts part of the extra profit the channel brings in back into it, as a
+daily fund set aside in the budget. Spend it on what makes that growth bigger, with spend_request and the
+growth's id. The fund follows the money every week.
+
 How to work:
 1. Call status first. It shows your level, what you may do alone, and what waits for you.
 2. Seal Meeting estimates that wait for you before anything else. Seal your own judgment before you read anyone
-   else's: the reveal comes after everyone has sealed.
+   else's: the reveal comes after everyone has sealed. Then research flagged organic growth (the growth tool).
 3. Understand before acting. For a finding or a problem, read understand_guide and save an analysis: a cause map,
    all eight lenses, and competing explanations that each predict something the others don't.
 4. Turn the first explanation in the test order into an experiment. Open a Meeting round on it before it launches,
@@ -256,6 +262,10 @@ export function createServer(h, agentId) {
   tool('sources', 'Data sources',
     'The owner’s data sources: what each provides and when it last imported. Only their data counts; agents can’t add any.',
     {}, () => h.data.sources(), read);
+  tool('growth', 'Organic growth',
+    'Organic growth the harness flagged from the owner’s data: the evidence, where it comes from, the research it needs (an analysis that answers its finding), and the money set aside for it. Without an id, also the channels and which count as organic; only the owner decides that.',
+    { growth: z.string().optional() },
+    ({ growth }) => (growth ? h.growth.view(h.growth.get(growth)) : { growth: h.growth.list().map(g => h.growth.view(g)), channels: h.growth.channels() }), read);
 
   tool('launch_check', 'Check a page before launch',
     'Runs the launch checks on versions without launching anything.',
@@ -263,8 +273,9 @@ export function createServer(h, agentId) {
     ({ versions, ...rest }) => checkLaunch({ variants: versions.map((v, i) => ({ id: v.id || 'ABCD'[i], ...v })), ...rest }, { stopped: h.stopped(), policy: h.policy() }), read);
 
   tool('spend_request', 'Ask to spend money',
-    'Ask to spend an amount today on something that serves an item in the PvE. Within your level’s daily limit and the business budget it is granted at once; above your limit it waits for the owner. A grant covers one day: ask again on another day.',
-    { amount: z.number().positive(), purpose: z.string(), serves: z.array(ref).min(1) },
+    'Ask to spend an amount today on something that serves an item in the PvE. Within your level’s daily limit and the business budget it is granted at once; above your limit it waits for the owner. With growth, the money comes from that growth’s fund instead of your own limit. A grant covers one day: ask again on another day.',
+    { amount: z.number().positive(), purpose: z.string(), serves: z.array(ref).min(1),
+      growth: z.string().optional().describe('A funded growth, like growth-1: spend from the money set aside for it') },
     args => h.spend.request(me, args));
 
   return server;

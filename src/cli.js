@@ -26,8 +26,13 @@ Real-world data: only this counts as progress, and profit is the gold standard
   harness source list | on <id> | off <id> | provides <id> a,b
   harness import <file> --source <id>          add its rows: CSV with a header, JSON, or JSON Lines. Columns:
                                                at, metric, value; currency for money (+ in, - out); experiment,
-                                               version and unit for a test; id, the source's own row id
+                                               version and unit for a test; channel and via for where people
+                                               came from; id, the source's own row id
   harness money [--days 28]                    money in and out per week, and profit
+
+Organic growth: flagged from your data, researched by an agent, then funded from the extra profit
+  harness growth [<id>]                        what was flagged, the research, and the money set aside
+  harness channel list | <name> organic|paid   which channels count as organic: only these are watched
 
 Your decisions
   harness status                               what waits for you, profit, agents, experiments, gaps
@@ -39,7 +44,7 @@ Your decisions
   harness stop "reason"                        pause every experiment and all launches and spending
   harness resume
   harness policy [set <key> <json>]            levels, confidence, dailySpend, launchLevel, pveLevel, allowPriceTests,
-                                               currency, requireProfit
+                                               currency, requireProfit, reinvest, growthShare
 
 Looking
   harness rounds | round <id> | experiments | experiment <id> | findings | log [--limit 30]
@@ -63,6 +68,9 @@ function statusText(s) {
     ? `Profit, last ${p.days} days: ${money(p.profit, p.currency)} (${money(p.in, p.currency)} in, ${money(p.out, p.currency)} out)${p.note ? `. ${p.note}` : ''}`
     : `Profit: unknown. ${p.note}`);
   lines.push(`Sources: ${s.sources.map(x => `${x.id} (${x.kind}${x.status !== 'active' ? ', off' : x.fresh ? '' : ', not up to date'})`).join(', ') || 'none yet. harness source add <id> --kind payments --provides payment,refund'}`);
+  lines.push(s.growth.open.length ? 'Organic growth:' : 'Organic growth: none flagged');
+  for (const g of s.growth.open) lines.push(`  ${g.id}  ${g.channel}, ${g.status}: ${g.next}`);
+  if (s.growth.note) lines.push(`  ${s.growth.note}. Without a class: ${s.growth.channelsWithoutAClass.join(', ')}`);
   lines.push('', `Waiting for you (${s.approvals.length}):`);
   for (const a of s.approvals) {
     lines.push(`  ${a.id}  ${a.type.padEnd(10)} ${a.summary}  (${a.requestedBy})`);
@@ -105,7 +113,29 @@ function importText(r) {
     else if (e.progress) lines.push(`  ${e.experiment} running: ${e.progress.map(x => `${x.version} ${x.done}%`).join(', ')} of the planned sample`);
   }
   if (r.expired) lines.push(`  Ended undecided, out of time: ${r.expired.join(', ')}`);
+  for (const g of r.growth || []) lines.push(`  ${g.growth} ${g.channel}: ${g.summary || GROWTH_EVENT[g.event](g)}`);
   return lines.join('\n');
+}
+
+const GROWTH_EVENT = {
+  widened: g => `${g.metric} is rising too.`,
+  funded: g => `funded with ${g.perDay} a day from its extra profit.`,
+  fund_changed: g => `its fund is now ${g.perDay} a day.`,
+  fund_closed: () => 'its fund closed: the last two weeks didn’t both bring in clear extra profit.',
+  faded: () => 'faded: back at its old level.',
+};
+
+function growthText(list, cur) {
+  if (!list.length) return 'No organic growth flagged yet. Rows need a channel, like organic_search or referral, and a few weeks of history.';
+  return list.slice().reverse().map(g => {
+    const lines = [`${g.id}  ${g.channel}  ${g.status} (flagged ${g.flaggedAt.slice(0, 10)})`];
+    for (const m of Object.values(g.metrics)) lines.push(`  ${m.counts}: ${Math.round(m.recent)} a week, usual ${Math.round(m.usual)}${m.growth == null ? '' : ` (+${Math.round(m.growth * 100)}%)`}, z ${m.z}${m.latest != null ? `; latest ${Math.round(m.latest)}` : ''}`);
+    if (g.vias.length) lines.push(`  via ${g.vias.map(v => `${v.via} +${Math.round(v.rise)} a week`).join(', ')}`);
+    lines.push(`  research: ${g.research ? `${g.research} by ${g.researchedBy}` : `waiting, ${g.finding}`}`);
+    if (g.fund) lines.push(`  fund: ${money(g.fund.perDay, cur)} a day${g.status === 'funded' ? `, ${money(g.leftToday, cur)} left today` : ''}${g.fund.extra ? `; extra profit ${g.fund.extra.map(x => money(x, cur, 0)).join(', ')} in the last weeks` : ''}`);
+    lines.push(`  next: ${g.next}`);
+    return lines.join('\n');
+  }).join('\n\n');
 }
 
 function sourcesText(list) {
@@ -225,6 +255,22 @@ export async function run(argv) {
       case 'money': {
         const m = h.data.money({ days: Number(o.days) || 28 });
         show(o.json ? m : moneyText(m), o.json);
+        break;
+      }
+      case 'growth': {
+        h.tick();
+        if (a) show(h.growth.view(h.growth.get(a)), true);
+        else { const list = h.growth.list().map(g => h.growth.view(g)); show(o.json ? list : growthText(list, h.policy().currency), o.json); }
+        break;
+      }
+      case 'channel': {
+        if (a === 'list' || !a) {
+          const list = h.growth.channels();
+          show(o.json ? list : list.map(c => `${c.channel.padEnd(18)} ${c.kind.padEnd(8)} ${c.setBy === OWNER ? 'set by you' : 'default'.padEnd(10)}  ${String(c.rows).padStart(7)} rows`).join('\n') || 'No rows with a channel yet.', o.json);
+        } else {
+          const r = h.growth.setChannel(OWNER, a, b);
+          say(`${r.channel} is ${r.kind}.${r.closed ? ` Closed: ${r.closed.join(', ')}.` : ''}`);
+        }
         break;
       }
       case 'approvals': {

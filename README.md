@@ -30,6 +30,9 @@ Around these sit the parts a business needs:
 - **Launch checks.** False urgency, confirmshaming, pre-ticked boxes, hidden fees, hard cancelling,
   tracking without consent, and an AI that doesn't say it is one are blocked. Different prices for
   different people, and anything that may reach minors, go to the owner.
+- **Organic growth.** Rows can say which channel people came from. When an organic channel rises
+  clearly, the harness flags it, an agent researches it, and then part of the extra profit it brings in
+  is set aside to make it grow more.
 - **Earned autonomy.** An agent's level comes from its sealed forecasts: how many were scored, and how
   surely they beat the best fixed guess. The level decides what it may launch, spend and change without
   asking.
@@ -44,17 +47,19 @@ Needs Node.js 22.13 or later.
 npm install
 npm test
 node bin/harness.js demo
-npm run bench     # simulations that measure the harness's rules, about 30 seconds
+npm run bench     # simulations that measure the harness's rules, about six minutes
 ```
 
 The demo runs a simulated meal-planning business for about four months, with three scripted agents: ana forecasts
-carefully, ben is overconfident and cas always hedges near 50%. The owner connects three sources
-(analytics, payments, ads) and the simulated customers reach the harness through them, one import a day.
-It shows an agent refused when it tries to add numbers itself, a Wicked Problems analysis, a PvE for the
-trial funnel, an underpowered test redesigned, a launch blocked for false scarcity, a price test the owner
-refuses, a guardrail stopping a test that caused refunds, the stop button, a half-price offer that gets
-more people to pay but makes less money and so doesn't win, and the agents' levels changing as their
-forecasts are scored. It ends with the season's profit and the owner's report, `harness-demo/report.html`.
+carefully, ben is overconfident and cas always hedges near 50%. The owner connects four sources
+(analytics, payments, ads, web) and the simulated customers reach the harness through them, one import a
+day. It shows an agent refused when it tries to add numbers itself, a Wicked Problems analysis, a PvE for
+the trial funnel, an underpowered test redesigned, a launch blocked for false scarcity, a price test the
+owner refuses, a guardrail stopping a test that caused refunds, the stop button, a half-price offer that
+gets more people to pay but makes less money and so doesn't win, a cooking blog that starts sending
+people (flagged as organic growth, researched, then funded from its extra profit), and the agents' levels
+changing as their forecasts are scored. It ends with the season's profit and the owner's report,
+`harness-demo/report.html`.
 
 The demo agents are scripts, not language models, and its customers and money are simulated: by the
 harness's own rule, none of it is progress. Real agents connect over MCP and make the same calls.
@@ -92,7 +97,9 @@ is CSV with a header row, a JSON array, or JSON Lines. A row is a count or an am
 | `currency` | For money, the workspace currency (`harness policy`). A row without one is a count. |
 | `experiment`, `version` | For a test. A count needs its version. |
 | `unit` | For money in a test: the person who paid. Profit is compared per person, and the version follows from the test's split when it is left out. |
-| `id` | The source's own id for the row. Without one, `at`, `metric`, `experiment`, `version` and `unit` identify it. |
+| `channel` | Where the people came from, like `organic_search`, `referral` or `paid_search`. See [Organic growth](#organic-growth). |
+| `via` | Within a channel: the referring site, campaign or search term, like `cookingblog.example`. Needs a channel. |
+| `id` | The source's own id for the row. Without one, `at`, `metric`, `experiment`, `version`, `unit`, `channel` and `via` identify it. |
 
 From a payment provider, with the test and the customer in each payment's metadata:
 
@@ -134,6 +141,58 @@ What the harness does with it:
 `harness policy set requireProfit false` lets the objective decide alone when no money from the test
 came in. Money that did come in still bars a version that made less of it.
 
+## Organic growth
+
+People who come on their own, through search, a link on someone's blog, word of mouth or a post nobody
+paid for, are the cheapest customers a business gets. When more of them start coming, the harness flags
+it, an agent researches it, and part of the extra profit goes back into it.
+
+Tag rows with the channel people came from, and where you can with `via`: the site, campaign or search
+term within it. Web analytics can export visits per channel and referrer:
+
+```
+at,metric,value,channel,via
+2027-03-02,visits,148,referral,cookingblog.example
+2027-03-02,visits,312,organic_search,
+2027-03-02,visits,160,paid_search,
+```
+
+Tag payments with the channel the customer came from too, for example from the sign-up's UTM tags in the
+payment provider's metadata. Without money per channel, growth is still flagged and researched, but no
+fund can open: its extra profit can't be measured.
+
+1. **Flag.** Once a week, after the week has ended and every source has sent its data for it, each
+   organic channel's last two weeks are compared with its usual level, the eight weeks before them. A
+   rise is flagged when it is at least 20%, at least 30 a week, and stands out from the channel's own
+   week-to-week swings: 2.75 standard deviations, counted on a log scale, with swings of at least 10%
+   assumed. Each week is judged once, so checking more often doesn't flag more. Every metric with a
+   channel is judged on its own (payments by their number); a later rise in another metric joins the
+   channel's open growth. The flag names the `via` that rose most.
+2. **Research.** A flag opens a finding, and no money moves until an agent answers it with an analysis
+   (the Wicked Problems method): where the people come from, who they are, why now, what would make it
+   grow, and whether they pay.
+3. **Fund.** After the research, the channel's money is compared with its usual level every week. When
+   each of the last two weeks brought in more than usual, by more than the channel's usual swing, half of
+   the smaller week's extra profit (`reinvest`, 0.5) is set aside as a daily fund. Agents spend it with
+   `spend_request` and the growth's id. All funds together get at most half of the business budget
+   (`growthShare`, 0.5), and what is left of them each day is reserved: other spending can't use it. The
+   fund follows the money every week and closes when the extra profit stops. The growth fades when the
+   channel is back within 10% of its old level.
+
+Spending from a fund needs an agent whose level may spend at all; at level 0 the owner approves it. The
+agent's own daily limit doesn't apply: the fund is the limit, within the business budget. The owner sets
+both shares, for example `harness policy set reinvest 0.3` or `harness policy set growthShare 0.2`.
+
+**Only the owner says which channels are organic.** Common names count as organic (`organic_search`,
+`seo`, `direct`, `referral`, `social`, `email`, `newsletter`, `community`, `word_of_mouth`, `press`, …) or
+paid (`paid_search`, `paid_social`, `ads`, `cpc`, `display`, `affiliate`, `sponsored`, `influencer`, …).
+Any other channel is watched once the owner classes it: `harness channel <name> organic|paid`. Classing a
+channel as paid closes its open growth. Agents can do neither: a paid channel called organic would turn
+ad spend into a growth fund.
+
+`harness growth` shows what was flagged, the research and the funds; agents see the same with the
+`growth` tool, and the report has a section for it.
+
 ## Connect an agent
 
 Each agent gets its own MCP server process, started with its own id. Everything it does is done as that
@@ -170,7 +229,8 @@ may do alone, and what waits for it. Its tools:
 | Forecasts | `meeting_open`, `meeting_estimate`, `meeting_reestimate`, `meeting_get`, `meeting_close`, `track_record` |
 | A/B tests | `experiment_design`, `experiment_revise`, `experiment_launch`, `experiment_assign`, `experiment_get`, `launch_check` |
 | Real-world data, read only | `money`, `sources` |
-| Spending | `spend_request` |
+| Organic growth, read only | `growth` |
+| Spending | `spend_request` (with `growth`, from a growth's fund) |
 
 ## The owner's commands
 
@@ -180,6 +240,8 @@ harness source add <id> --kind <kind> --provides a,b
 harness source list | on <id> | off <id>
 harness import <file> --source <id>     rows from a source: CSV, JSON or JSON Lines
 harness money [--days 28]               money in and out per week, and profit
+harness growth [<id>]                   organic growth: what was flagged, the research, the funds
+harness channel list | <name> organic|paid   which channels count as organic: only these are watched
 harness approvals                       the queue
 harness approve <id> [--note "…"]       or: harness reject <id> --note "…"
 harness stop "reason"                   pause every experiment, block launches and spending
@@ -229,6 +291,10 @@ model is involved, so the numbers measure the harness's rules. In short, from
 - Profit decides. A version that gets 30% more people to pay, at a price that makes 9% less profit, wins
   14% of tests; judged by conversion alone, 80%. One that makes 10% more profit lost 0.4% of its wins to
   the profit rule.
+- Organic growth: a channel that doubles is flagged within four weeks in 99% of runs and funded in all,
+  two weeks after the change. A steady channel that swings 10% a week is flagged by mistake about once
+  in eleven years, and one that swings 20% about 0.6 times a year; a dashboard rule that alerts on a week
+  20% above the last does so 6 and 14 times a year.
 - The benchmarks found two flaws in the first version, both fixed: a fixed guess could earn autonomy
   (always saying 30% reached level 2 in 59% of runs, now never), and a test could be blamed for refunds
   the product already had (9.2% of such tests stopped, now 3.5%).
@@ -264,7 +330,14 @@ model is involved, so the numbers measure the harness's rules. In short, from
   third. That is the price of not promoting lucky guessers: no fixed guess reached any level in 2,000
   runs. The owner can lower the bar.
 - **Spending is permission, not payment.** The harness decides what an agent may spend and keeps the
-  record. It doesn't connect to ad platforms or bank accounts. A grant covers one day.
+  record. It doesn't connect to ad platforms or bank accounts. A grant covers one day, and so does a
+  growth fund's daily amount.
+- **Organic growth is judged against the channel's own recent past.** Seasons look like growth: a
+  December rise is flagged as one, and the research is where an agent should catch that. Slow growth is
+  flagged late: 5% a week took a median of seven weeks in the benchmark. The channels are only as good
+  as the tags: `direct` often hides word of mouth and lost referrers. And with few payments a week, a
+  rise is hard to tell from chance in money: a 30% rise with about 14 payments a week was funded in 64%
+  of runs, after a median of four weeks.
 
 ## Files
 
@@ -276,6 +349,7 @@ src/meeting.js        sealed forecasts, reveal, Brier scores, track records
 src/understand.js     Wicked Problems analyses and findings
 src/lenses.js         the eight lenses and their questions
 src/data.js           real-world data: sources, imports, money
+src/growth.js         organic growth: weekly judgment, research, funds
 src/experiments.js    A/B tests: design, launch, guardrails, profit, decision
 src/rules.js          launch checks
 src/autonomy.js       levels, spending, budget
