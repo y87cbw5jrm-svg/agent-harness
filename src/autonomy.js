@@ -1,0 +1,180 @@
+/* Earned autonomy. An agent's level comes from its Meeting track record: how many forecasts have been
+   scored and how much better they were than always saying 50%. The level sets what it may do without
+   asking: launch, spend up to a daily amount, and tighten or extend PvEs below the business one.
+   Some things always need the owner, whatever the level. */
+import { need, OWNER, SYSTEM, dayOf, clean, list } from './util.js';
+
+export const DEFAULT_POLICY = {
+  levels: [
+    { level: 0, name: 'New', minResolved: 0, minSkill: null },
+    { level: 1, name: 'Proven', minResolved: 5, minSkill: 0.05 },
+    { level: 2, name: 'Trusted', minResolved: 15, minSkill: 0.15 },
+    { level: 3, name: 'Autonomous', minResolved: 30, minSkill: 0.25 },
+  ],
+  dailySpend: [0, 20, 100, 500],
+  launchLevel: 1,
+  pveLevel: 2,
+  allowPriceTests: false,
+  currency: 'EUR',
+};
+
+export const ALWAYS_OWNER = [
+  'Changing the business PvE',
+  'Relaxing, removing or rewording any requirement or constraint',
+  'Changing what counts as success (preferences) or the scope',
+  'Different prices for different people',
+  'Anything that may reach minors',
+  'Confirming that a declared deadline or stock count is true',
+  'Spending above the business budget in the PvE',
+];
+
+export class Autonomy {
+  constructor(h) { this.h = h; }
+
+  level(agentId) {
+    const agent = this.h.agent(agentId);
+    need(agent, `There is no agent "${agentId}".`, 'not_found');
+    const policy = this.h.policy();
+    const record = this.h.meeting.record(agentId);
+    const qualifies = l => record.resolved >= l.minResolved && (l.minSkill == null || (record.skill != null && record.skill >= l.minSkill));
+    let earned = 0;
+    for (const l of [...policy.levels].sort((a, b) => a.level - b.level)) {
+      if (qualifies(l)) earned = l.level; else break;
+    }
+    const level = agent.maxLevel != null ? Math.min(earned, agent.maxLevel) : earned;
+    const info = policy.levels.find(l => l.level === level) || { name: String(level) };
+    const next = policy.levels.find(l => l.level === earned + 1);
+    return {
+      agent: agentId, model: agent.model, level, name: info.name, earned,
+      cappedByOwner: level < earned,
+      record,
+      limits: {
+        dailySpend: policy.dailySpend[level] ?? 0,
+        currency: policy.currency,
+        launchAlone: level >= policy.launchLevel,
+        changePvesBelowBusinessAlone: level >= policy.pveLevel,
+      },
+      next: next ? {
+        level: next.level, name: next.name,
+        needs: `${next.minResolved} scored forecasts${next.minSkill != null ? ` with skill of at least ${next.minSkill}` : ''}`,
+      } : null,
+    };
+  }
+
+  gatePve(actor, doc, cls) {
+    if (actor === OWNER) return { allowed: true, reasons: [] };
+    const reasons = [];
+    if (this.h.stopped()) reasons.push('The owner has stopped autonomous changes.');
+    if (!doc.parent && cls !== 'create') reasons.push('The business PvE is the owner’s alone.');
+    if (cls === 'relax') reasons.push('Relaxing, removing or rewording a requirement or constraint always needs the owner.');
+    if (cls === 'scope') reasons.push('Changing the scope always needs the owner.');
+    if (cls === 'objective') reasons.push('What counts as success is the owner’s choice.');
+    if ((cls === 'tighten' && doc.parent) || cls === 'create') {
+      const l = this.level(actor);
+      const min = this.h.policy().pveLevel;
+      if (l.level < min) reasons.push(`At level ${l.level} (${l.name}) this waits for the owner. From level ${min} you can do it alone.`);
+    }
+    return { allowed: reasons.length === 0, reasons };
+  }
+
+  /** Spending already committed today: granted requests plus running experiments' daily spend. */
+  committed(by) {
+    const today = dayOf(this.h.now());
+    const granted = this.h.store.all('spend')
+      .filter(s => s.status === 'granted' && s.day === today && (!by || s.by === by))
+      .reduce((t, s) => t + s.amount, 0);
+    const running = this.h.store.all('experiment')
+      .filter(e => e.status === 'running' && e.launch && (!by || e.launch.by === by))
+      .reduce((t, e) => t + (e.launch.dailySpend || 0), 0);
+    return granted + running;
+  }
+
+  /** The business budget, if the PvE sets one: a binding item with metric daily_spend. */
+  budget() {
+    let limit = null, ref = null;
+    for (const doc of this.h.pve.all()) {
+      for (const section of ['requirements', 'constraints']) {
+        for (const item of doc[section]) {
+          const m = item.metric;
+          if (m && m.name === 'daily_spend' && !m.per && (m.op === '<=' || m.op === '<') && (limit === null || m.value < limit)) {
+            limit = m.value; ref = `${doc.id}:${item.id}`;
+          }
+        }
+      }
+    }
+    return limit === null ? null : { limit, ref };
+  }
+
+  /** Can this actor commit `amount` more today? Today counts grants made today plus the daily spend of
+      running experiments. Blocks are hard; reasons go to the owner. */
+  gateSpend(actor, amount) {
+    const blocks = [], reasons = [];
+    if (!(amount > 0)) return { blocks, reasons };
+    const policy = this.h.policy();
+    if (this.h.stopped()) blocks.push('The owner has stopped all spending.');
+    const budget = this.budget();
+    if (budget && this.committed() + amount > budget.limit) {
+      blocks.push(`That would go over the business budget of ${budget.limit} ${policy.currency} a day (${budget.ref}). Only the owner can change the PvE.`);
+    }
+    if (actor !== OWNER) {
+      const l = this.level(actor);
+      const mine = this.committed(actor);
+      if (mine + amount > l.limits.dailySpend) {
+        reasons.push(`At level ${l.level} (${l.name}) you can commit ${l.limits.dailySpend} ${policy.currency} a day alone; this would make ${mine + amount} today.`);
+      }
+    }
+    return { blocks, reasons };
+  }
+
+  /** Launch gate: rule approvals, the agent's level and spending. */
+  gateLaunch(actor, { dailySpend = 0, ruleApprovals = [] } = {}) {
+    const spend = this.gateSpend(actor, dailySpend);
+    if (actor === OWNER) return { blocks: spend.blocks, reasons: [] };
+    const reasons = ruleApprovals.map(a => a.message);
+    if (this.h.stopped()) spend.blocks.push('The owner has stopped all launches.');
+    const l = this.level(actor);
+    const min = this.h.policy().launchLevel;
+    if (l.level < min) reasons.push(`At level ${l.level} (${l.name}) launches wait for the owner. From level ${min} you can launch alone.`);
+    return { blocks: spend.blocks, reasons: [...reasons, ...spend.reasons] };
+  }
+}
+
+/** Spending requests: every euro serves a requirement or preference, inside the budget and the agent's limit.
+    A grant covers one day, the day it is granted. Ask again on another day; running experiments' daily
+    spend counts every day they run. */
+export class Spend {
+  constructor(h) { this.h = h; }
+
+  request(actor, { amount, purpose, serves } = {}) {
+    this.h.requireActor(actor);
+    need(typeof amount === 'number' && amount > 0 && Number.isFinite(amount), 'The amount is a positive number: what you want to spend today.');
+    purpose = clean(purpose, 500);
+    need(purpose, 'Say what the money is for.');
+    const refs = list(serves);
+    need(refs.length, 'Say which requirement or preference this spending serves, like ["business:P1"].');
+    for (const r of refs) need(this.h.pve.resolve(r), `${r} doesn't exist.`, 'not_found');
+    return this.h.store.tx(() => {
+      const gate = this.h.autonomy.gateSpend(actor, amount);
+      const id = `spend-${this.h.store.next('spend')}`;
+      const record = { id, by: actor, amount, purpose, serves: refs, day: dayOf(this.h.now()), createdAt: this.h.now() };
+      if (gate.blocks.length) {
+        this.h.log(actor, 'spend.blocked', id, { amount, blocks: gate.blocks });
+        return { id, granted: false, blocked: gate.blocks };
+      }
+      if (gate.reasons.length) {
+        const approval = this.h.approvals.request(actor, { type: 'spend', subject: id, reasons: gate.reasons, summary: `Spend ${amount} ${this.h.policy().currency} for one day: ${purpose}` });
+        this.h.store.insert('spend', id, { ...record, status: 'pending', approval: approval.id }, this.h.now());
+        return { id, granted: false, waiting: approval.id, reasons: gate.reasons };
+      }
+      this.h.store.insert('spend', id, { ...record, status: 'granted' }, this.h.now());
+      this.h.log(actor, 'spend.granted', id, { amount, purpose });
+      return { id, granted: true };
+    });
+  }
+
+  list({ status } = {}) {
+    return this.h.store.all('spend').filter(s => !status || s.status === status);
+  }
+}
+
+export { SYSTEM };

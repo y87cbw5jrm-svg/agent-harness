@@ -1,0 +1,315 @@
+/* A simulated business run by three scripted agents, to show every part of the harness working
+   together. The agents are stand-ins with fixed styles, not language models: ana forecasts carefully,
+   ben is overconfident and cas always hedges near 50%. Customers are simulated too: each version of
+   each test has a true conversion rate that the agents don't know. Real agents connect over MCP and
+   use the same calls (see README). */
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { Harness, OWNER } from '../src/harness.js';
+import { renderReport } from '../src/report.js';
+import { seeded } from '../src/util.js';
+import { normCdf, normInv, median } from '../src/stats.js';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const DAY = 86400000;
+const AGENTS = ['ana', 'ben', 'cas'];
+const MODELS = { ana: 'claude', ben: 'gpt', cas: 'qwen' };
+const LENS_IDS = ['lindy', 'selection', 'crowds', 'daoist', 'extraction', 'tacit', 'bottlenecks', 'leverage'];
+
+/* The tests the agents run after the first one. truth: the real rates, which only the simulation knows. */
+const SEASON = [
+  { by: 'ben', title: 'Reminder email on day 2', idea: 'A short email on day 2 with three recipes picked for them.', truth: { A: 0.058, B: 0.075 } },
+  { by: 'cas', title: 'Shorter sign-up form', idea: 'Ask for an email only; household size comes later.', truth: { A: 0.058, B: 0.058 } },
+  { by: 'ana', title: 'Recipe photos in the planner', idea: 'Large photos for every recipe in the weekly plan.', truth: { A: 0.058, B: 0.052 } },
+  { by: 'ben', title: 'Annual plan up front', idea: 'Offer the annual plan first, monthly second.', truth: { A: 0.058, B: 0.072 }, refundsB: 0.16 },
+  { by: 'ana', title: 'Week-one checklist', idea: 'Three steps to a first week: pick meals, check the list, set a day to shop.', truth: { A: 0.058, B: 0.081 } },
+  { by: 'cas', title: 'Reviews on the paywall', idea: 'Three short reviews from real customers next to the price.', truth: { A: 0.058, B: 0.061 } },
+  { by: 'ana', title: 'Shopping list export', idea: 'Send the shopping list to the phone’s notes or reminders.', truth: { A: 0.058, B: 0.071 }, stopMidway: true },
+  { by: 'ben', title: 'Fewer onboarding questions', idea: 'Five questions instead of nine.', truth: { A: 0.058, B: 0.057 } },
+  { by: 'cas', title: 'Dinner-time reminder', idea: 'A push reminder at 17:00 on planned days.', truth: { A: 0.058, B: 0.074 } },
+  { by: 'ana', title: 'Family portions by default', idea: 'Portions for the household size, set once.', truth: { A: 0.058, B: 0.066 } },
+  { by: 'ben', title: 'Dark mode', idea: 'A dark theme for evening planning.', truth: { A: 0.058, B: 0.058 } },
+];
+
+export async function runDemo({ out = 'harness-demo', quiet = false, seed = 10 } = {}) {
+  fs.mkdirSync(out, { recursive: true });
+  const dbPath = path.join(out, 'harness-demo.db');
+  for (const suffix of ['', '-wal', '-shm']) fs.rmSync(dbPath + suffix, { force: true });
+  const start = Date.parse('2027-01-04T09:00:00Z');
+  let t = start;
+  const week = () => Math.floor((t - start) / (7 * DAY)) + 1;
+  const h = new Harness({ path: dbPath, now: () => new Date(t).toISOString() });
+  const rnd = seeded(seed);
+  const gauss = () => {
+    let u = 0, v = 0;
+    while (u === 0) u = rnd();
+    while (v === 0) v = rnd();
+    return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
+  };
+  const clamp = p => Math.min(0.97, Math.max(0.03, p));
+  const STYLE = {
+    ana: { forecast: p => clamp(p + 0.08 * gauss()), toward: 0.25, evidence: { kind: 'data', source: 'Trial cohorts' } },
+    ben: { forecast: p => clamp(0.5 + 2.2 * (p + 0.3 * gauss() - 0.5)), toward: 0.15, evidence: { kind: 'past', source: 'A test at a previous company' } },
+    cas: { forecast: () => clamp(0.5 + 0.06 * gauss()), toward: 0.5, evidence: { kind: 'exp' } },
+  };
+  const say = (s = '') => { if (!quiet) process.stdout.write(s + '\n'); };
+  const act = title => say(`\n── ${title} ${'─'.repeat(Math.max(3, 66 - title.length))}`);
+  const level = id => h.autonomy.level(id);
+  let unit = 0;
+
+  const winChance = (exp, truth) => {
+    const n = exp.design.perVersion;
+    const [p1, p2] = [truth.A, truth.B];
+    const se = Math.sqrt((p1 * (1 - p1)) / n + (p2 * (1 - p2)) / n);
+    return normCdf((p2 - p1) / se - normInv(1 - exp.design.alpha / 2));
+  };
+
+  /** A sealed round for an experiment: round 1, the reveal, round 2. */
+  const forecast = (exp, truth, question) => {
+    const r = h.meeting.open(exp.createdBy, { question, experiment: exp.id });
+    const chance = winChance(exp, truth);
+    const p1 = {};
+    for (const id of AGENTS) {
+      p1[id] = STYLE[id].forecast(chance);
+      const reason = id === 'cas' ? 'Hard to say: most changes like this do little.'
+        : p1[id] >= 0.5 ? `It removes a step where trial users get stuck${id === 'ben' ? ', and it worked before' : ''}.`
+          : `The trial already shows this; I expect little change${id === 'ben' ? ', as last time' : ''}.`;
+      h.meeting.estimate(id, r.id, { probability: Math.round(p1[id] * 100), reason, evidence: STYLE[id].evidence });
+    }
+    /* Round 2: each agent moves toward the argument with the strongest evidence, by its own amount. */
+    const m = median(Object.values(p1));
+    for (const id of AGENTS) {
+      const v = h.meeting.view(id, r.id);
+      const strongest = (v.round1 || []).find(x => x.id !== v.yours.round1.id && x.evidence && x.evidence.kind === 'data');
+      const goal = strongest ? strongest.probability / 100 : m;
+      const p2 = p1[id] + STYLE[id].toward * (goal - p1[id]);
+      h.meeting.reestimate(id, r.id, { probability: Math.round(p2 * 100), moved: strongest && id !== 'ana' ? strongest.id : 'none' });
+    }
+    const done = h.meeting.view(OWNER, r.id);
+    say(`   ${r.id}: sealed ${AGENTS.map(id => `${id} ${Math.round(p1[id] * 100)}%`).join(', ')}. After the reveal, the group says ${done.answer.round2}%.`);
+    return r.id;
+  };
+
+  const launch = (exp, by, details = {}) => {
+    const res = h.experiments.launch(by, exp.id, details);
+    if (res.launched) { say(`   ${by} launches it alone: level ${level(by).level} (${level(by).name}) may.`); return res; }
+    if (res.blocked) { say(`   Blocked: ${res.blocked.join(' ')}`); return res; }
+    say(`   ${by} asks the owner (${res.waiting}): ${res.reasons.join(' ')}`);
+    return res;
+  };
+
+  /** Simulated customers, day by day, until the test decides or a guardrail stops it. */
+  const simulate = (expId, by, truth, perDay, { refundsB = 0.03, stopAfter, plans = { A: 0.64, B: 0.64 } } = {}) => {
+    for (let day = 1; day <= 200; day++) {
+      t += DAY;
+      if (stopAfter && day === stopAfter) return { paused: true };
+      const add = {};
+      for (let i = 0; i < perDay; i++) {
+        const v = h.experiments.assign(expId, `u${unit++}`);
+        const a = add[v] || (add[v] = { trial: 0, plan_day1: 0, paid: 0, refunds: 0, complaints: 0 });
+        a.trial++;
+        if (rnd() < plans[v]) a.plan_day1++;
+        if (rnd() < truth[v]) {
+          a.paid++;
+          if (rnd() < (v === 'B' ? refundsB : 0.03)) a.refunds++;
+          if (rnd() < 0.004) a.complaints++;
+        }
+      }
+      for (const [v, a] of Object.entries(add)) {
+        const res = h.experiments.record(by, expId, { variant: v, exposures: a.trial, counts: a });
+        if (res.stopped || res.concluded) return { ...res, days: day };
+      }
+    }
+    return {};
+  };
+
+  /* ---------------------------------------------------------------- */
+  act('Day 1 · The owner sets up');
+  h.init(OWNER, { name: 'Weekly meal planner' });
+  for (const id of AGENTS) h.addAgent(OWNER, id, { model: MODELS[id] });
+  const business = h.pve.importMarkdown(OWNER, fs.readFileSync(path.join(here, 'business.pve.md'), 'utf8'), { id: 'business' });
+  say(`   Workspace "Weekly meal planner". Agents: ana (claude), ben (gpt), cas (qwen); all at level 0.`);
+  say(`   Business PvE imported from a Systems Engineering file: ${business.requirements.length} requirements, ${business.constraints.length} constraints, ${business.preferences.length} preferences.`);
+  say('   The agents differ on purpose: ana forecasts carefully, ben is overconfident, cas always hedges near 50%.');
+
+  act('Day 1 · Understand before acting (Wicked Problems)');
+  const f1 = h.understand.addFinding('cas', { summary: 'Only 4% of trial users pay after 14 days. Most never make a first weekly plan.', refs: ['business:P1'] });
+  const lenses = {
+    lindy: { finding: 'Paper meal plans and shopping lists have lasted for decades: the need is real, the app competes with a habit.', evidence: 'moderate' },
+    selection: { finding: 'Users who stay are the ones who made a plan in week one; the others disappear quietly.', evidence: 'strong' },
+    crowds: { finding: '"It’s the price" is repeated in reviews, but traces back to two loud reviews.', evidence: 'weak' },
+    daoist: { finding: 'People plan on Sunday evenings without being asked; reminders on other days fight the habit.', evidence: 'moderate' },
+    extraction: { finding: 'Not relevant here: nobody captures value from the drop-off. Checked the payment provider fees: normal.', evidence: 'moderate' },
+    tacit: { finding: 'Support staff say people stall at "pick your diet", a step with 40 options.', evidence: 'moderate' },
+    bottlenecks: { finding: 'The binding constraint is the first plan: 62% never finish it. Payment errors are rare (0.4%).', evidence: 'strong' },
+    leverage: { finding: 'A guided first week costs little to build and is easy to roll back.', evidence: 'weak' },
+  };
+  const wp = h.understand.save('ben', {
+    question: 'Why do 96% of trial users not pay, and what should we test first?',
+    finding: f1.id, pve: 'business',
+    causeMap: [
+      { area: 'Getting started', drivers: [{ name: 'No first plan', causes: ['Too many choices on day 1', 'No clear first step'] }] },
+      { area: 'Paying', drivers: [{ name: 'Price doubts', causes: ['€6 compared with free recipe sites'] }, { name: 'Payment friction', causes: ['Card form errors'] }] },
+    ],
+    lenses,
+    explanations: [
+      { title: 'Value never reached', claim: 'Most trial users never make a first plan, so they never see the value', observation: 'Users who make a plan in week 1 pay at least three times as often as those who don’t', test: 'A guided first week' },
+      { title: 'Price', claim: 'The price is too high for what people expect', observation: 'Drop-off concentrates on the price page among users who did make plans', test: 'A price test (needs the owner)' },
+      { title: 'Payment friction', claim: 'People want to pay but the payment step fails', observation: 'Many card errors and retries on the payment page', test: 'Fix the card form' },
+    ],
+    testOrder: { order: ['E1', 'E3', 'E2'], why: 'E1 has the strongest evidence and costs little. E3 is cheap to check in the logs. Price tests need the owner and only make sense once people reach the value.' },
+    scale: 'If every meal app nudges at the same time, nudges lose their effect. A guided first week doesn’t compete for attention in the same way.',
+    overturn: 'Plan makers paying no more often than others would overturn this.',
+    conclusion: 'Test a guided first week before touching the price.',
+  });
+  say(`   ben saves ${wp.id}: a cause map, all eight lenses and three competing explanations.`);
+  say(`   Test order: ${h.understand.tests(wp.id).tests.map(x => `${x.explanation} ${x.title}`).join(' → ')}.`);
+
+  act('Day 1 · A PvE for the trial funnel, below the business one');
+  const prop = h.pve.propose('ana', {
+    change: { op: 'create', doc: {
+      id: 'trial', parent: 'business', kind: 'funnel', title: 'Trial to paid',
+      request: 'Get more trial users to a paid plan, honestly.',
+      requirements: [{ text: 'Every trial user can reach a first weekly plan without help.', check: 'Walk through the trial on a phone and on a laptop.', serves: ['business:P1'] }],
+      preferences: [{ text: 'More trial users pay after 14 days.', metric: 'paid/trial: increase', serves: ['business:P1'] }],
+    } },
+    reason: 'Trial to paid is the weakest step (finding-1). This PvE lets us test it against the business requirements.',
+  });
+  say(`   ana proposes it. ${prop.note}`);
+  h.approvals.decide(OWNER, prop.approval, 'approve', 'Yes, start here.');
+  say('   The owner approves. The new PvE inherits every binding rate above it as a guardrail.');
+
+  act('Day 1 · Experiment 1: a guided first week');
+  const tooSmall = h.experiments.design('ana', {
+    pve: 'trial', title: 'Guided first week (first draft)', hypothesis: 'A guided first week gets more trial users to a plan, so more pay.',
+    analysis: wp.id, explanation: 'E1', objective: 'P1', baseline: 4, mde: 0.5, dailyTraffic: 300,
+    variants: [{ name: 'Current trial' }, { name: 'Guided first week' }],
+  });
+  say(`   First draft, to detect +0.5 points: ${tooSmall.status}. ${tooSmall.advice}`);
+  let exp = h.experiments.design('ana', {
+    pve: 'trial', title: 'Guided first week', hypothesis: 'A guided first week gets more trial users to a plan, so more pay.',
+    analysis: wp.id, explanation: 'E1', objective: 'P1', baseline: 4, mde: 1.5, dailyTraffic: 300,
+    variants: [
+      { name: 'Current trial', copy: 'Start your free 14-day trial.' },
+      { name: 'Guided first week', copy: 'Only 3 spots left in this week’s guided start! Start your free trial.' },
+    ],
+  });
+  say(`   Redesigned to detect +1.5 points: ${exp.design.perVersion.toLocaleString('en-US')} trial users per version, about ${exp.design.days} days. Guardrails: ${exp.guardrails.map(g => g.metric).join(', ')}.`);
+  const truth1 = { A: 0.04, B: 0.058 };
+  forecast(exp, truth1, 'Will the guided first week beat the current trial on paid/trial?');
+  launch(exp, 'ana');
+  h.experiments.revise('ana', exp.id, { variants: [{ name: 'Current trial' }, { name: 'Guided first week', copy: 'Plan your first week in five minutes. We’ll guide you. Free for 14 days.' }] });
+  say('   ana removes the false scarcity and tries again.');
+  let res = launch(exp, 'ana');
+  h.approvals.decide(OWNER, res.waiting, 'approve', 'Go.');
+  say('   The owner approves.');
+  let sim = simulate(exp.id, 'ana', truth1, 300, { plans: { A: 0.38, B: 0.66 } });
+  say(`   ${sim.days} days later the planned sample is reached. ${sim.result.summary}`);
+  const r1 = h.meeting.view(OWNER, h.experiments.view(OWNER, exp.id).rounds[0].id);
+  say(`   ${r1.id} resolves itself: ${r1.outcome}. Brier scores: ${r1.round1.map(x => `${x.agent} ${h.meeting.view(x.agent, r1.id).yours.score.final.toFixed(3)}`).join(', ')}.`);
+
+  act('Results feed back into the PvE and the work');
+  if (sim.result.winner) {
+    const tighten = h.pve.propose('ana', {
+      pve: 'trial',
+      change: { op: 'add', section: 'requirements', item: { text: 'Most new trial users make a first plan on day 1.', check: 'Share of new trials with a plan on day 1, every week.', metric: 'plan_day1/trial >= 60%', serves: ['business:P1'] } },
+      reason: 'The guided week won because people reached a plan: 66% made one on day 1, against 38%. Keeping that true should be a requirement, not a hope.',
+    });
+    say(`   ana proposes a new requirement for the trial PvE: plan_day1/trial >= 60%. ${tighten.note}`);
+    h.approvals.decide(OWNER, tighten.approval, 'approve', 'Agreed.');
+    say('   The owner approves. From now on, every test in the trial funnel has this guardrail too.');
+    const task = h.tasks.create('ben', { pve: 'trial', title: 'Roll out the guided first week to everyone', serves: ['trial:R1', 'trial:P1'] });
+    const done = h.tasks.complete('ben', task.id, { checks: [{ ref: 'trial:R1', result: 'pass', evidence: 'Walked through the trial on a phone and a laptop: a first plan in 4 minutes on both.' }] });
+    say(`   ben rolls out the winner as ${task.id}: ${done.status}, with evidence for trial:R1.`);
+  } else {
+    say('   No winner, so nothing rolls out. The analysis says what to test next: E3, payment friction.');
+  }
+
+  act(`Week ${week()} · A season of tests`);
+  say('   Traffic grows to 600 trial users a day. Every test gets sealed forecasts before launch.');
+  const price = h.experiments.design('ben', {
+    pve: 'trial', title: 'Price €5 instead of €6', hypothesis: 'A lower price converts more trial users.',
+    analysis: wp.id, explanation: 'E2', objective: 'P1', baseline: 5.8, mde: 2, dailyTraffic: 600,
+    variants: [{ name: '€6 a month', price: 6 }, { name: '€5 a month', price: 5 }],
+  });
+  const priceTry = launch(price, 'ben');
+  h.approvals.decide(OWNER, priceTry.waiting, 'reject', 'Not yet. Reach the value first, as the analysis says.');
+  say('   The owner says no: different prices for different people are the owner’s call.');
+
+  const shown = Object.fromEntries(AGENTS.map(id => [id, level(id).level]));
+  for (const s of SEASON) {
+    t += DAY;
+    const truth = s.truth;
+    exp = h.experiments.design(s.by, {
+      pve: 'trial', title: s.title, hypothesis: s.idea, objective: 'P1', baseline: 5.8, mde: 2, dailyTraffic: 600,
+      variants: [{ name: 'Current', copy: 'Start your free 14-day trial.' }, { name: s.title, copy: s.idea }],
+    });
+    say(`\n   ${exp.id} "${s.title}" by ${s.by}`);
+    forecast(exp, truth, `Will "${s.title}" beat the current trial on paid/trial?`);
+    res = launch(exp, s.by);
+    if (res.waiting) { h.approvals.decide(OWNER, res.waiting, 'approve', 'OK.'); say('   The owner approves.'); }
+    if (s.stopMidway) {
+      simulate(exp.id, s.by, truth, 600, { stopAfter: 3 });
+      const stopped = h.stop(OWNER, 'Checking a spike in support emails.');
+      say(`   Day 3: the owner presses stop. Paused: ${stopped.paused.join(', ') || 'nothing'}.`);
+      const blocked = h.spend.request('ana', { amount: 10, purpose: 'Search ads', serves: ['business:P2'] });
+      say(`   ana asks for €10 of ads today: ${blocked.blocked.join(' ')}`);
+      h.resume(OWNER);
+      say('   The owner resumes. Paused tests stay paused until they are launched again, through the checks.');
+      if (h.experiments.get(exp.id).status === 'paused') {
+        res = launch(exp, s.by);
+        if (res.waiting) { h.approvals.decide(OWNER, res.waiting, 'approve', 'OK.'); say('   The owner approves.'); }
+      }
+    }
+    sim = simulate(exp.id, s.by, truth, 600, { refundsB: s.refundsB });
+    if (sim.stopped) say(`   Stopped by a guardrail. ${sim.reason} Its forecasts aren't scored.`);
+    else say(`   ${sim.result.summary}`);
+    for (const id of AGENTS) {
+      const l = level(id);
+      if (l.level > shown[id]) {
+        say(`   ★ ${id} reaches level ${l.level} (${l.name}): ${l.record.resolved} scored forecasts, skill ${l.record.skill.toFixed(2)}. ${id} may now launch alone and commit ${l.limits.dailySpend} ${l.limits.currency} a day.`);
+      } else if (l.level < shown[id]) {
+        say(`   ▼ ${id} drops to level ${l.level} (${l.name}): skill ${l.record.skill.toFixed(2)}.`);
+      }
+      shown[id] = l.level;
+    }
+  }
+
+  act('Spending, by level');
+  for (const id of AGENTS) {
+    const r = h.spend.request(id, { amount: 15, purpose: 'Search ads for "meal planner"', serves: ['business:P2'] });
+    say(`   ${id} asks for €15 today: ${r.granted ? 'granted, within its level' : r.waiting ? `waits for the owner (${r.reasons.join(' ')})` : `blocked: ${r.blocked.join(' ')}`}`);
+  }
+
+  act(`Week ${week()} · Where the season ends`);
+  for (const id of AGENTS) {
+    const l = level(id);
+    say(`   ${id.padEnd(4)} ${MODELS[id].padEnd(7)} level ${l.level} ${l.name.padEnd(8)} ${String(l.record.resolved).padStart(2)} scored  sealed Brier ${l.record.brier.toFixed(3)}  skill ${l.record.skill >= 0 ? ' ' : ''}${l.record.skill.toFixed(2)}  (after the reveal ${l.record.skillAfterReveal.toFixed(2)})`);
+  }
+  const team = h.meeting.teamRecord();
+  say(`   The reveal helped the group answer in ${team.round2BeatRound1} of ${team.resolved} rounds and hurt it in ${team.round2WorseThanRound1} (group Brier ${team.brierRound1.toFixed(3)} before, ${team.brierRound2.toFixed(3)} after).`);
+  const exps = h.store.all('experiment');
+  say(`   Experiments: ${exps.filter(e => e.status === 'concluded' && e.result.winner).length} winners, ${exps.filter(e => e.status === 'concluded' && !e.result.winner).length} without a winner, ${exps.filter(e => e.status === 'stopped').length} stopped by a guardrail, ${exps.filter(e => ['draft', 'underpowered'].includes(e.status)).length} not launched.`);
+  say(`   Waiting for the owner: ${h.approvals.list({ status: 'pending' }).map(a => `${a.id} (${a.summary})`).join(', ') || 'nothing'}.`);
+  say(`   ${h.store.eventCount()} events in the append-only log.`);
+
+  const reportPath = path.join(out, 'report.html');
+  fs.writeFileSync(reportPath, renderReport(h));
+  say(`\nThe owner's view: ${reportPath}`);
+  say(`The workspace: ${dbPath} (try: harness status --db ${dbPath})`);
+  const summary = {
+    levels: Object.fromEntries(AGENTS.map(id => [id, level(id).level])),
+    records: Object.fromEntries(AGENTS.map(id => [id, level(id).record])),
+    experiments: exps.map(e => ({ id: e.id, status: e.status, winner: e.result ? e.result.winner : null })),
+    team,
+    pending: h.approvals.list({ status: 'pending' }).length,
+    events: h.store.eventCount(),
+  };
+  h.close();
+  return summary;
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  await runDemo({ out: process.argv[2] || 'harness-demo' });
+}

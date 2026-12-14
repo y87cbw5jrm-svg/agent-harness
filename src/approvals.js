@@ -1,0 +1,48 @@
+/* The owner's queue. Anything an agent may not do alone waits here; approving it carries it out. */
+import { need, clean, OWNER } from './util.js';
+
+export class Approvals {
+  constructor(h) {
+    this.h = h;
+    this.handlers = {};
+  }
+
+  on(type, handler) { this.handlers[type] = handler; }
+
+  request(actor, { type, subject, reasons = [], summary, payload } = {}) {
+    need(type in this.handlers, `Unknown approval type "${type}".`);
+    const id = `approval-${this.h.store.next('approval')}`;
+    const record = {
+      id, type, subject, requestedBy: actor, reasons, summary: clean(summary, 500), payload: payload || null,
+      status: 'pending', createdAt: this.h.now(),
+    };
+    this.h.store.insert('approval', id, record, record.createdAt);
+    this.h.log(actor, 'approval.requested', id, { type, subject, reasons });
+    return record;
+  }
+
+  get(id) {
+    const a = this.h.store.get('approval', id);
+    need(a, `There is no approval "${id}".`, 'not_found');
+    return a;
+  }
+
+  list({ status } = {}) {
+    return this.h.store.all('approval').filter(a => !status || a.status === status);
+  }
+
+  decide(actor, id, decision, note) {
+    this.h.requireOwner(actor, 'Only the owner approves.');
+    need(decision === 'approve' || decision === 'reject', 'Decide approve or reject.');
+    return this.h.store.tx(() => {
+      const a = this.get(id);
+      need(a.status === 'pending', `${id} was already ${a.status}.`, 'conflict');
+      const handler = this.handlers[a.type];
+      const result = decision === 'approve' ? handler.approve(a, clean(note, 1000)) : handler.reject(a, clean(note, 1000));
+      const done = { ...a, status: decision === 'approve' ? 'approved' : 'rejected', decidedAt: this.h.now(), note: clean(note, 1000) };
+      this.h.store.put('approval', id, done, this.h.now());
+      this.h.log(OWNER, decision === 'approve' ? 'approval.approved' : 'approval.rejected', id, { type: a.type, subject: a.subject, note: done.note });
+      return { approval: done, result };
+    });
+  }
+}

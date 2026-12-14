@@ -1,0 +1,223 @@
+/* The harness: one workspace (a SQLite file) and every part that works on it. Every method takes the
+   actor first: "owner", or an agent's id. The MCP server gives each agent the same methods, with its
+   own id filled in; the owner's command line uses "owner". */
+import { Store } from './store.js';
+import { need, fail, clean, dayOf, OWNER, SYSTEM, AGENT_ID, HarnessError } from './util.js';
+import { Pve } from './pve.js';
+import { Tasks } from './tasks.js';
+import { Meeting } from './meeting.js';
+import { Understand } from './understand.js';
+import { Experiments } from './experiments.js';
+import { Autonomy, Spend, DEFAULT_POLICY, ALWAYS_OWNER } from './autonomy.js';
+import { Approvals } from './approvals.js';
+import { checkLaunch } from './rules.js';
+
+export { HarnessError, OWNER, SYSTEM, DEFAULT_POLICY, ALWAYS_OWNER, checkLaunch };
+
+export class Harness {
+  constructor({ path = ':memory:', now } = {}) {
+    this.store = new Store(path);
+    this.clock = now || (() => new Date().toISOString());
+    this.pve = new Pve(this);
+    this.tasks = new Tasks(this);
+    this.meeting = new Meeting(this);
+    this.understand = new Understand(this);
+    this.experiments = new Experiments(this);
+    this.autonomy = new Autonomy(this);
+    this.spend = new Spend(this);
+    this.approvals = new Approvals(this);
+
+    this.approvals.on('pve_change', {
+      approve: a => {
+        const p = this.store.get('proposal', a.subject);
+        need(p && p.status === 'pending', `${a.subject} isn't pending.`, 'conflict');
+        return this.pve.applyProposal(p, OWNER);
+      },
+      reject: (a, note) => {
+        const p = this.store.get('proposal', a.subject);
+        const done = { ...p, status: 'rejected', decidedAt: this.now(), decidedBy: OWNER, note };
+        this.store.put('proposal', p.id, done, this.now());
+        return done;
+      },
+    });
+    this.approvals.on('launch', {
+      approve: a => this.experiments.approveLaunch(a),
+      reject: (a, note) => this.experiments.rejectLaunch(a, note),
+    });
+    this.approvals.on('spend', {
+      approve: a => {
+        const s = this.store.get('spend', a.subject);
+        const gate = this.autonomy.gateSpend(OWNER, s.amount);
+        need(!gate.blocks.length, `It can’t be granted now: ${gate.blocks.join(' ')}`, 'blocked');
+        const done = { ...s, status: 'granted', day: dayOf(this.now()), decidedAt: this.now() };
+        this.store.put('spend', s.id, done, this.now());
+        this.log(OWNER, 'spend.granted', s.id, { amount: s.amount });
+        return done;
+      },
+      reject: (a, note) => {
+        const s = this.store.get('spend', a.subject);
+        const done = { ...s, status: 'rejected', decidedAt: this.now(), note };
+        this.store.put('spend', s.id, done, this.now());
+        return done;
+      },
+    });
+  }
+
+  now() { return this.clock(); }
+
+  log(actor, type, subject, data) { return this.store.log(this.now(), actor, type, subject, data); }
+
+  close() { this.store.close(); }
+
+  /* ---- workspace ---- */
+
+  workspace() { return this.store.get('meta', 'workspace'); }
+
+  init(actor, { name } = {}) {
+    this.requireOwner(actor);
+    need(!this.workspace(), 'This workspace is already set up.', 'conflict');
+    return this.store.tx(() => {
+      const ws = { name: clean(name, 120) || 'My business', createdAt: this.now() };
+      this.store.put('meta', 'workspace', ws, this.now());
+      this.store.put('meta', 'policy', DEFAULT_POLICY, this.now());
+      this.log(OWNER, 'workspace.created', '', { name: ws.name });
+      return ws;
+    });
+  }
+
+  policy() {
+    return { ...DEFAULT_POLICY, ...(this.store.get('meta', 'policy') || {}) };
+  }
+
+  setPolicy(actor, patch = {}) {
+    this.requireOwner(actor);
+    const next = { ...this.policy() };
+    for (const [key, value] of Object.entries(patch)) {
+      need(key in DEFAULT_POLICY, `Unknown policy setting "${key}". Settings: ${Object.keys(DEFAULT_POLICY).join(', ')}.`);
+      if (key === 'levels') {
+        need(Array.isArray(value) && value.length && value.every((l, i) => l.level === i && Number.isInteger(l.minResolved)), 'levels is a list starting at level 0, each with minResolved and minSkill.');
+      } else if (key === 'dailySpend') {
+        need(Array.isArray(value) && value.every(v => typeof v === 'number' && v >= 0), 'dailySpend is a list of amounts, one per level.');
+      } else if (key === 'launchLevel' || key === 'pveLevel') {
+        need(Number.isInteger(value) && value >= 0, `${key} is a level number.`);
+      } else if (key === 'allowPriceTests') {
+        need(typeof value === 'boolean', 'allowPriceTests is true or false.');
+      } else if (key === 'currency') {
+        need(typeof value === 'string' && /^[A-Z]{3}$/.test(value), 'currency is a three-letter code, like EUR.');
+      }
+      next[key] = value;
+    }
+    this.store.put('meta', 'policy', next, this.now());
+    this.log(OWNER, 'policy.changed', '', patch);
+    return next;
+  }
+
+  /* ---- who is acting ---- */
+
+  agent(id) { return this.store.get('agent', id); }
+
+  agents() { return this.store.all('agent'); }
+
+  activeAgents() { return this.agents().filter(a => a.status === 'active'); }
+
+  addAgent(actor, id, { model } = {}) {
+    this.requireOwner(actor);
+    need(typeof id === 'string' && AGENT_ID.test(id) && id !== OWNER && id !== SYSTEM,
+      'An agent id is 2 to 32 lowercase letters, digits and dashes, starting with a letter. "owner" and "system" are taken.');
+    return this.store.tx(() => {
+      const agent = { id, model: clean(model, 80) || 'unknown', status: 'active', maxLevel: null, addedAt: this.now() };
+      this.store.insert('agent', id, agent, this.now());
+      this.log(OWNER, 'agent.added', id, { model: agent.model });
+      return agent;
+    });
+  }
+
+  /** Suspend or reactivate an agent, or cap its level (null removes the cap). */
+  setAgent(actor, id, { status, maxLevel } = {}) {
+    this.requireOwner(actor);
+    const agent = this.agent(id);
+    need(agent, `There is no agent "${id}".`, 'not_found');
+    if (status !== undefined) { need(['active', 'suspended'].includes(status), 'status is active or suspended.'); agent.status = status; }
+    if (maxLevel !== undefined) { need(maxLevel === null || (Number.isInteger(maxLevel) && maxLevel >= 0), 'maxLevel is a level number, or null for no cap.'); agent.maxLevel = maxLevel; }
+    this.store.put('agent', id, agent, this.now());
+    this.log(OWNER, 'agent.changed', id, { status: agent.status, maxLevel: agent.maxLevel });
+    return agent;
+  }
+
+  requireOwner(actor, message) {
+    if (actor !== OWNER) fail('forbidden', message || 'Only the owner can do that.');
+  }
+
+  requireAgent(actor) {
+    const agent = this.agent(actor);
+    need(agent, `"${actor}" isn't an agent in this workspace. The owner adds agents with: harness agent add ${actor}`, 'forbidden');
+    need(agent.status === 'active', `Agent "${actor}" is suspended.`, 'forbidden');
+    return agent;
+  }
+
+  requireActor(actor) {
+    if (actor !== OWNER) this.requireAgent(actor);
+  }
+
+  /* ---- the owner's stop button ---- */
+
+  stopped() {
+    const s = this.store.get('meta', 'stop');
+    return !!(s && s.on);
+  }
+
+  stopState() {
+    return this.store.get('meta', 'stop') || { on: false };
+  }
+
+  stop(actor, reason) {
+    this.requireOwner(actor);
+    return this.store.tx(() => {
+      const state = { on: true, reason: clean(reason, 500) || 'Stopped by the owner.', at: this.now() };
+      this.store.put('meta', 'stop', state, this.now());
+      const paused = this.experiments.pauseAll(state.reason);
+      this.log(OWNER, 'harness.stopped', '', { reason: state.reason, paused });
+      return { stopped: true, reason: state.reason, paused };
+    });
+  }
+
+  resume(actor) {
+    this.requireOwner(actor);
+    this.store.put('meta', 'stop', { on: false, at: this.now() }, this.now());
+    this.log(OWNER, 'harness.resumed', '', {});
+    return { stopped: false, note: 'Paused experiments stay paused until someone launches them again, through the usual checks.' };
+  }
+
+  /* ---- overview ---- */
+
+  status(actor) {
+    this.requireActor(actor);
+    const trace = this.pve.trace();
+    const findings = this.understand.findings({ open: true }).map(f => ({ id: f.id, kind: f.kind, summary: f.summary }));
+    const experiments = this.experiments.list(actor).filter(e => !['concluded', 'stopped'].includes(e.status));
+    const base = {
+      workspace: (this.workspace() || {}).name,
+      stopped: this.stopState(),
+      pves: this.pve.list(),
+      gaps: trace.summary,
+      openFindings: findings,
+      experiments,
+    };
+    if (actor === OWNER) {
+      return {
+        ...base,
+        approvals: this.approvals.list({ status: 'pending' }).map(a => ({ id: a.id, type: a.type, summary: a.summary, requestedBy: a.requestedBy, reasons: a.reasons })),
+        agents: this.agents().map(a => (a.status === 'active' ? { ...this.autonomy.level(a.id), status: a.status } : { agent: a.id, status: a.status })),
+        rounds: this.meeting.list(OWNER).filter(r => ['round1', 'round2', 'answered'].includes(r.state)),
+      };
+    }
+    return {
+      ...base,
+      you: this.autonomy.level(actor),
+      waitingForYou: this.meeting.list(actor).filter(r => r.waitingForYou),
+      yourRequests: this.approvals.list({ status: 'pending' }).filter(a => a.requestedBy === actor).map(a => ({ id: a.id, type: a.type, summary: a.summary, reasons: a.reasons })),
+      alwaysOwner: ALWAYS_OWNER,
+      next: 'Seal any rounds waiting for you first. Then work on open findings and gaps: every task, experiment and euro must serve an item in the PvE.',
+    };
+  }
+}
