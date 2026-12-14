@@ -49,14 +49,15 @@ const BLOG = { week: 9, via: 'cookingblog.example', visits: 110 };
 /** The payment provider's fee on one payment. */
 const fee = amount => Math.round((0.25 + 0.015 * amount) * 100) / 100;
 
-export async function runDemo({ out = 'harness-demo', quiet = false, seed = 10 } = {}) {
+/* With a store (a MemoryStore), the season runs in it and no database file is written. */
+export async function runDemo({ out = 'harness-demo', quiet = false, seed = 10, store } = {}) {
   fs.mkdirSync(out, { recursive: true });
   const dbPath = path.join(out, 'harness-demo.db');
-  for (const suffix of ['', '-wal', '-shm']) fs.rmSync(dbPath + suffix, { force: true });
+  if (!store) for (const suffix of ['', '-wal', '-shm']) fs.rmSync(dbPath + suffix, { force: true });
   const start = Date.parse('2027-01-04T09:00:00Z');
   let t = start;
   const week = () => Math.floor((t - start) / (7 * DAY)) + 1;
-  const h = new Harness({ path: dbPath, now: () => new Date(t).toISOString() });
+  const h = new Harness({ path: dbPath, store, now: () => new Date(t).toISOString() });
   const rnd = seeded(seed);
   /* The site's own visitors have their own random stream: the tests' customers stay the same. */
   const orng = seeded(seed + 101);
@@ -473,7 +474,7 @@ export async function runDemo({ out = 'harness-demo', quiet = false, seed = 10 }
   const reportPath = path.join(out, 'report.html');
   fs.writeFileSync(reportPath, renderReport(h));
   say(`\nThe owner's view: ${reportPath}`);
-  say(`The workspace: ${dbPath} (try: harness status --db ${dbPath})`);
+  if (!store) say(`The workspace: ${dbPath} (try: harness status --db ${dbPath})`);
   const summary = {
     levels: Object.fromEntries(AGENTS.map(id => [id, level(id).level])),
     records: Object.fromEntries(AGENTS.map(id => [id, level(id).record])),

@@ -8,8 +8,7 @@
       is the group answer.
    4. When the outcome is known, every estimate gets a Brier score. Scores build each agent's track
       record, and the track record decides how much the agent may do alone (autonomy.js). */
-import { randomBytes } from 'node:crypto';
-import { need, clean, list, OWNER, SYSTEM } from './util.js';
+import { need, clean, list, OWNER, SYSTEM, randomHex } from './util.js';
 import { brier, median, mean } from './stats.js';
 import { ENDED } from './experiments.js';
 
@@ -17,7 +16,7 @@ export const EVIDENCE_KINDS = { data: 'Data or result', past: 'Past outcome', do
 const RANK = { data: 4, past: 3, doc: 2, exp: 1 };
 const OPEN = new Set(['round1', 'round2', 'answered']);
 
-const token = () => randomBytes(4).toString('hex');
+const token = () => randomHex(4);
 
 function asProbability(value) {
   need(typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 100,

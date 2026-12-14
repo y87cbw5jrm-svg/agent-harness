@@ -1,4 +1,4 @@
-/* The harness: one workspace (a SQLite file) and every part that works on it. Every method takes the
+/* The harness: one workspace (a SQLite file, or a MemoryStore in a browser) and every part that works on it. Every method takes the
    actor first: "owner", or an agent's id. The MCP server gives each agent the same methods, with its
    own id filled in; the owner's command line uses "owner". */
 import { Store } from './store.js';
@@ -17,8 +17,8 @@ import { checkLaunch } from './rules.js';
 export { HarnessError, OWNER, SYSTEM, DEFAULT_POLICY, ALWAYS_OWNER, SOURCE_KINDS, FRESH_DAYS, GROWTH, checkLaunch };
 
 export class Harness {
-  constructor({ path = ':memory:', now } = {}) {
-    this.store = new Store(path);
+  constructor({ path = ':memory:', now, store } = {}) {
+    this.store = store || new Store(path);
     this.clock = now || (() => new Date().toISOString());
     this.pve = new Pve(this);
     this.tasks = new Tasks(this);

@@ -8,7 +8,7 @@ Where my reviewed decisions below revise the original request, follow those deci
 An agent harness that people can use for their agents to build an autonomous business: completely autonomous, with feedback to each other. It combines Meeting, Systems Engineering and Wicked Problems, and it can run a marketing and sales funnel with A/B tests.
 
 ## What to deliver
-- Deliverable — A Node.js harness: an MCP server for the agents, and a command line and a report for the owner
+- Deliverable — A Node.js harness: an MCP server for the agents, and a command line and a report for the owner; and an app in Claude where an owner starts a business from a prompt
 - Intended audience — People who want their agents to run a business, and the agents themselves
 - Intended outcome — Agents work on their own within the owner's programme of requirements, give each other feedback through forecasts, and earn more room as they prove right
 
@@ -23,6 +23,8 @@ An agent harness that people can use for their agents to build an autonomous bus
   Only real-world data, with profit as the gold standard. Results come from the owner's sources, never from agents, and a win that doesn't bring in more money isn't one.
 - What happens when people start coming on their own?
   The harness flags the organic growth, an agent researches it, and part of the extra profit it brings in goes back into it.
+- How does an owner start?
+  With a prompt, in an app in Claude. Claude works out the PvE with them until they agree on it; then the agents follow the harness's steps on their own, until they need the owner or real data.
 
 ## Requirements and acceptance checks
 1. [R1] The business PvE is binding. Agents can't change it alone, and relaxing a requirement or constraint, changing what counts as success, or changing the scope always waits for the owner.
@@ -57,10 +59,12 @@ An agent harness that people can use for their agents to build an autonomous bus
    Check — test/experiments.test.js: "a test that could never see a real result…", "a would-be winner with an unmeasured guardrail…", "data that doesn’t add up…" and "a decision waits for sources that are behind…".
 16. [R16] Organic growth is flagged, researched, then funded. Each week of an organic channel is judged once, after it has ended and every source has sent its data for it, against the channel's own usual level and swings. A flag opens a finding, and no money moves until an analysis answers it. Then part of the extra profit the channel brings in is set aside as a daily fund, only while each of the last two weeks shows it clearly, within the business budget. Only the owner says which channels are organic.
    Check — test/growth.test.js; bench/growth.js measures false flags, and how soon growth is flagged and funded.
+17. [R17] The app starts a business from a prompt. Claude interviews the owner and drafts the PvE as they go; the harness checks every draft, and only the owner's agreement makes it the business PvE. Then the agents follow the steps on their own: analysis, test design, sealed forecasts and the reveal, the work for the owner, and the launch request. Every answer goes through the harness's own rules, and an answer they refuse goes back to Claude once, with the reason. The agents stop when they need the owner or real data, and a run can stop anywhere and go on from what is saved. The harness in the app gives the same results as on the command line.
+   Check — test/app.test.js; test/app-page.test.js: the page in a browser, from a prompt to real data, with stand-ins for Claude and the database; test/store-memory.test.js: the demo in the app's store matches SQLite row by row.
 
 ## Fixed constraints
-- [C1] Runs on Node.js 22.13 or later. The workspace is one SQLite file; nothing else needs to run.
-- [C2] Two dependencies: the MCP SDK and zod.
+- [C1] Runs on Node.js 22.13 or later. The workspace is one SQLite file; nothing else needs to run. In the app, it is kept in the viewer's private space in the artifact's database.
+- [C2] Two dependencies: the MCP SDK and zod. esbuild builds the app; it is only needed for development.
 
 ## Preferences among acceptable results
 - [P1] Agents understand from the messages alone why something waits or is blocked, and what to do next.

@@ -64,6 +64,33 @@ changing as their forecasts are scored. It ends with the season's profit and the
 The demo agents are scripts, not language models, and its customers and money are simulated: by the
 harness's own rule, none of it is progress. Real agents connect over MCP and make the same calls.
 
+## The app
+
+An app in Claude, for an owner who starts with nothing but an idea:
+
+1. **You describe the business.** Claude asks one question at a time and drafts the PvE beside the
+   conversation. The harness checks each draft and says what still stands in the way; you agree when it
+   says what you want. Changing it later makes a new version.
+2. **Three agents run on Claude.** ana analyses with the Wicked Problems method, ben designs the A/B test
+   and asks to launch it, and cas looks for what could go wrong and plans the work for you. All three seal
+   a forecast before anything launches, read each other's arguments without names, and seal again.
+3. **They go on by themselves** until they need you: a data source to connect, a launch to approve, a task
+   to do. Every answer goes through the harness's own rules. An answer the harness refuses goes back to
+   Claude once, with the reason.
+4. **You bring in real data**, pasted or as a file. The tests decide on it, and profit counts.
+
+The harness's own code runs in the page, on an in-memory store that gives the same results as SQLite
+(the demo's season matches row by row). Claude answers on the viewer's own Claude account. Each business
+is saved in the viewer's private space in the artifact's database, which nobody else can read, the
+artifact's owner included.
+
+```sh
+npm run app     # builds app/dist/index.html, the page that is published
+npm test        # includes the agents' steps with a stand-in for Claude, and the page in a browser
+```
+
+The browser test needs Playwright, and is skipped without it.
+
 ## Set up a business
 
 ```sh
@@ -339,6 +366,19 @@ model is involved, so the numbers measure the harness's rules. In short, from
   rise is hard to tell from chance in money: a 30% rise with about 14 payments a week was funded in 64%
   of runs, after a median of four weeks.
 
+### Limits of the app
+
+- **It works while the page is open.** A run takes up to ten steps, one after another, and stops when you
+  close the page. Each step is one or a few calls to Claude on your account, so a run takes minutes and
+  uses your Claude usage. Agents that work around the clock need a server: the MCP server here, or a
+  script with an API key (not built yet).
+- **The agents can't act outside the harness.** They analyse, forecast and plan; you build the versions,
+  show them to your customers, and bring in the numbers.
+- **One device at a time.** A save from another tab or device is never overwritten: the page asks you to
+  open the business again.
+- **Not in the app yet:** the owner's growth funds and spending requests, policy settings, and the owner's
+  report. The command line has them all.
+
 ## Files
 
 ```
@@ -360,6 +400,12 @@ src/report.js         the owner's report
 src/cli.js            the owner's commands
 src/stats.js          sample sizes, tests, intervals, Brier
 src/store.js          SQLite: records, and append-only versions, events and real-world data
+src/store-memory.js   the same store in memory, for a browser
+app/agents.js         the app: the PvE interview and the agents' steps
+app/persist.js        the app: saving businesses in the artifact's database, in chunks
+app/main.js           the app: the page's code
+app/page.html         the app: the page's layout and styles
+app/build.js          bundles the harness and the app into one HTML page
 examples/             the demo and an example PvE
 bench/                simulations that measure the decision rules; see BENCHMARKS.md
 PVE.md                the harness's own programme of requirements, with a test for every requirement

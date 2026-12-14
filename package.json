@@ -3,19 +3,30 @@
   "version": "0.1.0",
   "description": "A harness for agents that run a business: a programme of requirements (PvE) as the backbone, sealed forecasts, Wicked Problems analysis, A/B tests and earned autonomy.",
   "type": "module",
-  "bin": { "harness": "bin/harness.js" },
+  "bin": {
+    "harness": "bin/harness.js"
+  },
   "main": "src/harness.js",
-  "exports": { ".": "./src/harness.js", "./mcp": "./src/mcp.js" },
+  "exports": {
+    ".": "./src/harness.js",
+    "./mcp": "./src/mcp.js"
+  },
   "scripts": {
     "test": "node --test --test-reporter=spec test/*.test.js",
     "demo": "node bin/harness.js demo",
+    "app": "node app/build.js --check",
     "bench": "node bench/ab.js 1000 && node bench/autonomy.js 2000 && node bench/growth.js 1000"
   },
-  "engines": { "node": ">=22.13" },
+  "engines": {
+    "node": ">=22.13"
+  },
   "license": "UNLICENSED",
   "private": true,
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",
     "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.10"
   }
 }

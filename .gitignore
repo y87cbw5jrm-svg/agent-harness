@@ -4,3 +4,4 @@ node_modules/
 *.db-shm
 harness-demo/
 report.html
+app/dist/

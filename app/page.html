@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Agent harness</title>
+<meta name="claude:search" content="An app where you describe a business idea, agree with Claude on its programme of requirements (PvE), and then three AI agents work through the harness's steps on their own: a Wicked Problems analysis, an A/B test design, sealed forecasts, a task plan and a launch request for you to approve. You bring in real data; only real data counts and profit decides. It looks like a survey map: the steps are a magenta route and the PvE is the map's legend.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--land:#fbfbf2;--sea:#bfe3ee;--ink:#13242e;--brown:#a8551b;--route:#d6127e;--card:#fff;--line:#e2dcc6;--mut:#4d5b61;--on-route:#fff;--ok:#1d6b45}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--land:#0d1c24;--sea:#143745;--ink:#e6eee9;--brown:#e09a63;--route:#ff5aa8;--card:#132a35;--line:#284653;--mut:#a7b7bc;--on-route:#1a0610;--ok:#6fd3a0}}
+:root[data-theme=dark]{color-scheme:dark;--land:#0d1c24;--sea:#143745;--ink:#e6eee9;--brown:#e09a63;--route:#ff5aa8;--card:#132a35;--line:#284653;--mut:#a7b7bc;--on-route:#1a0610;--ok:#6fd3a0}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--land);color:var(--ink);font:16px/1.55 Overpass,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+h1,h2,h3{font-weight:800;line-height:1.05;margin:0 0 .5em}
+h1{font-size:clamp(32px,5vw,48px)}h2{font-size:24px;margin-top:1.6em}h3{font-size:18px;line-height:1.2}
+p{margin:.4em 0}a{color:var(--route)}
+.wrap{max-width:1240px;margin:0 auto;padding:0 clamp(16px,3vw,32px)}
+.bar{display:flex;align-items:center;gap:12px;min-height:56px;padding:6px clamp(16px,3vw,32px);border-bottom:1px solid var(--line)}
+.bar b{font-weight:800;font-size:18px;flex:1}
+claude-header{--claude-color:var(--ink);--claude-font-family:inherit;--claude-radius:10px}
+.mut{color:var(--mut)}.small{font-size:14px}
+button{font:inherit;font-weight:600;min-height:44px;padding:8px 16px;border-radius:10px;border:2px solid var(--ink);background:transparent;color:var(--ink);cursor:pointer}
+button.primary{background:var(--route);border-color:var(--route);color:var(--on-route)}
+button.ghost{border-color:var(--line)}button.danger{color:var(--route);border-color:var(--route)}
+button:disabled{opacity:.45;cursor:not-allowed}
+button:focus-visible,textarea:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid var(--route);outline-offset:2px}
+textarea,input,select{font:inherit;font-size:16px;width:100%;padding:10px 12px;border:2px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink)}
+label{display:block;font-weight:600;margin:10px 0 6px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:10px}
+.sea{background:var(--sea);padding:28px 0 32px}
+.map{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:clamp(20px,4vw,56px);align-items:start}
+.legend{background:var(--card);border:2px solid var(--brown);border-radius:14px;padding:clamp(16px,2.4vw,26px)}
+.legend h2:first-child{margin-top:0}
+.legend summary h2{margin:0;flex:1}.legend summary{gap:10px}.legend details[open]>summary{margin-bottom:8px}
+.route{list-style:none;margin:0;padding:0 0 0 30px;position:relative}
+.route::before{content:"";position:absolute;left:10px;top:14px;bottom:14px;border-left:4px dashed var(--route)}
+.route li{position:relative;padding:4px 0 18px}
+.route li::before{content:"";position:absolute;left:-29px;top:6px;width:18px;height:18px;border-radius:50%;background:var(--land);border:4px solid var(--route)}
+.route b{display:block;font-weight:800;font-size:20px}
+.route span{color:var(--ink)}
+.stations{display:flex;gap:0;overflow-x:auto;padding:6px 2px 2px;scroll-snap-type:x proximity}
+.stations div{flex:1 0 92px;scroll-snap-align:start;position:relative;padding-top:26px;font-size:14px;font-weight:600;text-align:center}
+.stations div::before{content:"";position:absolute;top:10px;left:0;right:0;border-top:4px solid var(--route);opacity:.35}
+.stations div.done::before,.stations div.now::before{opacity:1}
+.stations div::after{content:"";position:absolute;top:3px;left:calc(50% - 9px);width:18px;height:18px;border-radius:50%;background:var(--land);border:4px solid var(--route)}
+.stations div.done::after{background:var(--route)}
+.stations div.now::after{box-shadow:0 0 0 5px color-mix(in srgb,var(--route) 30%,transparent)}
+.stations div.now{color:var(--route)}
+.cols{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:clamp(20px,3vw,40px);align-items:start;padding-top:24px;padding-bottom:60px}
+.side{position:sticky;top:12px}
+.chat{display:flex;flex-direction:column;gap:10px}
+.msg{max-width:88%;padding:10px 14px;border-radius:14px;white-space:pre-wrap;overflow-wrap:anywhere}
+.msg.claude{align-self:flex-start;background:var(--card);border:2px solid var(--line)}
+.msg.owner{align-self:flex-end;background:var(--sea)}
+.msg.wait{color:var(--mut)}
+.say{margin-top:14px}
+.card{background:var(--card);border:2px solid var(--line);border-radius:12px;padding:14px 16px;margin:10px 0}
+.card.alert{border-color:var(--route)}
+.who{display:inline-grid;place-items:center;width:30px;height:30px;border-radius:50%;font-weight:800;font-size:14px;margin-right:8px;vertical-align:middle;color:#fff;background:var(--ink)}
+.who.ana{background:#d6127e}.who.ben{background:#a8551b}.who.cas{background:#13242e;outline:2px solid var(--sea)}.who.owner{background:#2b6f86;font-size:11px}.who.team{background:#5a3d8a;font-size:11px}
+.chip{display:inline-block;font-size:14px;font-weight:600;border:2px solid var(--brown);color:var(--brown);border-radius:999px;padding:0 10px;margin:2px 4px 2px 0;white-space:nowrap}
+.state{display:inline-block;font-size:13px;font-weight:600;border-radius:999px;padding:1px 10px;background:var(--sea);color:var(--ink);margin-right:6px}
+.item{padding:8px 0;border-top:1px solid var(--line)}.item:first-of-type{border-top:0}
+.id{font-weight:800;color:var(--brown);margin-right:6px}
+.runbar{background:var(--card);border:2px solid var(--route);border-radius:14px;padding:16px}
+.runbar .big{font-size:20px;font-weight:800;line-height:1.2}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;max-height:240px;overflow:auto;background:var(--land);padding:10px;border-radius:8px}
+details summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center;list-style:none}details summary::-webkit-details-marker{display:none}details summary::after{content:"";flex:none;width:9px;height:9px;margin:0 6px 0 auto;border-right:2.5px solid currentColor;border-bottom:2.5px solid currentColor;transform:translateY(-3px) rotate(45deg)}details[open]>summary::after{transform:translateY(2px) rotate(225deg)}
+.notice{background:var(--route);color:var(--on-route);padding:12px clamp(16px,3vw,32px);font-weight:600}
+.problem{color:var(--route);font-weight:600}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}th,td{text-align:left;padding:8px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:13px;color:var(--mut)}
+.figs{display:flex;flex-wrap:wrap;gap:12px 28px}.figs b{display:block;font-size:28px;font-weight:800;line-height:1.1}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+@media(max-width:860px){.map,.cols{grid-template-columns:minmax(0,1fr)}.side{position:static}#biz.working .cols .side{order:-1}}
+@media(min-width:861px){.side{max-height:calc(100vh - 24px);overflow:auto}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mut)}.stack td:empty{display:none}}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<claude-header class="bar">
+  <button id="back" class="ghost" type="button" hidden>Businesses</button>
+  <b id="brand">Agent harness</b>
+  <span id="saved" class="mut small" aria-live="polite"></span>
+</claude-header>
+<div id="notice" class="notice" hidden></div>
+
+<main id="home">
+  <section class="sea">
+    <div class="wrap map">
+      <div class="legend">
+        <h1>Give agents a business to run</h1>
+        <form id="start-form">
+          <label for="idea">What business should the agents run?</label>
+          <textarea id="idea" rows="4" placeholder="A weekly meal-planning app for busy families: a free trial, then €6 a month."></textarea>
+          <div class="row"><button class="primary" type="submit" id="start">Start</button></div>
+          <p class="small mut">Claude asks you a few questions first. Every step uses your own Claude usage, and nothing runs while this page is closed.</p>
+        </form>
+      </div>
+      <ol class="route" aria-label="What happens">
+        <li><b>PvE</b><span>You and Claude agree on the programme of requirements: what must hold, the limits, and what to improve.</span></li>
+        <li><b>Analysis</b><span>ana works out what to test first, with the Wicked Problems method: causes, eight lenses, competing explanations.</span></li>
+        <li><b>Test design</b><span>ben turns the first explanation into an A/B test the harness can judge, with guardrails from the PvE.</span></li>
+        <li><b>Forecasts</b><span>All three agents seal a forecast before anything runs. Their scores decide how much they may later do alone.</span></li>
+        <li><b>Launch</b><span>cas plans the work, the launch checks block dark patterns, and you approve.</span></li>
+        <li><b>Real data</b><span>You bring in real numbers. Only real data counts as progress, and profit decides.</span></li>
+      </ol>
+    </div>
+  </section>
+  <section class="wrap">
+    <h2>Your businesses</h2>
+    <div id="list"><p class="mut">Loading…</p></div>
+  </section>
+</main>
+
+<main id="biz" hidden>
+  <section class="sea">
+    <div class="wrap">
+      <h1 id="biz-name"></h1>
+      <div id="stations" class="stations" role="list" aria-label="Where this business is"></div>
+    </div>
+  </section>
+  <div class="wrap cols">
+    <div>
+      <section id="talk" hidden>
+        <h2 style="margin-top:0">Agree on the PvE</h2>
+        <div id="chat" class="chat" aria-live="polite"></div>
+        <form id="say-form" class="say">
+          <label for="say" class="sr">Your answer</label>
+          <textarea id="say" rows="3" placeholder="Your answer"></textarea>
+          <div class="row"><button class="primary" type="submit" id="send">Send</button><button class="ghost" type="button" id="agree-talk" data-act="agree" hidden>Agree to the PvE</button><button class="ghost" type="button" id="stop-talk" hidden>Stop</button></div>
+        </form>
+      </section>
+      <section id="work" hidden>
+        <div id="runbar" class="runbar" aria-live="polite"></div>
+        <h2>Waiting for you</h2>
+        <div id="todo"></div>
+        <h2>What the agents did</h2>
+        <div id="log"></div>
+        <h2>Tests</h2>
+        <div id="tests"></div>
+        <h2>Real data</h2>
+        <div id="money"></div>
+        <div id="sources"></div>
+        <details id="source-box" class="card">
+          <summary>Connect a data source</summary>
+          <form id="source-form">
+            <label for="src-id">Name</label><input id="src-id" placeholder="stripe" autocomplete="off">
+            <label for="src-kind">Kind</label><select id="src-kind"></select>
+            <label for="src-provides">Metrics it provides</label><input id="src-provides" placeholder="payment, refund, fee" autocomplete="off">
+            <label for="src-note">Note</label><input id="src-note" placeholder="Where the numbers come from" autocomplete="off">
+            <div class="row"><button class="primary" type="submit">Connect</button></div>
+            <p id="source-result" class="small" aria-live="polite"></p>
+          </form>
+        </details>
+        <details id="import-box" class="card">
+          <summary>Bring in real data</summary>
+          <form id="import-form">
+            <label for="import-source">From source</label><select id="import-source"></select>
+            <label for="import-text">Rows: CSV with a header, or JSON</label>
+            <textarea id="import-text" rows="6" placeholder="at,metric,value,currency,unit,experiment,version&#10;2027-03-04,trial,12,,,exp-1,A&#10;2027-03-04,payment,6,EUR,user-81,,"></textarea>
+            <label for="import-file">Or a file</label><input id="import-file" type="file" accept=".csv,.json,.jsonl,text/csv,application/json">
+            <div class="row"><button class="primary" type="submit">Import</button></div>
+            <p class="small mut">Columns: at, metric, value; and where they apply currency, unit (the person), experiment, version, channel, via and id. Money needs a currency; a count is a whole number. Rows already imported are skipped, and nothing is ever overwritten.</p>
+            <p id="import-result" class="small" aria-live="polite"></p>
+          </form>
+        </details>
+        <h2>Activity</h2>
+        <details id="activity-box" class="card"><summary id="activity-sum">Every event</summary><div id="activity"></div></details>
+        <div id="danger" class="row"></div>
+      </section>
+    </div>
+    <aside id="pve" class="legend side" aria-label="The PvE"></aside>
+  </div>
+</main>
+<script>/*APP*/</script>
+</body>
+</html>

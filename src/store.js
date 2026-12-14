@@ -1,10 +1,8 @@
 /* The workspace: one SQLite file. Records are JSON documents by kind and id. The event log, the PvE
    version history and the real-world data (observations) are append-only: triggers in the database
-   refuse updates and deletes. */
-import { createRequire } from 'node:module';
+   refuse updates and deletes. In a browser, store-memory.js stands in for it with the same methods. */
 import { fail } from './util.js';
 
-const require = createRequire(import.meta.url);
 let sqlite;
 
 /* node:sqlite prints an "experimental" warning when it loads. It is stable enough for this use,
@@ -19,7 +17,7 @@ function loadSqlite() {
     return original.call(process, warning, ...rest);
   };
   try {
-    sqlite = require('node:sqlite');
+    sqlite = process.getBuiltinModule('node:sqlite');
   } finally {
     process.emitWarning = original;
   }

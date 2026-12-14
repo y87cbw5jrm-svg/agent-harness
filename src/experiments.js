@@ -9,8 +9,7 @@
    No peeking: the sample size is fixed when the test is designed, nobody decides before it is reached,
    and agents don't see interim results at all. A guardrail can stop a test early: that is a safety
    stop, not a decision about the winner. Rates and probabilities in this API are percentages. */
-import { createHash } from 'node:crypto';
-import { need, clean, list, OWNER, SYSTEM, percent, points, plural, perUnit } from './util.js';
+import { need, clean, list, OWNER, SYSTEM, percent, points, plural, perUnit, hashFraction } from './util.js';
 import { sampleSize, minDetectable, twoProportion, wilson, normInv, normCdf } from './stats.js';
 import { isRate, meets, formatMetric, parseMetric, REF } from './pve.js';
 import { checkLaunch } from './rules.js';
@@ -82,7 +81,7 @@ export class Experiments {
 
   /** The version a unit sees: sha256("<experiment>:<unit>"), first 4 bytes, times the number of versions. */
   split(exp, unit) {
-    const x = createHash('sha256').update(`${exp.id}:${unit}`).digest().readUInt32BE(0) / 2 ** 32;
+    const x = hashFraction(`${exp.id}:${unit}`);
     return exp.variants[Math.floor(x * exp.variants.length)].id;
   }
 
