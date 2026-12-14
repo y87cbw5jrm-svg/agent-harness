@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { OWNER, SYSTEM } from '../src/harness.js';
-import { workspace, designTest } from './helpers.js';
+import { workspace, readyTest } from './helpers.js';
 
 const pay = (h, id, value, extra = {}) => ({ id, at: h.now(), metric: 'payment', value, currency: 'EUR', ...extra });
 
@@ -52,7 +52,7 @@ test('real-world data is append-only in the database itself', () => {
 
 test('rows for a test: counts need their version, money needs the person who paid, and the split gives the version', () => {
   const { h } = workspace();
-  const e = designTest(h);
+  const e = readyTest(h);
   const row = extra => ({ at: h.now(), metric: 'trial', value: 1, experiment: e.id, ...extra });
   assert.throws(() => h.data.ingest(OWNER, 'analytics', [row({ version: 'A' })]), /never launched, so it has no data/);
   h.setPolicy(OWNER, { launchLevel: 0 });

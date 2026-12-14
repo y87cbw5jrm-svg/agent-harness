@@ -60,11 +60,32 @@ export class Understand {
         const f = this.finding(a.finding);
         f.analyses = [...(f.analyses || []), a.id];
         this.h.store.put('finding', f.id, f, a.createdAt);
-        if (f.kind === 'growth') this.h.growth.researched(f, a);
+        if (f.kind === 'growth' && actor === OWNER) this.h.growth.researched(f, a);
       }
       this.h.log(actor, 'understand.saved', a.id, { question: a.question, explanations: a.explanations.length, finding: a.finding || null });
-      return a;
+      if (actor === OWNER) return a;
+      if (a.revises) this.h.meeting.supersede('analysis', a.revises, `${a.id} revises ${a.revises}, so a new meeting reviews that.`);
+      const round = this.h.meeting.convene('analysis', a.id);
+      return { ...a, meeting: round.id, note: `Every agent gives its opinion and findings on ${a.id} in ${round.id}. It counts once that meeting clears.` };
     });
+  }
+
+  /** What a meeting on an analysis is about. */
+  forMeeting(id) {
+    const a = this.get(id);
+    return {
+      by: a.by,
+      question: `Can the team act on ${a.id}? It asks: ${a.question}`,
+      context: `Conclusion: ${a.conclusion}${a.finding ? ` It answers ${a.finding}.` : ''}`,
+    };
+  }
+
+  /** An agent's analysis counts once its meeting clears: the growth it researched may get its fund. */
+  cleared(id) {
+    const a = this.get(id);
+    if (!a.finding) return null;
+    const f = this.finding(a.finding);
+    return f.kind === 'growth' ? this.h.growth.researched(f, a) : null;
   }
 
   /** The explanations in test order, as hypotheses for experiments. */

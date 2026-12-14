@@ -5,6 +5,10 @@ autonomy, and when organic growth is flagged and funded. Simulated customers, fo
 through the harness's own code. No AI model is involved, so nothing here says how well a model uses the
 harness.
 
+Every agent's work goes through a meeting (see the README). Each benchmark has a single agent, so nobody
+else reviews its work and its meetings clear at once: they change none of the numbers below. Whether other
+agents catch what an author missed takes real models to measure.
+
 By the harness's own rule, none of this is progress: only real-world data counts, with profit as the
 gold standard. These simulations show that the rules do what they promise. The benchmark that matters is
 a real business's profit.

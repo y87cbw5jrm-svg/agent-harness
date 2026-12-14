@@ -10,13 +10,13 @@ An agent harness that people can use for their agents to build an autonomous bus
 ## What to deliver
 - Deliverable — A Node.js harness: an MCP server for the agents, and a command line and a report for the owner; and an app in Claude where an owner starts a business from a prompt
 - Intended audience — People who want their agents to run a business, and the agents themselves
-- Intended outcome — Agents work on their own within the owner's programme of requirements, give each other feedback through forecasts, and earn more room as they prove right
+- Intended outcome — Agents work on their own within the owner's programme of requirements, give their opinion and findings on each other's work in meetings, and earn more room as their forecasts prove right
 
 ## Agreed direction
 - What is the backbone?
   The owner's programme of requirements (PvE), in the format Systems Engineering downloads.
 - How do agents give each other feedback?
-  Sealed Meeting forecasts before every experiment, scored when the results are in.
+  In meetings, on everything they hand in: analyses, test designs, PvE changes, spending requests and finished tasks. Each agent seals its opinion and findings before seeing anyone else's, then sees them without names and seals again. The author answers every finding; if most of the others object, the work stops until it is redone or the owner overrules them. A meeting on a test design also seals forecasts, scored when the results are in.
 - How do agents decide what to try?
   A Wicked Problems analysis first. Its competing explanations, in test order, become the A/B tests.
 - What counts as progress?
@@ -33,8 +33,8 @@ An agent harness that people can use for their agents to build an autonomous bus
    Check — test/pve.test.js: "who may change what"; test/autonomy.test.js: spending and tasks; test/experiments.test.js: designs.
 3. [R3] A programme of requirements moves between Systems Engineering and the harness without loss.
    Check — test/pve.test.js: a file downloaded from Systems Engineering imports, and exports to the same text apart from the harness header and item tags.
-4. [R4] Forecasts are sealed until everyone has sealed, revealed without names, and scored with the Brier score. Levels use the sealed estimates only.
-   Check — test/meeting.test.js.
+4. [R4] Every piece of an agent's work goes to a meeting before it counts: an analysis, a test design, a PvE change, a spending request, a finished task. Every active agent seals its opinion (support, change or object) and its findings before anyone sees anything; the reveal shows them without names; then everyone seals again. If more than half of the others object, the work stops until its author redoes it or the owner overrules them, with a reason. Otherwise the author answers every finding of the others before the work counts. A changed version needs a new meeting, unless the author changes it while answering the findings. The owner's own work needs no meeting. Forecasts, sealed in the meeting on a test design, are scored with the Brier score, and levels use the sealed estimates only.
+   Check — test/review.test.js; test/meeting.test.js; test/mcp.test.js: "work goes to a meeting…"; test/cli.test.js: "meetings on the command line…".
 5. [R5] An analysis can't be saved without every step of the Wicked Problems method: a three-level cause map, all eight lenses, at least two explanations that predict different observations, a test order, effects at scale, what would overturn it, and a conclusion.
    Check — test/understand.test.js.
 6. [R6] No peeking: an A/B test's sample size is fixed when it is designed, agents never see interim results, and nobody decides before the planned sample.
@@ -59,7 +59,7 @@ An agent harness that people can use for their agents to build an autonomous bus
    Check — test/experiments.test.js: "a test that could never see a real result…", "a would-be winner with an unmeasured guardrail…", "data that doesn’t add up…" and "a decision waits for sources that are behind…".
 16. [R16] Organic growth is flagged, researched, then funded. Each week of an organic channel is judged once, after it has ended and every source has sent its data for it, against the channel's own usual level and swings. A flag opens a finding, and no money moves until an analysis answers it. Then part of the extra profit the channel brings in is set aside as a daily fund, only while each of the last two weeks shows it clearly, within the business budget. Only the owner says which channels are organic.
    Check — test/growth.test.js; bench/growth.js measures false flags, and how soon growth is flagged and funded.
-17. [R17] The app starts a business from a prompt. Claude interviews the owner and drafts the PvE as they go; the harness checks every draft, and only the owner's agreement makes it the business PvE. Then the agents follow the steps on their own: analysis, test design, sealed forecasts and the reveal, the work for the owner, and the launch request. Every answer goes through the harness's own rules, and an answer they refuse goes back to Claude once, with the reason. The agents stop when they need the owner or real data, and a run can stop anywhere and go on from what is saved. The harness in the app gives the same results as on the command line.
+17. [R17] The app starts a business from a prompt. Claude interviews the owner and drafts the PvE as they go; the harness checks every draft, and only the owner's agreement makes it the business PvE. Then the agents follow the steps on their own: the analysis and the test design, each through a meeting of all three agents, the work for the owner, and the launch request. Work most of the others object to is redone by its author, twice at most; then the owner decides. Every answer goes through the harness's own rules, and an answer they refuse goes back to Claude once, with the reason. The agents stop when they need the owner or real data, and a run can stop anywhere and go on from what is saved. The harness in the app gives the same results as on the command line.
    Check — test/app.test.js; test/app-page.test.js: the page in a browser, from a prompt to real data, with stand-ins for Claude and the database; test/store-memory.test.js: the demo in the app's store matches SQLite row by row.
 
 ## Fixed constraints

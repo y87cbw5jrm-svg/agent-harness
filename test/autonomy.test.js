@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { OWNER } from '../src/harness.js';
-import { workspace } from './helpers.js';
+import { workspace, meet } from './helpers.js';
 
 /** n rounds, resolved yes and no in turn unless `outcome` says otherwise. Each agent gives its first
     probability when the answer will be yes and its second when it will be no. */
@@ -10,7 +10,7 @@ function track(h, n, forecasts, { from = 0, outcome = i => (i % 2 ? 'no' : 'yes'
     const answer = outcome(i);
     const r = h.meeting.open(OWNER, { question: `Question ${i}?`, invite: Object.keys(forecasts) });
     for (const [agent, [yes, no]] of Object.entries(forecasts)) {
-      h.meeting.estimate(agent, r.id, { probability: answer === 'yes' ? yes : no, reason: 'x' });
+      h.meeting.seal(agent, r.id, { probability: answer === 'yes' ? yes : no, reason: 'x' });
     }
     h.meeting.resolve(OWNER, r.id, answer);
   }
@@ -55,25 +55,34 @@ test('a fixed guess earns nothing, even one that matches how often things come t
 
 test('spending: within the level alone, above it with the owner, never over the business budget', () => {
   const { h } = workspace();
-  const waits = h.spend.request('ana', { amount: 10, purpose: 'Search ads', serves: ['business:P2'] });
-  assert.equal(waits.granted, false);
-  assert.match(waits.reasons[0], /At level 0 \(New\) you can commit 0 EUR a day alone/);
+  const spend = (amount, purpose) => {
+    const asked = h.spend.request('ana', { amount, purpose, serves: ['business:P2'] });
+    assert.equal(asked.granted, false, 'every agent gives its opinion first');
+    meet(h, 'spend', asked.id);
+    return h.spend.get(asked.id);
+  };
+  const waits = spend(10, 'Search ads');
+  assert.equal(waits.status, 'pending');
+  const approval = h.approvals.get(waits.approval);
+  assert.match(approval.reasons[0], /At level 0 \(New\) you can commit 0 EUR a day alone/);
+  assert.match(approval.summary, /The agents' meeting \(round-1\): 2 for/);
   track(h, 10, { ana: [90, 10] });
-  assert.equal(h.spend.request('ana', { amount: 15, purpose: 'Search ads', serves: ['business:P2'] }).granted, true);
-  assert.equal(h.spend.request('ana', { amount: 10, purpose: 'More ads', serves: ['business:P2'] }).granted, false, '25 is over the level 1 limit of 20');
+  assert.equal(spend(15, 'Search ads').status, 'granted');
+  assert.equal(spend(10, 'More ads').status, 'pending', '25 is over the level 1 limit of 20');
   const over = h.spend.request(OWNER, { amount: 140, purpose: 'Big push', serves: ['business:P2'] });
   assert.match(over.blocked[0], /over the business budget of 150 EUR a day \(business:C1\)/, 'even the owner');
   assert.equal(h.spend.request(OWNER, { amount: 135, purpose: 'Push', serves: ['business:P2'] }).granted, true);
   assert.throws(() => h.spend.request('ana', { amount: 5, purpose: 'x', serves: [] }), /serves/);
   assert.throws(() => h.spend.request('ana', { amount: 5, purpose: 'x', serves: ['business:P9'] }), /doesn't exist/);
   // The owner approves the waiting request: it counts against today's budget too.
-  assert.throws(() => h.approvals.decide(OWNER, waits.waiting, 'approve'), /business budget/);
+  assert.throws(() => h.approvals.decide(OWNER, waits.approval, 'approve'), /business budget/);
 });
 
 test('the stop button pauses experiments and blocks launches, spending and changes; resume does not relaunch', () => {
   const { h } = workspace();
   h.setPolicy(OWNER, { launchLevel: 0, pveLevel: 0 });
   const e = h.experiments.design('ana', { pve: 'business', title: 'T', hypothesis: 'H', variants: [{ name: 'A' }, { name: 'B' }], objective: 'P1', baseline: 4, mde: 1.5, dailyTraffic: 300 });
+  meet(h, 'experiment', e.id);
   h.experiments.launch('ana', e.id);
   const s = h.stop(OWNER, 'Checking the refunds');
   assert.deepEqual(s.paused, [e.id]);
@@ -103,8 +112,15 @@ test('tasks serve the PvE and report every binding check honestly', () => {
   assert.throws(() => h.tasks.complete('ana', t.id, { checks: [] }), /Report the check for business:R1/);
   assert.throws(() => h.tasks.complete('ana', t.id, { checks: [{ ref: 'business:R1', result: 'pass' }] }), /evidence/);
   assert.throws(() => h.tasks.complete('ana', t.id, { checks: [{ ref: 'business:R1', result: 'pass', evidence: 'x', checkedBy: 'person' }] }), /Only the owner/);
-  assert.equal(h.tasks.complete('ana', t.id, { checks: [{ ref: 'business:R1', result: 'not_run' }] }).status, 'unverified');
-  assert.equal(h.tasks.complete('ana', t.id, { checks: [{ ref: 'business:R1', result: 'fail', evidence: 'Refunds were 7%.' }] }).status, 'failed');
+  const done = h.tasks.complete('ana', t.id, { checks: [{ ref: 'business:R1', result: 'not_run' }] });
+  assert.equal(done.status, 'reviewing', 'the others look at the checks first');
+  assert.throws(() => h.tasks.complete('ana', t.id, { checks: [{ ref: 'business:R1', result: 'not_run' }] }), /in its meeting/);
+  meet(h, 'task', t.id);
+  assert.equal(h.tasks.get(t.id).status, 'unverified');
+  h.tasks.complete('ana', t.id, { checks: [{ ref: 'business:R1', result: 'fail', evidence: 'Refunds were 7%.' }] });
+  assert.equal(h.pve.trace().summary.failing, 0, 'not failing before its meeting');
+  meet(h, 'task', t.id);
+  assert.equal(h.tasks.get(t.id).status, 'failed');
   assert.equal(h.pve.trace().summary.failing, 1);
   assert.equal(h.tasks.complete(OWNER, t.id, { checks: [{ ref: 'business:R1', result: 'pass', evidence: 'I read the refunds myself.' }] }).checks[0].checkedBy, 'person');
 });

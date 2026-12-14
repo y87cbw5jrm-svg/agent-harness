@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Agent harness</title>
-<meta name="claude:search" content="An app where you describe a business idea, agree with Claude on its programme of requirements (PvE), and then three AI agents work through the harness's steps on their own: a Wicked Problems analysis, an A/B test design, sealed forecasts, a task plan and a launch request for you to approve. You bring in real data; only real data counts and profit decides. It looks like a survey map: the steps are a magenta route and the PvE is the map's legend.">
+<meta name="claude:search" content="An app where you describe a business idea, agree with Claude on its programme of requirements (PvE), and then three AI agents work through the harness's steps on their own: a Wicked Problems analysis, an A/B test design, a task plan and a launch request for you to approve. Every analysis and test design goes to a meeting first: each agent seals its opinion, findings and forecast before seeing the others', then sees them without names and seals again; the author answers every finding, and if most object the work is redone or you decide. You bring in real data; only real data counts and profit decides. It looks like a survey map: the steps are a magenta route and the PvE is the map's legend.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
@@ -65,6 +65,9 @@ label{display:block;font-weight:600;margin:10px 0 6px}
 .state{display:inline-block;font-size:13px;font-weight:600;border-radius:999px;padding:1px 10px;background:var(--sea);color:var(--ink);margin-right:6px}
 .item{padding:8px 0;border-top:1px solid var(--line)}.item:first-of-type{border-top:0}
 .id{font-weight:800;color:var(--brown);margin-right:6px}
+.state.bad{background:var(--route);color:var(--on-route)}.state.good{background:transparent;box-shadow:inset 0 0 0 2px var(--ok);color:var(--ok)}
+.imp{font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:.04em;margin-right:8px;color:var(--mut)}.imp.major{color:var(--route)}
+details.card>summary{min-height:32px}details.card[open]>summary{margin-bottom:6px}
 .runbar{background:var(--card);border:2px solid var(--route);border-radius:14px;padding:16px}
 .runbar .big{font-size:20px;font-weight:800;line-height:1.2}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;max-height:240px;overflow:auto;background:var(--land);padding:10px;border-radius:8px}
@@ -106,7 +109,7 @@ th{font-size:13px;color:var(--mut)}
         <li><b>PvE</b><span>You and Claude agree on the programme of requirements: what must hold, the limits, and what to improve.</span></li>
         <li><b>Analysis</b><span>ana works out what to test first, with the Wicked Problems method: causes, eight lenses, competing explanations.</span></li>
         <li><b>Test design</b><span>ben turns the first explanation into an A/B test the harness can judge, with guardrails from the PvE.</span></li>
-        <li><b>Forecasts</b><span>All three agents seal a forecast before anything runs. Their scores decide how much they may later do alone.</span></li>
+        <li><b>Meetings</b><span>Every analysis and test design goes to a meeting first. Each agent seals its opinion and findings, then sees the others’ without names and seals again. The author answers every finding; if most object, it’s redone, or you decide. On a test they also seal a forecast, and their scores decide how much they may later do alone.</span></li>
         <li><b>Launch</b><span>cas plans the work, the launch checks block dark patterns, and you approve.</span></li>
         <li><b>Real data</b><span>You bring in real numbers. Only real data counts as progress, and profit decides.</span></li>
       </ol>
@@ -142,6 +145,8 @@ th{font-size:13px;color:var(--mut)}
         <div id="todo"></div>
         <h2>What the agents did</h2>
         <div id="log"></div>
+        <h2>Meetings</h2>
+        <div id="meetings"></div>
         <h2>Tests</h2>
         <div id="tests"></div>
         <h2>Real data</h2>

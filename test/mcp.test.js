@@ -8,7 +8,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createServer } from '../src/mcp.js';
 import { OWNER } from '../src/harness.js';
-import { workspace, ROOT } from './helpers.js';
+import { workspace, analysis, ROOT } from './helpers.js';
 
 async function connect(h, agent) {
   const server = createServer(h, agent);
@@ -31,8 +31,8 @@ test('every agent gets the same tools, acting as itself', async () => {
   const { h } = workspace();
   const ana = await connect(h, 'ana');
   const { tools } = await ana.listTools();
-  assert.equal(tools.length, 29);
-  for (const name of ['status', 'pve_get', 'pve_propose', 'meeting_estimate', 'understand_save', 'experiment_design', 'experiment_launch', 'spend_request', 'money', 'sources', 'growth']) {
+  assert.equal(tools.length, 31);
+  for (const name of ['status', 'pve_get', 'pve_propose', 'meeting_seal', 'meeting_reseal', 'meeting_answer', 'meeting_withdraw', 'understand_save', 'experiment_design', 'experiment_launch', 'spend_request', 'money', 'sources', 'growth']) {
     assert.ok(tools.some(t => t.name === name), name);
   }
   assert.ok(!tools.some(t => /approve|stop|resolve/.test(t.name)), 'the owner’s decisions are not tools');
@@ -63,11 +63,11 @@ test('every agent gets the same tools, acting as itself', async () => {
 test('mistakes and blocks come back as errors the agent can read', async () => {
   const { h } = workspace();
   const ana = await connect(h, 'ana');
-  const bad = await call(ana, 'meeting_estimate', { round: 'round-1', probability: 150, reason: 'x' });
+  const bad = await call(ana, 'meeting_seal', { round: 'round-1', probability: 150, reason: 'x' });
   assert.equal(bad.error, true, 'schema validation');
   const missing = await call(ana, 'meeting_get', { round: 'round-9' });
   assert.equal(missing.error, true);
-  assert.match(missing.text, /^not_found: There is no round "round-9"/);
+  assert.match(missing.text, /^not_found: There is no meeting "round-9"/);
   const design = await call(ana, 'experiment_design', {
     pve: 'business', title: 'Scarcity', hypothesis: 'Scarcity sells.', objective: 'P1', baseline: 4, mde: 1.5, dailyTraffic: 300,
     versions: [{ name: 'Current', copy: 'Start your trial.' }, { name: 'Scarce', copy: 'Only 3 spots left!' }],
@@ -75,8 +75,79 @@ test('mistakes and blocks come back as errors the agent can read', async () => {
   assert.equal(design.value.status, 'draft');
   const launch = await call(ana, 'experiment_launch', { experiment: design.value.id });
   assert.equal(launch.error, true);
-  assert.match(launch.value.blocked[0], /no real deadline or stock/);
+  assert.equal(launch.value.blocked[0], 'exp-1 waits for its meeting (round-1): round 1, waiting for ana, ben and cas to seal.');
+  assert.match(launch.value.blocked[1], /no real deadline or stock/);
+  const noStance = await call(ana, 'meeting_seal', { round: 'round-1', reason: 'Looks fine.', probability: 40 });
+  assert.equal(noStance.error, true);
+  assert.match(noStance.text, /^invalid: Your opinion is support/);
   await ana.close();
+});
+
+test('work goes to a meeting: sealed opinions and findings, a reveal without names, then the author answers', async () => {
+  const { h } = workspace();
+  const [ana, ben, cas] = await Promise.all(['ana', 'ben', 'cas'].map(a => connect(h, a)));
+  const saved = await call(ana, 'understand_save', analysis());
+  const round = saved.value.meeting;
+  assert.equal(round, 'round-1');
+  assert.match(saved.value.note, /Every agent gives its opinion and findings on wp-1 in round-1/);
+
+  const early = await call(ana, 'experiment_design', {
+    pve: 'business', title: 'Guided first week', hypothesis: 'Guidance gets people to pay.', objective: 'P1', baseline: 4, mde: 1.5,
+    dailyTraffic: 300, analysis: 'wp-1', versions: [{ name: 'Current' }, { name: 'Guided week' }],
+  });
+  assert.equal(early.error, true, 'no test from an analysis before its meeting clears');
+  assert.match(early.text, /^blocked: wp-1 waits for its meeting \(round-1\): round 1, waiting for ana, ben and cas to seal\. A test is designed from an analysis once its meeting has cleared\.$/);
+
+  const waiting = (await call(ben, 'status')).value;
+  assert.ok(waiting.waitingForYou.some(m => m.id === round && m.waitingForYou === 'round 1'), 'ben is asked to seal');
+  await call(ana, 'meeting_seal', { round, stance: 'support', reason: 'My own analysis.' });
+  const sealed = await call(ben, 'meeting_seal', {
+    round, stance: 'change', reason: 'The price explanation is tested too late.',
+    findings: [{ text: 'E2 has no observation the owner can check this month.', importance: 'major', ref: 'business:P1' }],
+  });
+  assert.equal(sealed.value.round1, undefined, 'nothing is revealed before everyone has sealed');
+  assert.equal(sealed.value.yours.round1.findings[0].importance, 'major');
+  await call(cas, 'meeting_seal', { round, stance: 'support', reason: 'The cause map fits the data.', findings: [{ text: 'Week-one cohorts would make E1 sharper.' }] });
+
+  const revealed = (await call(ben, 'meeting_get', { round })).value;
+  assert.equal(revealed.state, 'round2');
+  assert.equal(revealed.round1.length, 3);
+  assert.ok(revealed.round1.every(e => !('agent' in e)), 'no names in the reveal');
+  assert.equal(revealed.round1.filter(e => e.author).length, 1, 'the author is marked, not named');
+  assert.deepEqual(revealed.findings.map(f => f.importance), ['major', 'minor'], 'major findings first');
+  const casFinding = revealed.findings.find(f => f.importance === 'minor');
+
+  const refused = await call(ben, 'meeting_reseal', { round, agree: [revealed.findings[0].id] });
+  assert.equal(refused.error, true, 'you agree with the findings of others, not your own');
+  await call(ben, 'meeting_reseal', { round, stance: 'support', agree: [casFinding.id], moved: casFinding.from });
+  await call(cas, 'meeting_reseal', { round });
+  const answered = (await call(ana, 'meeting_reseal', { round })).value;
+  assert.equal(answered.state, 'answered');
+  assert.deepEqual(answered.review, { status: 'answers', opinions: { support: 2, change: 0, object: 0 }, reviewers: 2, toAnswer: 2 });
+  assert.match(answered.next, /^Answer every finding of the others with meeting_answer/);
+
+  const notYours = await call(ben, 'meeting_answer', { round, answers: [{ finding: casFinding.id, action: 'kept', note: 'x' }] });
+  assert.equal(notYours.error, true);
+  assert.match(notYours.text, /^forbidden: Only the author of wp-1 \(ana\) answers its findings\./);
+  const ids = answered.findings.map(f => f.id);
+  const done = (await call(ana, 'meeting_answer', { round, answers: [
+    { finding: ids[0], action: 'kept', note: 'E2 waits for the owner anyway; E1 comes first.' },
+    { finding: ids[1], action: 'changed', note: 'The test compares week-one cohorts.' },
+  ] })).value;
+  assert.equal(done.state, 'closed', 'a meeting without a forecast closes once its work counts');
+  assert.equal(done.review.status, 'cleared');
+  assert.deepEqual(done.findings.map(f => f.answer.action), ['kept', 'changed']);
+
+  const designed = await call(ana, 'experiment_design', {
+    pve: 'business', title: 'Guided first week', hypothesis: 'Guidance gets people to pay.', objective: 'P1', baseline: 4, mde: 1.5,
+    dailyTraffic: 300, analysis: 'wp-1', versions: [{ name: 'Current' }, { name: 'Guided week' }],
+  });
+  assert.equal(designed.error, false);
+  assert.deepEqual(designed.value.meeting, { id: 'round-2', state: 'round1', review: null });
+  const withdrawn = (await call(ana, 'meeting_withdraw', { round: 'round-2', reason: 'A bolder version first.' })).value;
+  assert.equal(withdrawn.state, 'void');
+  assert.equal(h.experiments.get('exp-1').status, 'withdrawn');
+  await Promise.all([ana, ben, cas].map(c => c.close()));
 });
 
 test('a suspended agent is refused at once, reads included', async () => {
@@ -105,7 +176,7 @@ test('the command line serves MCP over stdio, one process per agent', async () =
     const ben = new Client({ name: 'test', version: '1.0.0' });
     await ben.connect(spawn('ben'));
     const opened = await call(ana, 'meeting_open', { question: 'Will the guided week win?' });
-    await call(ana, 'meeting_estimate', { round: opened.value.id, probability: 70, reason: 'Cohort data.' });
+    await call(ana, 'meeting_seal', { round: opened.value.id, probability: 70, reason: 'Cohort data.' });
     const seen = await call(ben, 'meeting_get', { round: opened.value.id });
     assert.equal(seen.value.sealedRound1, 1, 'ben’s process sees ana’s seal, not its value');
     assert.equal(seen.value.round1, undefined);

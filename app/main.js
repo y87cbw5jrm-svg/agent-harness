@@ -6,7 +6,8 @@ import { Harness, OWNER, SOURCE_KINDS } from '../src/harness.js';
 import { MemoryStore } from '../src/store-memory.js';
 import { money } from '../src/util.js';
 import { formatMetric } from '../src/pve.js';
-import { appState, startBusiness, interviewTurn, agree, reopen, run, nextStep, describe, todo, retryLaunch, looseDoc, checkDraft } from './agents.js';
+import { appState, startBusiness, interviewTurn, agree, reopen, run, nextStep, describe, todo, retryLaunch, retryWork, looseDoc, checkDraft } from './agents.js';
+import { WORK } from '../src/meeting.js';
 import { Saver, SaveConflict } from './persist.js';
 
 const $ = id => document.getElementById(id);
@@ -21,7 +22,11 @@ const and = list => (list.length < 2 ? list.join('') : `${list.slice(0, -1).join
 const opened = {};
 const isOpen = (id, fallback = false) => (id in opened ? opened[id] : fallback);
 const phone = () => window.matchMedia('(max-width: 860px)').matches;
-const STATIONS = [['pve', 'PvE'], ['team', 'Team'], ['analysis', 'Analysis'], ['design', 'Test design'], ['forecast', 'Forecasts'], ['launch', 'Launch'], ['data', 'Real data'], ['profit', 'Profit']];
+const STATIONS = [['pve', 'PvE'], ['team', 'Team'], ['analysis', 'Analysis'], ['design', 'Test design'], ['meetings', 'Meetings'], ['launch', 'Launch'], ['data', 'Real data'], ['profit', 'Profit']];
+const VERDICT = { cleared: 'Cleared', answers: 'Author answers', blocked: 'Blocked', overruled: 'Overruled by you' };
+const STANCE = { support: 'For', change: 'For, after changes', object: 'Against' };
+const tally = t => Object.entries(STANCE).filter(([k]) => t[k]).map(([k, word]) => `${t[k]} ${word.toLowerCase()}`).join(', ') || 'no opinions';
+const LAUNCHED = ['awaiting_approval', 'running', 'paused', 'concluded', 'undecided', 'stopped'];
 
 let sample = null;
 let saver = null;
@@ -108,10 +113,10 @@ function stations() {
   const done = {
     pve: !!app.agreedAt,
     team: h.agents().length >= 3,
-    analysis: h.store.all('analysis').length > 0,
+    analysis: h.store.all('analysis').some(a => h.meeting.check('analysis', a.id, { open: false }).ok),
     design: exps.some(e => e.status !== 'underpowered'),
-    forecast: h.store.all('round').some(r => ['answered', 'resolved'].includes(r.state)),
-    launch: exps.some(e => ['running', 'paused', 'concluded', 'undecided', 'stopped'].includes(e.status)),
+    meetings: exps.some(e => LAUNCHED.includes(e.status) || (e.status === 'draft' && h.meeting.check('experiment', e.id, { open: false }).ok)),
+    launch: exps.some(e => LAUNCHED.includes(e.status) && e.status !== 'awaiting_approval'),
     data: sources.some(s => s.rows > 0),
     profit: sources.some(s => s.kind === 'payments' && s.rows > 0),
   };
@@ -222,6 +227,7 @@ function renderRunbar() {
     tested: 'Every explanation in the latest analysis has a test. Real data decides what comes next.',
     stopped: 'You stopped everything. Nothing launches until you resume.',
     pve: 'Agree on the PvE first.',
+    blocked: 'Most of the other agents object to a piece of work, and its author has redone it twice. You decide: see below.',
   };
   el.innerHTML = `${problem ? `<p class="problem">${esc(problem)}</p>` : ''}
     ${next.kind === 'wait' ? `<p class="big">${esc(why[next.why] || 'Nothing to do right now.')}</p>` : `<p class="big">Next: ${esc(describe(next).replace(/…$/, ''))}</p>
@@ -241,6 +247,14 @@ function renderTodo() {
       const need = [...(x.metrics.length ? [`a source provides ${and(x.metrics)}`] : []), ...(x.payments ? ['you connect your payments, so profit can be measured'] : [])];
       return `<div class="card alert"><p><b>${esc(x.text)}</b></p><p>It can’t launch until ${esc(need.join(', and '))}. Only real data counts.</p>
       <div class="row">${x.metrics.length ? `<button class="primary" data-act="prefill" data-kind="analytics" data-provides="${esc(x.metrics.join(', '))}">Connect analytics</button>` : ''}${x.payments ? `<button class="${x.metrics.length ? 'ghost' : 'primary'}" data-act="prefill" data-kind="payments" data-provides="payment, refund, fee">Connect payments</button>` : ''}</div></div>`;
+    }
+    if (x.kind === 'meeting') {
+      return `<div class="card alert"><p>${badge(x.by)}<b>${esc(x.text)}</b> <span class="small mut">${esc(x.id)}</span></p>
+      <p class="small">What they said:</p><ul>${x.reasons.map(r => `<li>${esc(r)}</li>`).join('')}</ul>
+      <p class="small mut">${esc(x.by)} has tried ${x.tries} times. Let ${esc(x.by)} try once more, or overrule them to let the work go on as it is.</p>
+      <label for="why-${esc(x.id)}" class="small">Why it may go on anyway</label><input id="why-${esc(x.id)}" autocomplete="off" placeholder="The agents read your reason">
+      <p id="why-msg-${esc(x.id)}" class="small problem" aria-live="polite"></p>
+      <div class="row"><button class="primary" data-act="retry-work" data-id="${esc(x.id)}">Let ${esc(x.by)} try again</button><button class="ghost" data-act="overrule" data-id="${esc(x.id)}">Overrule them</button></div></div>`;
     }
     if (x.kind === 'blocked') {
       return `<div class="card alert"><p><b>${esc(x.text)}</b></p><ul>${x.reasons.map(r => `<li>${esc(r)}</li>`).join('')}</ul>
@@ -269,8 +283,9 @@ function renderTests() {
   const exps = h.store.all('experiment').slice().reverse();
   $('tests').innerHTML = exps.length ? exps.map(e => {
     const v = h.experiments.view(OWNER, e.id);
-    const round = h.store.all('round').find(r => r.link && r.link.experiment === e.id);
+    const round = h.store.all('round').filter(r => r.link && r.link.experiment === e.id && r.state !== 'void').pop();
     const rv = round ? h.meeting.view(OWNER, round.id) : null;
+    const m = v.meeting;
     return `<div class="card"><p><span class="state">${esc(e.status.replace('_', ' '))}</span><b>${esc(e.title)}</b> <span class="small mut">${esc(e.id)}</span></p>
       <p class="small">${esc(e.hypothesis)}</p>
       ${e.variants.map((x, i) => `<div class="item"><span class="id">${esc(x.id)}</span><b>${esc(x.name)}</b>${i ? '' : ' <span class="small mut">control</span>'}<div class="small">${esc(x.description)}</div>${x.copy ? `<div class="small mut">“${esc(x.copy)}”</div>` : ''}</div>`).join('')}
@@ -278,10 +293,44 @@ function renderTests() {
       <p class="small mut">${v.design.perVersion.toLocaleString()} per version, to see a change of ${v.design.smallestChange} points from ${v.design.baseline}%: about ${v.design.days} days at ${v.design.dailyTraffic} a day.</p>
       ${v.progress ? `<p class="small">${v.progress.map(p => `${esc(p.version)}: ${p.units.toLocaleString()} of ${p.planned.toLocaleString()} (${p.done}%)`).join(' · ')}</p>` : ''}
       ${v.advice ? `<p class="small problem">${esc(v.advice)}</p>` : ''}
+      ${m ? `<p class="small">Meeting ${esc(m.id)}: ${esc(m.review ? VERDICT[m.review] : m.state === 'round1' ? 'round 1, sealing' : m.state === 'round2' ? 'round 2, after the reveal' : m.state)}.</p>` : ''}
       ${rv && rv.answer ? `<p class="small">Forecast that B wins: ${rv.answer.round1}% before the reveal, ${rv.answer.round2}% after${rv.outcome ? `; it ${rv.outcome === 'yes' ? 'did' : 'didn’t'}` : ''}.</p>` : rv ? `<p class="small mut">Forecasts: ${rv.sealedRound1} of ${rv.invited} sealed.</p>` : ''}
       ${v.interim && v.interim.rates ? `<p class="small mut">${esc(v.interim.warning)} ${v.interim.rates.map(r => `${esc(r.version)}: ${r.units} people${r.rate == null ? '' : `, ${r.rate}%`}`).join(' · ')}</p>` : ''}
       ${e.result ? `<p><b>${esc(e.result.summary)}</b></p>` : ''}</div>`;
   }).join('') : '<p class="mut">No tests yet.</p>';
+}
+
+/* Every meeting, newest first: opinions and findings without names, the verdict, the author's answers. */
+function renderMeetings() {
+  const rounds = h.store.all('round').slice().reverse();
+  if (!rounds.length) { $('meetings').innerHTML = '<p class="mut">None yet. Every analysis and test design goes to a meeting of all three agents before it counts.</p>'; return; }
+  const decide = new Set(todo(h).filter(x => x.kind === 'meeting').map(x => x.id));
+  const shown = rounds.slice(0, 12);
+  $('meetings').innerHTML = shown.map((r, i) => {
+    const v = h.meeting.view(OWNER, r.id);
+    const w = v.work;
+    const what = w ? `${WORK[w.kind][0].toUpperCase()}${WORK[w.kind].slice(1)} ${w.id}` : 'A forecast';
+    const live = v.state !== 'void' && v.review && v.review.status === 'blocked';
+    const tag = v.state === 'void' ? [v.replaced ? 'Replaced' : 'Cancelled', '']
+      : v.state === 'round1' ? ['Round 1', ''] : v.state === 'round2' ? ['Round 2', '']
+        : v.review ? [VERDICT[v.review.status], v.review.status === 'blocked' ? 'bad' : v.review.status === 'answers' ? '' : 'good']
+          : [v.state === 'resolved' ? 'Scored' : 'Answered', ''];
+    const sealing = v.state === 'round1'
+      ? `<p class="small mut">${v.sealedRound1} of ${v.invited} sealed${v.waitingOn && v.waitingOn.length ? `; waiting for ${esc(and(v.waitingOn))}` : ''}. Nobody sees anything until everyone has.</p>` : '';
+    const opinionsHtml = v.round1 ? `<h3>Opinions</h3><p class="small mut">Each sealed before seeing anyone else’s. Shown without names.</p>${v.round1.map(e => `<div class="item"><b>${esc(STANCE[e.stance] || (e.probability != null ? 'Forecast' : ''))}</b>${e.stance && e.probability != null ? ` · ${e.probability}%` : !e.stance && e.probability != null ? `: ${e.probability}%` : ''}${e.author ? ' <span class="small mut">the author</span>' : ''}<div class="small">${esc(e.reason)}</div></div>`).join('')}` : '';
+    const findingsHtml = v.findings && v.findings.length ? `<h3>Findings</h3>${v.findings.map(f => `<div class="item"><span class="imp ${esc(f.importance)}">${esc(f.importance)}</span>${esc(f.text)}${f.ref ? ` <span class="chip">${esc(f.ref)}</span>` : ''}
+      ${f.agreed || f.byAuthor ? `<div class="small mut">${[f.byAuthor ? 'the author’s own' : '', f.agreed ? `${f.agreed} ${f.agreed === 1 ? 'other agrees' : 'others agree'}` : ''].filter(Boolean).join(' · ')}</div>` : ''}
+      ${f.answer ? `<div class="small"><b>${f.answer.action === 'changed' ? 'Changed' : 'Kept'}</b>: ${esc(f.answer.note)}</div>` : ''}</div>`).join('')}` : '';
+    const rv = v.review;
+    const verdict = rv ? `<p class="small">${rv.reviewers ? `<b>Final opinions of the ${rv.reviewers} other ${rv.reviewers === 1 ? 'agent' : 'agents'}</b>: ${esc(tally(rv.opinions))}` : '<b>Nobody else took part</b>'}. ${esc(
+      rv.status === 'blocked' ? (v.state === 'void' ? 'Most objected, so it was redone.' : decide.has(v.id) ? 'Most object, and the author has redone it twice: you decide, under Waiting for you.' : `Most object, so it stops: ${w.by} redoes it next, with their findings in mind.`)
+        : rv.status === 'answers' ? `${w.by} answers ${rv.toAnswer} ${rv.toAnswer === 1 ? 'finding' : 'findings'} before it counts.`
+          : rv.status === 'overruled' ? `You let it go on: ${rv.note}` : 'It counts.')}</p>` : '';
+    const forecast = v.answer ? `<p class="small">Forecast that B wins: ${v.answer.round1}% before the reveal, ${v.answer.round2}% after${v.outcome ? `; it ${v.outcome === 'yes' ? 'did' : 'didn’t'}` : ''}.</p>` : '';
+    const note = v.state === 'void' && v.note ? `<p class="small mut">${esc(v.note)}</p>` : '';
+    return `<details id="meet-${esc(r.id)}" class="card${live ? ' alert' : ''}" ${isOpen(`meet-${r.id}`, i === 0 || live) ? 'open' : ''}><summary><span><span class="state ${tag[1]}">${esc(tag[0])}</span><b>${esc(what)}</b> <span class="small mut">${esc(r.id)}${w ? ` · by ${esc(w.by)}` : ''}</span></span></summary>
+      <p class="small">${esc(v.question)}</p>${sealing}${opinionsHtml}${findingsHtml}${verdict}${forecast}${note}</details>`;
+  }).join('') + (rounds.length > shown.length ? `<p class="small mut">The newest ${shown.length} of ${rounds.length} meetings.</p>` : '');
 }
 
 function renderData() {
@@ -334,6 +383,7 @@ function renderBiz() {
   renderRunbar();
   renderTodo();
   renderLog();
+  renderMeetings();
   renderTests();
   renderData();
   renderActivity();
@@ -392,7 +442,7 @@ async function runAgents() {
       signal: busy.ctl.signal,
       onStatus: s => { if (busy) { busy.label = s; busy.text = ''; renderRunbar(); } },
       onText: ({ text }) => { if (busy) { busy.text = text; const el = $('stream'); if (el) el.textContent = text; } },
-      onStep: () => { renderLog(); renderTests(); renderTodo(); drawStations(); },
+      onStep: () => { renderLog(); renderMeetings(); renderTests(); renderTodo(); drawStations(); },
       save: persist,
     });
   } catch (e) {
@@ -471,6 +521,17 @@ document.addEventListener('click', e => {
     case 'approve': act(() => h.approvals.decide(OWNER, id, 'approve')); break;
     case 'reject': act(() => h.approvals.decide(OWNER, id, 'reject', 'Rejected in the app')); break;
     case 'retry-launch': act(() => retryLaunch(h, id)); break;
+    case 'retry-work': act(() => retryWork(h, id)); break;
+    case 'overrule': {
+      const why = ($(`why-${id}`)?.value || '').trim();
+      if (!why) {
+        $(`why-msg-${id}`).textContent = 'Say why it may go on anyway: the agents read your reason.';
+        $(`why-${id}`)?.focus();
+        break;
+      }
+      act(() => h.meeting.overrule(OWNER, id, why));
+      break;
+    }
     case 'task-done': act(() => {
       const t = h.tasks.get(id);
       h.tasks.complete(OWNER, id, { checks: t.serves.map(ref => ({ ref, result: 'not_run', checkedBy: 'person' })), note: 'Done, marked in the app. Checks not run yet.' });

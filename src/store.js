@@ -161,6 +161,25 @@ export class Store {
     }
   }
 
+  /** Runs fn inside the open transaction. If it throws, only its own changes are taken back, and the
+      error goes on to the caller. Outside a transaction it is one. */
+  attempt(fn) {
+    if (this.depth === 0) return this.tx(fn);
+    const name = `attempt${this.depth}`;
+    this.db.exec(`SAVEPOINT ${name}`);
+    this.depth++;
+    try {
+      const result = fn();
+      this.db.exec(`RELEASE ${name}`);
+      return result;
+    } catch (error) {
+      try { this.db.exec(`ROLLBACK TO ${name}`); this.db.exec(`RELEASE ${name}`); } catch { /* the original error matters more */ }
+      throw error;
+    } finally {
+      this.depth--;
+    }
+  }
+
   get(kind, id) {
     const row = this.q.get.get(kind, id);
     return row ? JSON.parse(row.data) : null;

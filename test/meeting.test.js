@@ -8,16 +8,16 @@ const open = h => h.meeting.open('ana', { question: 'Will the guided week beat t
 test('estimates stay sealed until everyone has sealed', () => {
   const { h } = workspace();
   const r = open(h);
-  h.meeting.estimate('ana', r.id, { probability: 70, reason: 'Plan makers pay three times as often.', evidence: { kind: 'data', source: 'Cohort table' } });
+  h.meeting.seal('ana', r.id, { probability: 70, reason: 'Plan makers pay three times as often.', evidence: { kind: 'data', source: 'Cohort table' } });
   const ben = h.meeting.view('ben', r.id);
   assert.equal(ben.state, 'round1');
   assert.equal(ben.round1, undefined, 'nothing to see before sealing');
   assert.match(ben.next, /Seal your estimate/);
-  h.meeting.estimate('ben', r.id, { probability: 60, reason: 'Probably, but smaller than it looks.' });
+  h.meeting.seal('ben', r.id, { probability: 60, reason: 'Probably, but smaller than it looks.' });
   assert.equal(h.meeting.view('ana', r.id).round1, undefined, 'still sealed while cas has not sealed');
-  assert.throws(() => h.meeting.estimate('ana', r.id, { probability: 90, reason: 'Changed my mind.' }), /can’t change/);
-  assert.throws(() => h.meeting.reestimate('ana', r.id, { probability: 50 }), /after everyone has sealed/);
-  const last = h.meeting.estimate('cas', r.id, { probability: 20, reason: 'Setup steps usually lose people.', evidence: { kind: 'past', source: 'Last onboarding change' } });
+  assert.throws(() => h.meeting.seal('ana', r.id, { probability: 90, reason: 'Changed my mind.' }), /can’t change/);
+  assert.throws(() => h.meeting.reseal('ana', r.id, { probability: 50 }), /after everyone has sealed/);
+  const last = h.meeting.seal('cas', r.id, { probability: 20, reason: 'Setup steps usually lose people.', evidence: { kind: 'past', source: 'Last onboarding change' } });
   assert.equal(last.state, 'round2', 'the last seal reveals');
   assert.equal(last.round1.length, 3);
 });
@@ -25,9 +25,9 @@ test('estimates stay sealed until everyone has sealed', () => {
 test('the reveal is anonymous and shows the strongest minority argument', () => {
   const { h } = workspace();
   const r = open(h);
-  h.meeting.estimate('ana', r.id, { probability: 70, reason: 'Cohort data.', evidence: { kind: 'data' } });
-  h.meeting.estimate('ben', r.id, { probability: 65, reason: 'Gut feeling.', evidence: { kind: 'exp' } });
-  const v = h.meeting.estimate('cas', r.id, { probability: 20, reason: 'Last onboarding change lost people.', evidence: { kind: 'past' } });
+  h.meeting.seal('ana', r.id, { probability: 70, reason: 'Cohort data.', evidence: { kind: 'data' } });
+  h.meeting.seal('ben', r.id, { probability: 65, reason: 'Gut feeling.', evidence: { kind: 'exp' } });
+  const v = h.meeting.seal('cas', r.id, { probability: 20, reason: 'Last onboarding change lost people.', evidence: { kind: 'past' } });
   assert.ok(!JSON.stringify(v.round1).match(/"agent"|ana|ben|cas/), 'no names in the reveal');
   assert.deepEqual(v.spread, { low: 20, median: 65, high: 70 });
   assert.equal(v.minority.probability, 20, 'the estimate at least 15 points from the median');
@@ -38,15 +38,15 @@ test('the reveal is anonymous and shows the strongest minority argument', () => 
 test('round 2: say what moved you; the group answer is the median of round 2', () => {
   const { h } = workspace();
   const r = open(h);
-  h.meeting.estimate('ana', r.id, { probability: 70, reason: 'a' });
-  h.meeting.estimate('ben', r.id, { probability: 60, reason: 'b' });
-  const v = h.meeting.estimate('cas', r.id, { probability: 20, reason: 'c' });
+  h.meeting.seal('ana', r.id, { probability: 70, reason: 'a' });
+  h.meeting.seal('ben', r.id, { probability: 60, reason: 'b' });
+  const v = h.meeting.seal('cas', r.id, { probability: 20, reason: 'c' });
   const mine = v.yours.round1.id;
   const other = v.round1.find(e => e.id !== mine).id;
-  assert.throws(() => h.meeting.reestimate('cas', r.id, { probability: 30, moved: mine }), /another agent/);
-  h.meeting.reestimate('cas', r.id, { probability: 40, moved: other });
-  h.meeting.reestimate('ana', r.id, { probability: 60, moved: 'none' });
-  assert.throws(() => h.meeting.reestimate('ana', r.id, { probability: 61 }), /already sealed round 2/);
+  assert.throws(() => h.meeting.reseal('cas', r.id, { probability: 30, moved: mine }), /another agent/);
+  h.meeting.reseal('cas', r.id, { probability: 40, moved: other });
+  h.meeting.reseal('ana', r.id, { probability: 60, moved: 'none' });
+  assert.throws(() => h.meeting.reseal('ana', r.id, { probability: 61 }), /already sealed round 2/);
   // ben doesn't seal round 2; ana (who opened the round) closes it. ben's round 1 counts.
   assert.throws(() => h.meeting.closeRound2('ben', r.id), /Only the owner or whoever opened/);
   const answered = h.meeting.closeRound2('ana', r.id);
@@ -59,10 +59,10 @@ test('round 2: say what moved you; the group answer is the median of round 2', (
 test('scoring: Brier per estimate, levels use the sealed round only', () => {
   const { h } = workspace();
   const r = open(h);
-  h.meeting.estimate('ana', r.id, { probability: 80, reason: 'a' });
-  h.meeting.estimate('ben', r.id, { probability: 50, reason: 'b' });
-  h.meeting.estimate('cas', r.id, { probability: 10, reason: 'c' });
-  h.meeting.reestimate('cas', r.id, { probability: 75 });
+  h.meeting.seal('ana', r.id, { probability: 80, reason: 'a' });
+  h.meeting.seal('ben', r.id, { probability: 50, reason: 'b' });
+  h.meeting.seal('cas', r.id, { probability: 10, reason: 'c' });
+  h.meeting.reseal('cas', r.id, { probability: 75 });
   assert.throws(() => h.meeting.resolve('ana', r.id, 'yes'), /Only the owner/);
   const done = h.meeting.resolve(OWNER, r.id, 'yes');
   assert.equal(done.state, 'resolved');
@@ -92,20 +92,21 @@ test('rounds without estimates are voided, not scored; invitations are checked',
   assert.equal(h.meeting.resolve(OWNER, r.id, 'no').state, 'void');
   const small = h.meeting.open('ana', { question: 'Will ben and ana agree?', invite: ['ben'] });
   assert.equal(small.invited, 2, 'the opener is always invited');
-  assert.throws(() => h.meeting.estimate('cas', small.id, { probability: 50, reason: 'x' }), /weren’t invited/);
+  assert.throws(() => h.meeting.seal('cas', small.id, { probability: 50, reason: 'x' }), /weren’t invited/);
   assert.throws(() => h.meeting.open('ana', { question: 'x', invite: ['zed'] }), /isn't an active agent/);
-  assert.throws(() => h.meeting.estimate('ana', small.id, { probability: 150, reason: 'x' }), /0 to 100/);
-  assert.throws(() => h.meeting.estimate(OWNER, small.id, { probability: 50, reason: 'x' }), /isn't an agent/);
+  assert.throws(() => h.meeting.seal('ana', small.id, { probability: 150, reason: 'x' }), /0 to 100/);
+  assert.throws(() => h.meeting.seal(OWNER, small.id, { probability: 50, reason: 'x' }), /isn't an agent/);
   assert.throws(() => h.meeting.void('ana', small.id, 'x'), /Only the owner/);
   assert.equal(h.meeting.void(SYSTEM, small.id, 'test').state, 'void');
 });
 
 test('a round linked to an experiment must be sealed before there is data', () => {
   const { h } = workspace();
-  const e = designTest(h);
+  const e = designTest(h, OWNER);
+  assert.throws(() => h.meeting.open('ana', { question: 'x', experiment: e.id, resolvesWhen: 'winner:A' }), /other than the control/);
   const r = h.meeting.open('ana', { question: 'Will B win?', experiment: e.id });
   assert.deepEqual(r.link, { experiment: e.id, resolvesWhen: 'winner:B' });
-  assert.throws(() => h.meeting.open('ana', { question: 'x', experiment: e.id, resolvesWhen: 'winner:A' }), /other than the control/);
+  assert.throws(() => h.meeting.open('ben', { question: 'Will nothing win?', experiment: e.id, resolvesWhen: 'no_winner' }), /already has a forecast/, 'one outcome, scored once');
   h.setPolicy(OWNER, { launchLevel: 0 });
   assert.equal(h.experiments.launch('ana', e.id).launched, true);
   h.data.ingest(OWNER, 'analytics', [{ at: h.now(), metric: 'trial', value: 10, experiment: e.id, version: 'A' }]);

@@ -19,7 +19,7 @@ try { ({ chromium } = createRequire(import.meta.url)('playwright')); } catch { /
 
 /* What the artifact gives the page: claude.use('sample' | 'db' | 'user'). */
 const MOCK = `(() => {
-  const answer = window.__fakeClaude({ lensMissing: true });
+  const answer = window.__fakeClaude(window.__faults || { lensMissing: true });
   const wait = ms => new Promise(r => setTimeout(r, ms));
   const cancelled = () => ({ code: 'cancelled', message: 'Cancelled.' });
   async function json(input, o = {}) {
@@ -63,7 +63,7 @@ const MOCK = `(() => {
   window.claude = { use: async name => (name === 'sample' ? sample : name === 'db' ? { doc, collection } : name === 'user' ? user : null) };
 })();`;
 
-test('the app page: a prompt, the PvE interview, the agents at work, data, and a reload', { skip: !chromium && 'Playwright isn’t installed' }, async () => {
+async function open(faults) {
   const dir = mkdtempSync(join(tmpdir(), 'harness-app-'));
   const { out } = await buildApp({ out: join(dir, 'index.html') });
   const fake = (await build({
@@ -86,34 +86,58 @@ test('the app page: a prompt, the PvE interview, the agents at work, data, and a
 
   const browser = await chromium.launch();
   const problems = [];
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  await context.exposeFunction('__db', db);
+  await context.addInitScript({ content: `${fake}\n${faults ? `window.__faults = ${JSON.stringify(faults)};` : ''}\n${MOCK}` });
+  await context.route(/fonts\.(googleapis|gstatic)\.com/, r => r.fulfill({ status: 200, contentType: 'text/css', body: '' }));
+  const page = await context.newPage();
+  page.on('console', m => { if (m.type() === 'error') problems.push(m.text()); });
+  page.on('pageerror', e => problems.push(e.message));
+  const close = async () => { await browser.close(); rmSync(dir, { recursive: true, force: true }); };
+  return { page, url: pathToFileURL(out).href, stored, problems, close };
+}
+
+/* From the prompt to an agreed PvE, the quick way. */
+async function agreedBusiness(page, url) {
+  await page.goto(url);
+  await page.locator('#list', { hasText: 'None yet' }).waitFor();
+  await page.fill('#idea', 'A weekly meal-planning app for busy families. A free trial, then €6 a month.');
+  await page.click('#start');
+  await page.locator('#send:enabled').waitFor();
+  await page.fill('#say', 'Busy families who cook at home. 14 days free, then €6 a month.');
+  await page.click('#send');
+  await page.locator('#chat .msg.claude', { hasText: 'Do you agree' }).waitFor();
+  await page.click('#pve button[data-act=agree]');
+  await page.locator('#work').waitFor();
+}
+
+/* Screenshots at phone and desktop widths, light and dark, with APP_SHOTS=<folder>. Never sideways scrolling. */
+function shooter(page) {
   const shots = process.env.APP_SHOTS;
-  try {
-    const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
-    await context.exposeFunction('__db', db);
-    await context.addInitScript({ content: `${fake}\n${MOCK}` });
-    await context.route(/fonts\.(googleapis|gstatic)\.com/, r => r.fulfill({ status: 200, contentType: 'text/css', body: '' }));
-    const page = await context.newPage();
-    page.on('console', m => { if (m.type() === 'error') problems.push(m.text()); });
-    page.on('pageerror', e => problems.push(e.message));
-    const url = pathToFileURL(out).href;
-    const text = sel => page.locator(sel).innerText();
-    const noSideways = async label => {
-      const w = await page.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth]);
-      assert.ok(w[0] <= w[1], `${label}: the page scrolls sideways (${w[0]} > ${w[1]})`);
-    };
-    const shoot = async name => {
-      if (!shots) return;
-      for (const [width, tag] of [[390, 'phone'], [1280, 'desktop']]) {
-        for (const scheme of ['light', 'dark']) {
-          await page.setViewportSize({ width, height: 900 });
-          await page.emulateMedia({ colorScheme: scheme });
-          await noSideways(`${name} ${tag} ${scheme}`);
-          await page.screenshot({ path: join(shots, `${name}-${tag}-${scheme}.png`), fullPage: true });
-        }
+  const noSideways = async label => {
+    const w = await page.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth]);
+    assert.ok(w[0] <= w[1], `${label}: the page scrolls sideways (${w[0]} > ${w[1]})`);
+  };
+  return async name => {
+    if (!shots) return;
+    for (const [width, tag] of [[390, 'phone'], [1280, 'desktop']]) {
+      for (const scheme of ['light', 'dark']) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.emulateMedia({ colorScheme: scheme });
+        await noSideways(`${name} ${tag} ${scheme}`);
+        await page.screenshot({ path: join(shots, `${name}-${tag}-${scheme}.png`), fullPage: true });
       }
-      await page.setViewportSize({ width: 1280, height: 900 });
-      await page.emulateMedia({ colorScheme: 'light' });
-    };
+    }
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.emulateMedia({ colorScheme: 'light' });
+  };
+}
+
+test('the app page: a prompt, the PvE interview, the agents at work, data, and a reload', { skip: !chromium && 'Playwright isn’t installed' }, async () => {
+  const { page, url, stored, problems, close } = await open();
+  const shoot = shooter(page);
+  try {
+    const text = sel => page.locator(sel).innerText();
 
     await page.goto(url);
     await page.locator('#list', { hasText: 'None yet' }).waitFor();
@@ -166,8 +190,17 @@ test('the app page: a prompt, the PvE interview, the agents at work, data, and a
     await page.click('button[data-act=run]');
     await page.locator('#runbar', { hasText: 'waiting for you' }).waitFor({ timeout: 20000 });
     const log = await page.locator('#log').textContent();
-    for (const line of ['Three agents joined', 'ana analysed', 'ben designed exp-1', 'Forecasts sealed for exp-1', 'Round 2, after the reveal', 'cas planned the work for exp-1']) assert.match(log, new RegExp(line), line);
-    assert.match(await text('#tests'), /A guided first week[\s\S]*Forecast that B wins: 30% before the reveal, 28% after/);
+    for (const line of ['Three agents joined', 'ana analysed', 'Round 1 on the analysis wp-1: opinions and findings sealed', 'Round 2 on the analysis wp-1, after the reveal',
+      'ana answered the findings on the analysis wp-1', 'ben designed exp-1', 'Round 1 on the test design exp-1', 'Round 2 on the test design exp-1, after the reveal',
+      'ben answered the findings on the test design exp-1', 'cas planned the work for exp-1']) assert.ok(log.includes(line), line);
+    assert.match(await text('#tests'), /A guided first week[\s\S]*Meeting round-2: Cleared\.[\s\S]*Forecast that B wins: 30% before the reveal, 28% after/);
+    const meetings = await page.locator('#meetings').textContent();
+    assert.match(meetings, /Cleared\s*Test design exp-1\s*round-2 · by ben/, 'the newest meeting first');
+    assert.match(meetings, /Say the price in the guided version[\s\S]*Changed: The guided version now shows the price/, 'a finding and its answer');
+    assert.match(meetings, /Final opinions of the 2 other agents: 2 for\. It counts\./);
+    assert.match(meetings, /Analysis wp-1\s*round-1 · by ana/);
+    const opinions = await page.locator('#meet-round-2 .item').allTextContents();
+    assert.ok(opinions.length >= 3 && opinions.every(o => !/\b(ana|ben|cas)\b/.test(o)), 'opinions and findings carry no names');
     assert.match(await text('#todo'), /Connect your data for exp-1[\s\S]*Build the guided first week/);
     await shoot('agents');
 
@@ -223,7 +256,40 @@ test('the app page: a prompt, the PvE interview, the agents at work, data, and a
     assert.equal(stored.size, 0);
     assert.deepEqual(problems, [], 'no errors in the console');
   } finally {
-    await browser.close();
-    rmSync(dir, { recursive: true, force: true });
+    await close();
+  }
+});
+
+test('the app page: work the agents keep blocking waits for the owner, who overrules them with a reason', { skip: !chromium && 'Playwright isn’t installed' }, async () => {
+  const { page, url, problems, close } = await open({ blockDesign: 1000 });
+  try {
+    const text = sel => page.locator(sel).innerText();
+    await agreedBusiness(page, url);
+    await page.evaluate(() => { window.__delay = 5; });
+    await page.click('button[data-act=run]');
+    await page.locator('#runbar', { hasText: 'You decide' }).waitFor({ timeout: 30000 });
+    const todo = await text('#todo');
+    assert.match(todo, /The agents blocked the test design exp-1: 2 of the 2 other agents object/);
+    assert.match(todo, /The copy pushes people to start before they know the price/);
+    assert.match(todo, /ben has tried 3 times/);
+    assert.doesNotMatch(todo, /Connect your data/, 'no data is asked for a design the team blocked');
+    await shooter(page)('blocked');
+    const log = await page.locator('#log').textContent();
+    assert.equal((log.match(/ben revised exp-1 after its meeting blocked it/g) || []).length, 2);
+    assert.match(await text('#meetings'), /Blocked\s*Test design exp-1\s*round-4 · by ben[\s\S]*you decide, under Waiting for you/);
+    assert.match(await page.locator('#meetings').textContent(), /Replaced\s*Test design exp-1\s*round-3/);
+
+    /* Overruling needs a reason, for the agents to read. */
+    const id = await page.locator('#todo button[data-act=overrule]').getAttribute('data-id');
+    await page.click('#todo button[data-act=overrule]');
+    await page.locator(`#why-msg-${id}`, { hasText: 'Say why it may go on anyway' }).waitFor();
+    await page.fill(`#why-${id}`, 'The price is on the next screen, and I accept the risk.');
+    await page.click('#todo button[data-act=overrule]');
+    await page.locator('#runbar', { hasText: 'Next: cas plans the real-world work' }).waitFor();
+    assert.match(await text('#meetings'), /Overruled by you\s*Test design exp-1[\s\S]*You let it go on: The price is on the next screen/);
+    assert.match(await text('#tests'), /Meeting round-4: Overruled by you/);
+    assert.deepEqual(problems, [], 'no errors in the console');
+  } finally {
+    await close();
   }
 });

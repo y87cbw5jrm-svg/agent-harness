@@ -133,6 +133,23 @@ export class MemoryStore {
     }
   }
 
+  /** Runs fn inside the open transaction. If it throws, only its own changes are taken back, and the
+      error goes on to the caller. Outside a transaction it is one. */
+  attempt(fn) {
+    if (this.depth === 0) return this.tx(fn);
+    const mark = this.undo.length;
+    this.depth++;
+    try {
+      return fn();
+    } catch (error) {
+      const undone = this.undo.splice(mark);
+      for (let i = undone.length - 1; i >= 0; i--) undone[i]();
+      throw error;
+    } finally {
+      this.depth--;
+    }
+  }
+
   kind(kind) {
     let m = this.records.get(kind);
     if (!m) { m = new Map(); this.records.set(kind, m); }

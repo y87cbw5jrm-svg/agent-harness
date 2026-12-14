@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Harness, OWNER } from '../src/harness.js';
 import { MemoryStore } from '../src/store-memory.js';
-import { startBusiness, interviewTurn, agree, reopen, appState, run, nextStep, todo, retryLaunch } from '../app/agents.js';
+import { startBusiness, interviewTurn, agree, reopen, appState, run, nextStep, todo, retryLaunch, retryWork, REDOS } from '../app/agents.js';
 import { Saver, SaveConflict, parts, fromParts, pieces } from '../app/persist.js';
 import { fakeClaude } from './fake-claude.js';
 
@@ -51,6 +51,16 @@ test('the interview asks, drafts the PvE as it goes, and the owner agrees on it'
   assert.equal(agree(h).version, 2, 'agreeing again makes a new version');
 });
 
+const STEPS = ['team', 'research', 'seal', 'reseal', 'answer', 'design', 'seal', 'reseal', 'answer', 'tasks'];
+
+async function working(faults) {
+  const ask = fakeClaude(faults);
+  const h = await agreed(ask);
+  await interviewTurn(h, ask, 'Busy families, €6 a month.');
+  agree(h);
+  return { h, ask };
+}
+
 test('the agents follow the steps on their own until they need the owner, and go on after', async () => {
   const ask = fakeClaude({ lensMissing: true });
   const now = clock();
@@ -60,7 +70,7 @@ test('the agents follow the steps on their own until they need the owner, and go
 
   const statuses = [];
   let r = await run(h, ask, { onStatus: s => statuses.push(s) });
-  assert.deepEqual(r.done.map(d => d.kind), ['team', 'research', 'design', 'forecast', 'reveal', 'tasks']);
+  assert.deepEqual(r.done.map(d => d.kind), STEPS, 'the analysis and the test design each go through a meeting');
   assert.equal(r.waiting.kind, 'wait');
   assert.equal(ask.analyses(), 2, 'the analysis missing a lens was refused and asked again');
   assert.ok(statuses.some(s => /refused/.test(s)));
@@ -68,16 +78,40 @@ test('the agents follow the steps on their own until they need the owner, and go
   assert.equal(a.by, 'ana');
   assert.equal(Object.keys(a.lenses).length, 8);
 
+  /* The meeting on the analysis: everyone sealed an opinion and findings, then again after the reveal;
+     ana answered the findings of the others, and only then did ben design a test from it. */
+  const [onAnalysis, onDesign] = h.store.all('round');
+  assert.deepEqual(onAnalysis.work, { kind: 'analysis', id: a.id, by: 'ana' });
+  assert.equal(onAnalysis.state, 'closed');
+  assert.equal(onAnalysis.review.status, 'cleared');
+  assert.deepEqual(onAnalysis.review.tally, { support: 2, change: 0, object: 0 }, 'cas changed to support after the reveal');
+  assert.equal(onAnalysis.review.toAnswer.length, 2, 'ben’s finding and cas’s');
+  assert.deepEqual(Object.values(onAnalysis.review.answers).map(x => x.action).sort(), ['changed', 'kept']);
+  const sealedOn = round => h.store.all('estimate').filter(e => e.round === round.id).sort((x, y) => x.agent.localeCompare(y.agent));
+  assert.deepEqual(sealedOn(onAnalysis).map(e => [e.agent, e.r1.stance, e.r1.findings.length, e.r2.stance, e.r2.agree.length]),
+    [['ana', 'support', 0, 'support', 1], ['ben', 'support', 1, 'support', 1], ['cas', 'change', 1, 'support', 1]]);
+  const designPrompt = ask.calls.find(c => c.includes('design one A/B test'));
+  assert.match(designPrompt, /What the team found in the meeting on wp-1, and ana’s answers|What the team found in the meeting on wp-1, and ana's answers/);
+  assert.match(designPrompt, /ana: kept, Refunds are a guardrail/);
+  const roundTwo = ask.calls.find(c => c.includes('Task: round 2 of the meeting on the analysis'));
+  assert.doesNotMatch(roundTwo.slice(roundTwo.indexOf('All of round 1')), /\b(ana|ben|cas)\b/, 'round 2 shows everything without names');
+
   const exp = h.store.all('experiment')[0];
   assert.equal(exp.status, 'draft');
   assert.equal(exp.createdBy, 'ben');
   assert.equal(exp.explanation, 'E1');
-  const round = h.store.all('round')[0];
-  assert.equal(round.state, 'answered', 'three sealed forecasts, a reveal, and a second round');
-  assert.equal(round.link.experiment, exp.id);
-  assert.deepEqual(h.store.all('estimate').map(e => [e.agent, e.r1.p, e.r2.p]), [['ana', 0.3, 0.28], ['ben', 0.45, 0.38], ['cas', 0.2, 0.28]]);
+  assert.equal(exp.revision, 2, 'ben changed the design for cas’s finding while answering it');
+  assert.match(exp.variants[1].copy, /€6 a month/);
+  assert.equal(onDesign.state, 'answered', 'the forecast waits for the result');
+  assert.equal(onDesign.link.experiment, exp.id);
+  assert.equal(onDesign.review.status, 'cleared');
+  assert.equal(onDesign.review.revision, 2, 'the meeting cleared the version that will run');
+  assert.deepEqual(sealedOn(onDesign).map(e => [e.agent, e.r1.p, e.r2.p]), [['ana', 0.3, 0.28], ['ben', 0.45, 0.38], ['cas', 0.2, 0.28]]);
   assert.equal(h.tasks.list().length, 2);
   assert.ok(h.tasks.list().every(t => t.by === 'cas' && t.serves.length));
+  const log = appState(h).log;
+  assert.ok(log.some(x => x.title === 'Round 1 on the test design exp-1: opinions and findings sealed'));
+  assert.ok(log.some(x => /^The others: 2 for\. ben answers 1 finding before exp-1 counts\. The forecast that B wins: 30% before the reveal, 28% after\.$/.test(x.summary)));
 
   const waiting = todo(h);
   const data = waiting.find(x => x.kind === 'data');
@@ -97,12 +131,72 @@ test('the agents follow the steps on their own until they need the owner, and go
   r = await run(h, ask);
   assert.deepEqual(r.done, [], 'nothing to do until real data comes in');
 
-  /* A result comes in as a finding: ana analyses it first, then ben designs the next test. */
+  /* A result comes in as a finding: ana analyses it first, and the team meets on that analysis. */
   h.understand.addFinding('system', { kind: 'observation', summary: 'Trials from the cooking blog pay twice as often.' });
   assert.equal(nextStep(h).kind, 'research');
-  r = await run(h, ask, { max: 1 });
-  assert.deepEqual(r.done.map(d => d.kind), ['research']);
+  r = await run(h, ask, { max: 2 });
+  assert.deepEqual(r.done.map(d => d.kind), ['research', 'seal']);
   assert.equal(h.understand.findings({ open: true }).length, 0);
+});
+
+test('work most of the others object to is redone, twice at most; then the owner decides', async () => {
+  const { h, ask } = await working({ blockAnalysis: true, blockDesign: Infinity });
+  let r = await run(h, ask, { max: 30 });
+  assert.deepEqual(r.done.map(d => d.kind), [
+    'team', 'research', 'seal', 'reseal',
+    'research', 'seal', 'reseal', 'answer',
+    'design', 'seal', 'reseal', 'revise', 'seal', 'reseal', 'revise', 'seal', 'reseal',
+  ], 'ana redid the blocked analysis; ben revised the blocked design twice');
+  const [first, second] = h.store.all('analysis');
+  assert.equal(second.revises, first.id);
+  assert.match(ask.calls.find(c => c.includes('was blocked in its meeting')), /Nothing here is measured/, 'the redo hears what the others said');
+  const rounds = h.store.all('round');
+  assert.equal(rounds[0].state, 'void', 'the blocked analysis’s meeting gave way to the new one');
+  assert.equal(rounds[0].replaced, true);
+  assert.equal(h.store.all('experiment')[0].status, 'draft', 'a blocked design isn’t withdrawn: it waits');
+  assert.match(ask.calls.find(c => c.includes('Task: revise your test design')), /Show the price in the guided version too/);
+
+  const blocked = rounds[rounds.length - 1];
+  assert.equal(blocked.review.status, 'blocked');
+  assert.deepEqual(r.waiting, { kind: 'wait', why: 'blocked', round: blocked.id });
+  const item = todo(h).find(x => x.kind === 'meeting');
+  assert.ok(item, 'the owner decides');
+  assert.equal(item.id, blocked.id);
+  assert.equal(item.tries, REDOS + 1);
+  assert.deepEqual(item.reasons, ['The copy pushes people to start before they know the price.', 'Show the price in the guided version too.']);
+  assert.ok(!todo(h).some(x => x.kind === 'data'), 'no data is asked for a design the team blocked');
+
+  retryWork(h, blocked.id);
+  assert.equal(nextStep(h).kind, 'revise', 'one more try');
+  r = await run(h, ask, { max: 3 });
+  assert.deepEqual(r.done.map(d => d.kind), ['revise', 'seal', 'reseal']);
+  assert.equal(r.waiting.why, 'blocked');
+
+  const last = h.store.all('round').at(-1);
+  h.meeting.overrule(OWNER, last.id, 'I accept the risk: the price is on the next screen.');
+  r = await run(h, ask);
+  assert.deepEqual(r.done.map(d => d.kind), ['tasks'], 'the owner overruled them, so the design goes on');
+  assert.ok(todo(h).some(x => x.kind === 'data'));
+});
+
+test('copy the launch checks block is rewritten by ben, and the new version meets first', async () => {
+  const { h, ask } = await working({ urgentCopy: true });
+  await run(h, ask);
+  h.data.addSource(OWNER, { id: 'analytics', kind: 'analytics', provides: ['trial', 'paid', 'refunds'] });
+  h.data.addSource(OWNER, { id: 'payments', kind: 'payments', provides: ['payment', 'refund', 'fee'] });
+  const r = await run(h, ask);
+  assert.deepEqual(r.done.map(d => d.kind), ['launch', 'seal', 'reseal', 'answer', 'launch']);
+  assert.match(r.done[0].title, /ben rewrote the copy of exp-1/);
+  assert.equal(r.done[0].problem, true);
+  const exp = h.experiments.get('exp-1');
+  assert.equal(exp.status, 'awaiting_approval', 'the honest version waits for the owner’s approval');
+  assert.doesNotMatch(exp.variants[1].copy, /hurry|ends tonight/i);
+  const [old, now] = h.store.all('round').filter(x => x.work && x.work.id === 'exp-1');
+  assert.equal(old.state, 'void');
+  assert.equal(old.replaced, true, 'the meeting on the old copy gave way to one on the new copy');
+  assert.equal(now.review.status, 'cleared');
+  assert.equal(now.review.revision, 2);
+  assert.equal(now.link.experiment, 'exp-1', 'the forecast is sealed again, on the version that runs');
 });
 
 test('a blocked launch waits until the owner lets ben try again', async () => {
@@ -130,7 +224,8 @@ test('a Stop during a step leaves a workspace that goes on where it stopped', as
   const h = await agreed(ask);
   await interviewTurn(h, ask, 'Busy families, €6 a month.');
   agree(h);
-  await run(h, ask, { max: 3 });
+  await run(h, ask, { max: 6 });
+  assert.equal(nextStep(h).kind, 'seal', 'the meeting on the test design comes next');
   const ctl = new AbortController();
   let n = 0;
   const stopping = async (input, opts) => {
@@ -138,11 +233,13 @@ test('a Stop during a step leaves a workspace that goes on where it stopped', as
     return ask(input, opts);
   };
   await assert.rejects(run(h, stopping, { signal: ctl.signal }), e => e.code === 'cancelled');
-  assert.equal(h.store.all('estimate').length, 1, 'one forecast was sealed before the stop');
-  assert.equal(nextStep(h).kind, 'forecast');
+  const round = h.store.all('round').at(-1);
+  assert.equal(h.store.all('estimate').filter(e => e.round === round.id).length, 2, 'the answers that came in before the Stop were sealed');
+  assert.deepEqual(h.meeting.waitingOn(round), ['ben']);
+  assert.equal(nextStep(h).kind, 'seal');
   const r = await run(h, ask);
-  assert.deepEqual(r.done.map(d => d.kind), ['forecast', 'reveal', 'tasks']);
-  assert.equal(h.store.all('estimate').length, 3);
+  assert.deepEqual(r.done.map(d => d.kind), ['seal', 'reseal', 'answer', 'tasks']);
+  assert.equal(h.store.all('estimate').filter(e => e.round === round.id).length, 3);
 });
 
 /* A database like the artifact's, in memory: documents at even paths, collections at odd ones. */

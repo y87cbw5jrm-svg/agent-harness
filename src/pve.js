@@ -6,7 +6,7 @@
 
    The owner writes PvEs. Agents propose changes. Whether a proposal applies at once or waits for
    the owner depends on what it does (see classifyChange) and on the agent's level (autonomy.js). */
-import { fail, need, clean, list, DOC_ID, OWNER } from './util.js';
+import { fail, need, clean, list, opinions, DOC_ID, OWNER } from './util.js';
 
 export const SECTIONS = ['requirements', 'constraints', 'preferences'];
 export const PREFIX = { requirements: 'R', constraints: 'C', preferences: 'P' };
@@ -555,25 +555,62 @@ export class Pve {
         cls = classifyChange(target, change);
       }
       const id = `change-${this.h.store.next('change')}`;
-      const gate = this.h.autonomy.gatePve(actor, target, cls);
       const proposal = {
         id, pve: change.op === 'create' ? prepared.id : target.id, parent: change.op === 'create' ? target.id : undefined,
         change, class: cls, reason, evidence: clean(evidence, 2000), by: actor, basedOn: target.version,
-        status: 'pending', createdAt: this.h.now(),
+        status: actor === OWNER ? 'pending' : 'meeting', createdAt: this.h.now(),
       };
-      if (gate.allowed) {
-        const saved = this.applyProposal(proposal, actor);
-        return { ...saved, note: actor === OWNER ? 'Applied.' : 'Applied: your level lets you make this change alone. The owner can see it in the log.' };
-      }
-      const approval = this.h.approvals.request(actor, {
-        type: 'pve_change', subject: id, reasons: gate.reasons,
-        summary: describeChange(change, target, cls),
-      });
-      proposal.approval = approval.id;
-      this.h.store.put('proposal', id, proposal, this.h.now());
-      this.h.log(actor, 'pve.proposed', proposal.pve, { proposal: id, class: cls, approval: approval.id });
-      return { ...proposal, note: `Waiting for the owner (${approval.id}): ${gate.reasons.join(' ')}` };
+      if (actor === OWNER) return { ...this.applyProposal(proposal, actor), note: 'Applied.' };
+      this.h.store.insert('proposal', id, proposal, this.h.now());
+      this.h.log(actor, 'pve.proposed', proposal.pve, { proposal: id, class: cls });
+      const round = this.h.meeting.convene('proposal', id);
+      return { ...proposal, meeting: round.id, note: `Every agent gives its opinion and findings in ${round.id} first. When it clears, the change goes through the usual checks: applied if your level allows it, otherwise sent to the owner.` };
     });
+  }
+
+  /** What a meeting on a proposal is about. */
+  forMeeting(id) {
+    const p = this.proposal(id);
+    const target = this.find(p.change.op === 'create' ? p.parent : p.pve);
+    return {
+      by: p.by,
+      question: `Should ${p.id} go ahead? ${describeChange(p.change, target, p.class)}`,
+      context: `Why: ${p.reason}${p.evidence ? ` Evidence: ${p.evidence}` : ''}`,
+    };
+  }
+
+  proposal(id) {
+    const p = this.h.store.get('proposal', id);
+    need(p, `There is no proposal "${id}".`, 'not_found');
+    return p;
+  }
+
+  /** Its meeting cleared: the usual checks decide. Applied when the agent may make the change alone,
+      otherwise sent to the owner with the meeting's verdict. When the owner overruled the meeting, that
+      was the owner's decision: it is applied. */
+  goAhead(id, round) {
+    const p = this.proposal(id);
+    if (p.status !== 'meeting' && p.status !== 'blocked') return p;
+    if (round.review.status === 'overruled') return this.applyProposal(p, OWNER);
+    const target = this.get(p.change.op === 'create' ? p.parent : p.pve);
+    const gate = this.h.autonomy.gatePve(p.by, target, p.class);
+    if (gate.allowed) return this.applyProposal(p, p.by);
+    const approval = this.h.approvals.request(p.by, {
+      type: 'pve_change', subject: id, reasons: gate.reasons,
+      summary: `${describeChange(p.change, target, p.class)} The agents' meeting (${round.id}): ${opinions(round.review.tally)}.`,
+    });
+    const waiting = { ...p, status: 'pending', approval: approval.id };
+    this.h.store.put('proposal', id, waiting, this.h.now());
+    return waiting;
+  }
+
+  /** A proposal its meeting blocked, cancelled or couldn't carry on. */
+  markProposal(id, status, note) {
+    const p = this.proposal(id);
+    if (p.status !== 'meeting' && p.status !== 'blocked') return p;
+    const done = { ...p, status, ...(note ? { note } : {}), decidedAt: this.h.now() };
+    this.h.store.put('proposal', id, done, this.h.now());
+    return done;
   }
 
   /** Applies a proposal now. Used for allowed proposals and by the owner's approval. */

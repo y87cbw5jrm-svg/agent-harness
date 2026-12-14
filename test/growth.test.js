@@ -7,7 +7,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { OWNER } from '../src/harness.js';
 import { judge, GROWTH } from '../src/growth.js';
 import { Store } from '../src/store.js';
-import { workspace, analysis } from './helpers.js';
+import { workspace, analysis, meet } from './helpers.js';
 
 const WIGGLE = [3, -2, 1, -3, 2, 0, -1];
 
@@ -88,6 +88,9 @@ test('no money moves before research; then half the extra profit goes back into 
   const g = h.growth.get(week(h, clock, rise).find(e => e.event === 'flagged').growth);
   assert.throws(() => h.spend.request('ana', { amount: 5, purpose: 'Recipes for the blog', serves: ['business:P2'], growth: g.id }), /has no fund now\. Research it/);
   const a = h.understand.save('ana', analysis({ question: 'Why are referrals up, and what would make them grow?', finding: g.finding }));
+  assert.equal(h.growth.get(g.id).status, 'flagged', 'research counts once its meeting clears');
+  assert.equal(h.growth.view(h.growth.get(g.id)).next, `${a.id} waits for its meeting (${a.meeting}): round 1, waiting for ana, ben and cas to seal. No money moves before it clears.`);
+  meet(h, 'analysis', a.id);
   let now = h.growth.get(g.id);
   assert.equal(now.status, 'researched');
   assert.equal(now.research, a.id);
@@ -97,10 +100,15 @@ test('no money moves before research; then half the extra profit goes back into 
   assert.equal(now.status, 'funded', 'weeks 9 and 10 each brought €210 above the usual €70');
   assert.deepEqual(now.fund.extra, [210, 210]);
   assert.equal(now.fund.perDay, 15, 'half of €210 a week, per day');
-  const grant = h.spend.request('ana', { amount: 12, purpose: 'Two guest recipes for the cooking blog', serves: ['business:P2'], growth: g.id });
-  assert.deepEqual([grant.granted, grant.leftToday], [true, 3], 'more than her own €5 a day: the fund is the limit');
+  const spend = request => {
+    const asked = h.spend.request('ana', { serves: ['business:P2'], ...request });
+    meet(h, 'spend', asked.id);
+    return h.spend.get(asked.id);
+  };
+  assert.equal(spend({ amount: 12, purpose: 'Two guest recipes for the cooking blog', growth: g.id }).status, 'granted');
+  assert.equal(h.growth.left(h.growth.get(g.id)), 3, 'more than her own €5 a day: the fund is the limit');
   assert.throws(() => h.spend.request('ana', { amount: 4, purpose: 'More', serves: ['business:P2'], growth: g.id }), /has 3 EUR left today/);
-  assert.equal(h.spend.request('ana', { amount: 5, purpose: 'A tool', serves: ['business:P2'] }).granted, true, 'her own limit is untouched');
+  assert.equal(spend({ amount: 5, purpose: 'A tool' }).status, 'granted', 'her own limit is untouched');
   assert.equal(h.growth.reserved(), 3);
   const owner = h.spend.request(OWNER, { amount: 131, purpose: 'Ads', serves: ['business:P2'] });
   assert.equal(owner.granted, false);
@@ -113,7 +121,7 @@ test('funds follow the money: they close when the extra profit stops, and the gr
   for (let w = 0; w < 8; w++) week(h, clock, usual);
   week(h, clock, rise);
   const g = h.growth.get(week(h, clock, rise).find(e => e.event === 'flagged').growth);
-  h.understand.save('ana', analysis({ finding: g.finding }));
+  meet(h, 'analysis', h.understand.save('ana', analysis({ finding: g.finding })).id);
   assert.deepEqual(week(h, clock, rise).map(e => e.event), ['funded'], 'week 10 judged: weeks 9 and 10 brought extra profit');
   assert.deepEqual(week(h, clock, usual).map(e => e.event), [], 'week 11 judged: it was a rise week too');
   assert.deepEqual(week(h, clock, usual).map(e => e.event), ['fund_closed'], 'week 12 judged: no extra profit');
@@ -146,12 +154,13 @@ test('spending from a fund waits for the owner where the level allows no spendin
   for (let w = 0; w < 8; w++) week(h, clock, usual);
   week(h, clock, rise);
   const g = h.growth.get(week(h, clock, rise).find(e => e.event === 'flagged').growth);
-  h.understand.save('ana', analysis({ finding: g.finding }));
+  meet(h, 'analysis', h.understand.save('ana', analysis({ finding: g.finding })).id);
   week(h, clock, rise);
   const r = h.spend.request('ana', { amount: 10, purpose: 'Guest recipes', serves: ['business:P2'], growth: g.id });
   assert.equal(r.granted, false);
-  assert.match(r.reasons[0], /At level 0 \(New\) all spending waits for the owner, from growth funds too/);
+  meet(h, 'spend', r.id);
   const approval = h.approvals.list({ status: 'pending' }).find(x => x.subject === r.id);
+  assert.match(approval.reasons[0], /At level 0 \(New\) all spending waits for the owner, from growth funds too/);
   assert.match(approval.summary, /from growth-1's fund/);
   assert.equal(h.growth.reserved(), 15, 'not granted yet: still set aside');
   h.approvals.decide(OWNER, approval.id, 'approve');

@@ -65,7 +65,11 @@ function runChannel(c, rnd) {
     for (const e of h.data.ingest(OWNER, 'shop', rows).growth || []) {
       if (e.event === 'flagged') {
         flagged.push(w);
-        h.understand.save('ana', { ...ANALYSIS, finding: h.growth.get(e.growth).finding });
+        const a = h.understand.save('ana', { ...ANALYSIS, finding: h.growth.get(e.growth).finding });
+        /* The analysis counts once its meeting clears. ana is the only agent, so it clears when ana has
+           sealed twice. */
+        h.meeting.seal('ana', a.meeting, { stance: 'support', reason: 'The weekly numbers show it.' });
+        h.meeting.reseal('ana', a.meeting);
         /* The research can open the fund at once, when the money already shows it. */
         if (h.growth.get(e.growth).status === 'funded') funded.push(w);
       }

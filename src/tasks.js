@@ -1,6 +1,6 @@
 /* Work items. A task names the requirements or preferences it serves, and is finished with a result
    for the check of every requirement it serves. Only the owner can report a check done by a person. */
-import { need, clean, list, OWNER } from './util.js';
+import { need, clean, list, OWNER, SYSTEM } from './util.js';
 import { BINDING } from './pve.js';
 
 const RESULTS = ['pass', 'fail', 'not_run'];
@@ -40,12 +40,15 @@ export class Tasks {
     });
   }
 
-  /** checks: [{ ref, result: pass | fail | not_run, evidence, checkedBy: agent | automated | person }] */
+  /** checks: [{ ref, result: pass | fail | not_run, evidence, checkedBy: agent | automated | person }]
+      A task an agent finishes goes through a meeting first: the other agents look at the checks and
+      their evidence before the result counts. */
   complete(actor, id, { checks, note } = {}) {
     this.h.requireActor(actor);
     return this.h.store.tx(() => {
       const t = this.get(id);
       need(t.status !== 'verified', `${id} is already verified.`, 'conflict');
+      need(t.status !== 'reviewing', `${id} is in its meeting. Finish it again only if the meeting blocks it.`, 'conflict');
       const given = list(checks);
       const binding = t.serves.filter(r => BINDING.has(this.h.pve.resolve(r)?.section));
       const out = [];
@@ -62,12 +65,55 @@ export class Tasks {
       }
       t.checks = out;
       t.note = clean(note, 2000);
-      t.status = out.some(c => c.result === 'fail') ? 'failed' : out.some(c => c.result === 'not_run') ? 'unverified' : 'verified';
+      const status = out.some(c => c.result === 'fail') ? 'failed' : out.some(c => c.result === 'not_run') ? 'unverified' : 'verified';
       t.completedAt = this.h.now();
       t.completedBy = actor;
+      if (actor === OWNER) {
+        t.status = status;
+        delete t.outcome;
+        this.h.store.put('task', id, t, this.h.now());
+        this.h.log(actor, 'task.completed', id, { status });
+        return t;
+      }
+      t.status = 'reviewing';
+      t.outcome = status;
       this.h.store.put('task', id, t, this.h.now());
-      this.h.log(actor, 'task.completed', id, { status: t.status });
-      return t;
+      this.h.log(actor, 'task.completed', id, { status: 'reviewing', outcome: status });
+      this.h.meeting.supersede('task', id, `${id} was finished again, so a new meeting reviews that.`);
+      const round = this.h.meeting.convene('task', id);
+      return { ...t, meeting: round.id, note: `Every agent looks at your checks and evidence in ${round.id}. When it clears, ${id} is ${status}.` };
     });
+  }
+
+  /** What a meeting on a finished task is about. */
+  forMeeting(id) {
+    const t = this.get(id);
+    const checks = (t.checks || []).map(c => `${c.ref} ${c.result}${c.evidence ? ` (${c.evidence})` : ''}`).join('; ');
+    return {
+      by: t.completedBy,
+      question: `Is ${t.id} done as reported? "${t.title}": ${t.outcome}.`,
+      context: `${checks ? `Checks: ${checks}.` : 'No binding checks.'}${t.note ? ` Note: ${t.note}` : ''}`,
+    };
+  }
+
+  /** Its meeting cleared: the result counts. */
+  goAhead(id) {
+    const t = this.get(id);
+    if (t.status !== 'reviewing' && t.status !== 'disputed') return t;
+    const done = { ...t, status: t.outcome };
+    delete done.outcome;
+    this.h.store.put('task', id, done, this.h.now());
+    this.h.log(SYSTEM, 'task.reviewed', id, { status: done.status });
+    return done;
+  }
+
+  /** A finished task its meeting blocked (disputed), cancelled or couldn't carry on (open again). */
+  mark(id, status, note) {
+    const t = this.get(id);
+    if (t.status !== 'reviewing' && t.status !== 'disputed') return t;
+    const done = { ...t, status, ...(note ? { note } : {}) };
+    if (status === 'open') delete done.outcome;
+    this.h.store.put('task', id, done, this.h.now());
+    return done;
   }
 }

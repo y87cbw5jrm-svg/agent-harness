@@ -48,6 +48,37 @@ export class Harness {
       approve: a => this.experiments.approveLaunch(a),
       reject: (a, note) => this.experiments.rejectLaunch(a, note),
     });
+    /* Every kind of agent work goes through a meeting before it counts (meeting.js). */
+    this.meeting.on('analysis', {
+      describe: id => this.understand.forMeeting(id),
+      cleared: round => this.understand.cleared(round.work.id),
+    });
+    this.meeting.on('experiment', {
+      describe: id => this.experiments.forMeeting(id),
+      revision: id => this.experiments.get(id).revision || 1,
+      voided: round => this.experiments.withdrawn(round.work.id, round.note),
+    });
+    this.meeting.on('proposal', {
+      describe: id => this.pve.forMeeting(id),
+      cleared: round => this.pve.goAhead(round.work.id, round),
+      blocked: round => this.pve.markProposal(round.work.id, 'blocked'),
+      voided: round => this.pve.markProposal(round.work.id, 'withdrawn', round.note),
+      failed: (round, message) => this.pve.markProposal(round.work.id, 'failed', message),
+    });
+    this.meeting.on('spend', {
+      describe: id => this.spend.forMeeting(id),
+      cleared: round => this.spend.goAhead(round.work.id, round),
+      blocked: round => this.spend.mark(round.work.id, 'blocked'),
+      voided: round => this.spend.mark(round.work.id, 'withdrawn', round.note),
+      failed: (round, message) => this.spend.mark(round.work.id, 'refused', message),
+    });
+    this.meeting.on('task', {
+      describe: id => this.tasks.forMeeting(id),
+      cleared: round => this.tasks.goAhead(round.work.id),
+      blocked: round => this.tasks.mark(round.work.id, 'disputed'),
+      voided: round => this.tasks.mark(round.work.id, 'open', round.note),
+    });
+
     this.approvals.on('spend', {
       approve: a => {
         const s = this.store.get('spend', a.subject);
@@ -151,9 +182,12 @@ export class Harness {
     need(agent, `There is no agent "${id}".`, 'not_found');
     if (status !== undefined) { need(['active', 'suspended'].includes(status), 'status is active or suspended.'); agent.status = status; }
     if (maxLevel !== undefined) { need(maxLevel === null || (Number.isInteger(maxLevel) && maxLevel >= 0), 'maxLevel is a level number, or null for no cap.'); agent.maxLevel = maxLevel; }
-    this.store.put('agent', id, agent, this.now());
-    this.log(OWNER, 'agent.changed', id, { status: agent.status, maxLevel: agent.maxLevel });
-    return agent;
+    return this.store.tx(() => {
+      this.store.put('agent', id, agent, this.now());
+      this.log(OWNER, 'agent.changed', id, { status: agent.status, maxLevel: agent.maxLevel });
+      if (agent.status === 'suspended') this.meeting.sweep();
+      return agent;
+    });
   }
 
   requireOwner(actor, message) {
@@ -239,15 +273,19 @@ export class Harness {
         approvals: this.approvals.list({ status: 'pending' }).map(a => ({ id: a.id, type: a.type, summary: a.summary, requestedBy: a.requestedBy, reasons: a.reasons })),
         agents: this.agents().map(a => (a.status === 'active' ? { ...this.autonomy.level(a.id), status: a.status } : { agent: a.id, status: a.status })),
         rounds: this.meeting.list(OWNER).filter(r => ['round1', 'round2', 'answered'].includes(r.state)),
+        blockedWork: this.meeting.list(OWNER).filter(r => r.review === 'blocked' && r.state === 'answered')
+          .map(r => ({ meeting: r.id, work: `${r.work.kind} ${r.work.id}`, by: r.work.by, next: `Read the findings: harness meeting ${r.id}. To let it go on anyway: harness overrule ${r.id} --note "why"` })),
       };
     }
+    const mine = this.meeting.list(actor);
     return {
       ...base,
       you: this.autonomy.level(actor),
-      waitingForYou: this.meeting.list(actor).filter(r => r.waitingForYou),
+      waitingForYou: mine.filter(r => r.waitingForYou),
+      yourBlockedWork: mine.filter(r => r.review === 'blocked' && r.state === 'answered' && r.work.by === actor).map(r => ({ meeting: r.id, work: `${r.work.kind} ${r.work.id}` })),
       yourRequests: this.approvals.list({ status: 'pending' }).filter(a => a.requestedBy === actor).map(a => ({ id: a.id, type: a.type, summary: a.summary, reasons: a.reasons })),
       alwaysOwner: ALWAYS_OWNER,
-      next: 'Seal any rounds waiting for you first. Then research flagged organic growth: no money moves until an analysis answers its finding, and a funded growth has money set aside for it. Then work on open findings and gaps: every task, experiment and euro must serve an item in the PvE. Only real-world data from the owner’s sources counts as progress, and profit is the gold standard.',
+      next: 'Meetings waiting for you come first: seal your opinion and findings, then answer the findings on your own work. Every analysis, test design, PvE change, spending request and finished task of yours counts only once its meeting has cleared; if most of the others object, redo it. Then research flagged organic growth: no money moves until an analysis answers its finding and that analysis clears its meeting. Then work on open findings and gaps: every task, experiment and euro must serve an item in the PvE. Only real-world data from the owner’s sources counts as progress, and profit is the gold standard.',
     };
   }
 }

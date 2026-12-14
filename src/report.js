@@ -1,19 +1,24 @@
 /* The owner's view as one static HTML page. It opens with profit, the gold standard, and the sources it
-   comes from; then organic growth, what waits for you, the agents and their levels, the PvEs with their
-   gaps, experiments, forecast rounds, findings and recent activity. */
-import { OWNER, money, perUnit } from './util.js';
+   comes from; then organic growth, what waits for you (blocked work included), the agents and their
+   levels, the PvEs with their gaps, experiments, the meetings on the agents' work, findings and recent
+   activity. */
+import { OWNER, money, perUnit, opinions, plural } from './util.js';
 import { formatMetric } from './pve.js';
-import { EVIDENCE_KINDS } from './meeting.js';
+import { EVIDENCE_KINDS, WORK } from './meeting.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const num = (x, d = 3) => (x == null || !Number.isFinite(x) ? '–' : x.toFixed(d));
 const when = iso => esc(String(iso || '').replace('T', ' ').slice(0, 16));
 const GAP = { no_check: ['No check', 'amber'], no_work: ['No work', 'grey'], untraced: ['Untraced', 'amber'], failing: ['Failing', 'red'] };
 const STATE = {
-  draft: 'grey', underpowered: 'amber', awaiting_approval: 'amber', running: 'blue', paused: 'amber', concluded: 'green', undecided: 'amber', stopped: 'red',
+  draft: 'grey', withdrawn: 'grey', underpowered: 'amber', awaiting_approval: 'amber', running: 'blue', paused: 'amber', concluded: 'green', undecided: 'amber', stopped: 'red',
   round1: 'blue', round2: 'blue', answered: 'blue', resolved: 'green', void: 'grey',
   flagged: 'amber', researched: 'blue', funded: 'green', faded: 'grey', closed: 'grey',
 };
+const VERDICT = { answers: 'blue', cleared: 'green', blocked: 'red', overruled: 'amber' };
+const VERDICT_LABEL = { answers: 'author answers', cleared: 'cleared', blocked: 'blocked', overruled: 'overruled' };
+const STANCE = { support: 'for', change: 'for after changes', object: 'against' };
+const MEETINGS_SHOWN = 30;
 const badge = (label, tone = 'grey') => `<span class="badge ${tone}">${esc(label)}</span>`;
 
 const CSS = `
@@ -25,7 +30,7 @@ h2{font-size:19px;margin:36px 0 12px}h3{font-size:16px;margin:0 0 6px}p{margin:6
 .banner{background:#fbe9e7;border:1px solid #f1c4bf;color:var(--red);border-radius:12px;padding:12px 16px;margin:14px 0;font-weight:600}
 .badge{display:inline-block;font-size:12px;font-weight:600;border-radius:999px;padding:1px 9px;margin-right:6px;border:1px solid currentColor;white-space:nowrap}
 .badge.grey{color:var(--mut)}.badge.blue{color:var(--blue)}.badge.green{color:var(--green)}.badge.amber{color:var(--amber)}.badge.red{color:var(--red)}
-.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:14px}th,td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+details{margin-top:8px}summary{cursor:pointer}.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:14px}th,td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--line);vertical-align:top}
 th{font-weight:600;color:var(--mut);font-size:12px;text-transform:uppercase;letter-spacing:.04em}td.n{font-variant-numeric:tabular-nums;white-space:nowrap}
 ul{margin:6px 0;padding-left:20px}li{margin:3px 0}code{font:13px ui-monospace,SFMono-Regular,Menlo,monospace;background:#efede8;border-radius:5px;padding:1px 5px}
 .item{padding:8px 0;border-top:1px solid var(--line)}.item:first-child{border-top:0}.id{font:600 13px ui-monospace,Menlo,monospace;color:var(--mut);margin-right:6px}
@@ -53,6 +58,7 @@ export function renderReport(h) {
   const gapsOf = new Map(trace.items.map(i => [i.ref, i.gaps]));
   const experiments = h.store.all('experiment');
   const rounds = h.store.all('round');
+  const blocked = rounds.filter(r => r.review && r.review.status === 'blocked' && r.state === 'answered');
   const findings = h.understand.findings();
   const analyses = h.store.all('analysis');
   const events = h.store.events({ limit: 40 });
@@ -65,14 +71,14 @@ export function renderReport(h) {
   const parts = [];
 
   parts.push(`<header><p class="eyebrow">Harness · the owner's view</p><h1>${esc(ws.name)}</h1>
-  <p class="mut">Generated ${when(h.now())} UTC. ${agents.length} agents · ${h.pve.all().length} PvEs · ${experiments.length} experiments · ${rounds.length} forecast rounds.</p>
+  <p class="mut">Generated ${when(h.now())} UTC. ${agents.length} agents · ${h.pve.all().length} PvEs · ${experiments.length} experiments · ${rounds.length} meetings.</p>
   ${stop.on ? `<div class="banner">Stopped since ${when(stop.at)}: ${esc(stop.reason)}. Nothing launches or spends until you run <code>harness resume</code>.</div>` : ''}
   <div class="grid">
     <div class="card stat"><b>${m.measured ? money(m.profit, cur) : 'Unknown'}</b><span class="mut">profit, last ${m.days} days</span></div>
-    <div class="card stat"><b>${approvals.length}</b><span class="mut">waiting for you</span></div>
+    <div class="card stat"><b>${approvals.length + blocked.length}</b><span class="mut">waiting for you</span></div>
     <div class="card stat"><b>${experiments.filter(e => e.status === 'running').length}</b><span class="mut">experiments running</span></div>
     <div class="card stat"><b>${trace.gaps.length}</b><span class="mut">PvE items with gaps</span></div>
-    <div class="card stat"><b>${team.resolved ? `${team.round2BeatRound1} of ${team.resolved}` : '–'}</b><span class="mut">rounds where talking helped</span></div>
+    <div class="card stat"><b>${team.resolved ? `${team.round2BeatRound1} of ${team.resolved}` : '–'}</b><span class="mut">forecasts where talking helped</span></div>
   </div></header>`);
 
   parts.push(`<section><h2>Profit</h2><div class="card">
@@ -104,12 +110,16 @@ export function renderReport(h) {
     ${channels.map(c => `<tr><td>${esc(c.channel)}</td><td>${c.kind === 'unknown' ? badge('no class yet', 'amber') : esc(c.kind)}${c.setBy === OWNER ? ' <span class="sub">(set by you)</span>' : ''}</td><td class="n">${c.rows.toLocaleString('en-US')}</td></tr>`).join('')}</tbody></table>
     <p class="sub">Only organic channels are watched, and you decide which: <code>harness channel &lt;name&gt; organic|paid</code>. A flag needs research before money moves. Then ${Math.round(h.policy().reinvest * 100)}% of the extra profit goes back into the channel, once it stands out from the usual swing two weeks running, within ${Math.round(h.policy().growthShare * 100)}% of the business budget.</p></div>` : ''}</section>`);
 
-  parts.push(`<section><h2>Waiting for you</h2>${approvals.length ? approvals.map(a => `<div class="card">
+  parts.push(`<section><h2>Waiting for you</h2>${approvals.map(a => `<div class="card">
     <p>${badge(a.type.replace('_', ' '), 'amber')}<b>${esc(a.summary)}</b></p>
     <p class="sub">Asked by ${esc(a.requestedBy)}, ${when(a.createdAt)}</p>
     <ul>${a.reasons.map(r => `<li>${esc(r)}</li>`).join('')}</ul>
-    <p class="sub"><code>harness approve ${esc(a.id)}</code> or <code>harness reject ${esc(a.id)} --note "…"</code></p></div>`).join('')
-    : '<p class="mut">Nothing. The agents are working within what they may do alone.</p>'}</section>`);
+    <p class="sub"><code>harness approve ${esc(a.id)}</code> or <code>harness reject ${esc(a.id)} --note "…"</code></p></div>`).join('')}
+    ${blocked.map(r => `<div class="card"><p>${badge('blocked', 'red')}<b>${esc(WORK[r.work.kind])} ${esc(r.work.id)} by ${esc(r.work.by)}</b> <span class="id">${esc(r.id)}</span></p>
+    <p class="sub">${esc(r.question)}</p>
+    <p>${r.review.tally.object} of the ${plural(r.review.reviewers, 'other agent')} object, so it stopped. ${esc(r.work.by)} can redo it with their findings in mind; you can let it go on anyway.</p>
+    <p class="sub"><code>harness meeting ${esc(r.id)}</code> for every opinion and finding · <code>harness overrule ${esc(r.id)} --note "…"</code></p></div>`).join('')}
+    ${approvals.length || blocked.length ? '' : '<p class="mut">Nothing. The agents are working within what they may do alone.</p>'}</section>`);
 
   parts.push(`<section><h2>Agents</h2><div class="card scroll"><table><thead><tr><th>Agent</th><th>Model</th><th>Level</th><th>Scored</th><th>Brier, sealed</th><th>Skill</th><th>Skill, proven</th><th>Skill after reveal</th><th>Alone, per day</th></tr></thead><tbody>
     ${agents.map(a => {
@@ -149,11 +159,35 @@ export function renderReport(h) {
       ${v.advice ? `<p>${badge('advice', 'amber')}${esc(v.advice)}</p>` : ''}${v.stop ? `<p>${badge('stopped', 'red')}${esc(v.stop.reason)}</p>` : ''}${progress}${result}</div>`;
   }).join('') : '<p class="mut">None yet.</p>'}</section>`);
 
-  parts.push(`<section><h2>Forecast rounds</h2>${rounds.length ? `<div class="card scroll"><table><thead><tr><th>Question</th><th>State</th><th>Round 1 → 2</th><th>Outcome</th><th>Group Brier 1 → 2</th></tr></thead><tbody>
-    ${rounds.slice().reverse().map(r => `<tr><td>${esc(r.question)}<div class="sub">${esc(r.id)}${r.link ? ` · ${esc(r.link.experiment)} ${esc(r.link.resolvesWhen)}` : ''}</div></td>
-      <td>${badge(r.state, STATE[r.state])}</td><td class="n">${r.answer ? `${(r.answer.round1 * 100).toFixed(0)}% → ${(r.answer.round2 * 100).toFixed(0)}%` : '–'}</td>
-      <td>${r.state === 'resolved' ? (r.outcome ? 'yes' : 'no') : '–'}</td><td class="n">${r.groupScore ? `${num(r.groupScore.round1)} → ${num(r.groupScore.round2)}` : '–'}</td></tr>`).join('')}</tbody></table>
-    <p class="sub">Evidence kinds: ${Object.values(EVIDENCE_KINDS).map(esc).join(', ')}. Agents see each other's arguments without names.</p></div>` : '<p class="mut">None yet.</p>'}</section>`);
+  const meetingCard = r => {
+    const v = h.meeting.view(OWNER, r.id);
+    const rev = v.review;
+    const gone = v.state === 'void';
+    const label = gone ? (v.replaced ? 'replaced' : 'cancelled') : rev ? VERDICT_LABEL[rev.status] : v.state;
+    const tone = gone ? 'grey' : rev ? VERDICT[rev.status] : STATE[v.state];
+    const what = v.work ? `${esc(WORK[v.work.kind])} ${esc(v.work.id)} by ${esc(v.work.by)}${v.work.revision ? `, revision ${v.work.revision}` : ''}` : 'A forecast';
+    const facts = [
+      what,
+      rev ? `${gone ? `${VERDICT_LABEL[rev.status]} before that: ` : ''}${esc(opinions(rev.opinions))}, of ${plural(rev.reviewers, 'other agent')}` : v.waitingOn ? `waiting for ${esc(v.waitingOn.join(', ') || 'nobody')}` : null,
+      v.answer ? `forecast ${v.answer.round1}% → ${v.answer.round2}%` : null,
+      v.outcome ? `outcome ${v.outcome}${v.groupScore ? `, group Brier ${num(v.groupScore.round1)} → ${num(v.groupScore.round2)}` : ''}` : null,
+    ].filter(Boolean);
+    const findingsList = (v.findings || []).map(f => `<li>${badge(f.importance, f.importance === 'major' ? 'amber' : 'grey')}${esc(f.text)}
+      <span class="sub">${[f.byAuthor ? 'by the author' : null, f.agreed ? `${f.agreed} agree` : null, f.ref ? esc(f.ref) : null].filter(Boolean).join(' · ')}</span>
+      ${f.answer ? `<div class="sub">${f.answer.action === 'changed' ? 'Changed' : 'Kept'}: ${esc(f.answer.note)}</div>` : ''}</li>`).join('');
+    const opinionsList = (v.round1 || []).map(e => `<li>${e.stance ? `<b>${STANCE[e.stance]}</b>` : ''}${e.probability != null ? ` ${e.probability}%` : ''}${e.author ? ' (the author)' : ''}: ${esc(e.reason)}</li>`).join('');
+    return `<div class="card"><p>${badge(label, tone)}<b>${esc(v.question)}</b> <span class="id">${esc(v.id)}</span></p>
+      <p class="sub">${facts.join(' · ')}</p>
+      ${opinionsList ? `<details${(v.round1 || []).some(e => e.stance && e.stance !== 'support') ? ' open' : ''}><summary class="sub">${plural(v.round1.length, 'opinion')}, without names</summary><ul>${opinionsList}</ul></details>` : ''}
+      ${findingsList ? `<p class="sub" style="margin-top:8px">Findings${rev && rev.status === 'answers' && rev.toAnswer ? `: ${plural(rev.toAnswer, 'answer')} to come` : ''}</p><ul>${findingsList}</ul>` : ''}
+      ${rev && rev.note ? `<p class="sub">${esc(rev.note)}</p>` : ''}${v.note ? `<p class="sub">${esc(v.note)}</p>` : ''}</div>`;
+  };
+  const recent = rounds.slice().reverse().slice(0, MEETINGS_SHOWN);
+  parts.push(`<section><h2>Meetings</h2>
+    <p class="mut">Every piece of work an agent hands in goes to a meeting of all the agents before it counts: each seals an opinion and findings, sees the others' without names, and seals again. If most of the others object, the work stops. Otherwise the author answers every finding.</p>
+    ${recent.length ? recent.map(meetingCard).join('') : '<p class="mut">None yet.</p>'}
+    ${rounds.length > recent.length ? `<p class="sub">And ${plural(rounds.length - recent.length, 'earlier meeting')}: <code>harness meetings</code>.</p>` : ''}
+    ${rounds.length ? `<p class="sub">Evidence kinds: ${Object.values(EVIDENCE_KINDS).map(esc).join(', ')}.</p>` : ''}</section>`);
 
   parts.push(`<section><h2>Findings and analyses</h2>${findings.length ? findings.slice().reverse().map(f => `<div class="card"><p>${badge(f.kind, f.kind === 'guardrail' ? 'red' : f.kind === 'result' || f.kind === 'growth' ? 'green' : 'blue')}${esc(f.summary)}</p>
     <p class="sub">${esc(f.id)} · ${when(f.createdAt)} · ${f.analyses && f.analyses.length ? `analysed in ${f.analyses.map(esc).join(', ')}` : 'not analysed yet'}</p></div>`).join('') : '<p class="mut">No findings yet.</p>'}
@@ -165,7 +199,7 @@ export function renderReport(h) {
     ${events.map(e => `<tr><td class="n">${when(e.at)}</td><td>${esc(e.actor)}</td><td>${esc(e.type)}</td><td>${esc(e.subject)}</td></tr>`).join('')}</tbody></table>
     <p class="sub">The full log is append-only: <code>harness log</code>.</p></div></section>`);
 
-  parts.push(`<footer>Approve or reject with <code>harness approve</code> and <code>harness reject</code>. Stop everything with <code>harness stop "reason"</code>.</footer>`);
+  parts.push(`<footer>Approve or reject with <code>harness approve</code> and <code>harness reject</code>. Overrule a blocked meeting with <code>harness overrule</code>. Stop everything with <code>harness stop "reason"</code>.</footer>`);
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(ws.name)} · Harness</title><style>${CSS}</style></head><body><main>${parts.join('\n')}</main></body></html>\n`;
 }

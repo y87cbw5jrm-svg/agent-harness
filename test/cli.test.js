@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { ROOT } from './helpers.js';
+import { ROOT, workspace, designTest } from './helpers.js';
 
 test('the owner’s command line, end to end', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-cli-'));
@@ -104,6 +104,43 @@ test('organic growth on the command line: channels, a flag from an import, and t
     assert.match(run('channel', 'referral', 'paid').out, /referral is paid\. Closed: growth-1\./);
     assert.match(run('channel', 'referral', 'free').err, /organic or paid/);
     assert.match(run('help').out, /harness channel list \| <name> organic\|paid/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('meetings on the command line: every opinion and finding without names, and the owner’s overrule', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-cli-'));
+  const file = path.join(dir, 'harness.db');
+  const run = (...args) => {
+    const r = spawnSync(process.execPath, [path.join(ROOT, 'bin', 'harness.js'), ...args, '--db', file], { cwd: dir, encoding: 'utf8' });
+    return { code: r.status, out: r.stdout, err: r.stderr };
+  };
+  try {
+    const { h } = workspace({ path: file });
+    designTest(h, 'ana');
+    h.meeting.seal('ana', 'round-1', { stance: 'support', reason: 'My design.', probability: 60 });
+    h.meeting.seal('ben', 'round-1', { stance: 'object', reason: 'Too small a change to show.', probability: 30, findings: [{ text: 'The copy barely differs from the control.', importance: 'major' }] });
+    h.meeting.seal('cas', 'round-1', { stance: 'object', reason: 'The same doubt.', probability: 35 });
+    for (const a of ['ana', 'ben', 'cas']) h.meeting.reseal(a, 'round-1', { probability: 40 });
+    h.close();
+
+    assert.match(run('status').out, /Blocked by the other agents \(1\):\n {2}round-1 {2}experiment exp-1 by ana\. Read the findings: harness meeting round-1\. To let it go on anyway: harness overrule round-1 --note "why"/);
+    assert.match(run('meetings').out, /^round-1 +answered +test design exp-1 by ana: blocked$/m);
+    const shown = run('meeting', 'round-1').out;
+    assert.match(shown, /^round-1 {2}answered {2}test design exp-1 by ana, revision 1\nShould exp-1, "Guided first week", run as designed\? And will version B \(Guided first week\) win\?/);
+    assert.match(shown, /\(the author\) {2}for, 60%: My design\./);
+    assert.match(shown, /Findings:\n {2}[0-9a-f]+-1 {2}major: The copy barely differs from the control\./);
+    assert.match(shown, /Verdict: blocked\. 0 for, 0 for after changes, 2 against, of 2 other agents\./);
+    assert.doesNotMatch(shown, /\bben\b|\bcas\b/, 'no names before the meeting is over');
+    assert.equal(run('report', '--out', 'report.html').code, 0);
+    const html = fs.readFileSync(path.join(dir, 'report.html'), 'utf8');
+    assert.match(html, /<h2>Waiting for you<\/h2>.*badge red">blocked<\/span><b>test design exp-1 by ana<\/b>.*harness overrule round-1 --note/s);
+    assert.match(html, /<h2>Meetings<\/h2>.*badge amber">major<\/span>The copy barely differs from the control\./s);
+    assert.match(run('overrule', 'round-1').err, /^harness overrule <meeting-id> --note "why": the agents read your reason\./, 'an overrule says why');
+    assert.match(run('overrule', 'round-1', '--note', 'I want to learn from it anyway.').out, /^round-1: overruled\. experiment exp-1 goes on\.$/m);
+    assert.match(run('meeting', 'round-1').out, /Verdict: overruled\. 0 for, 0 for after changes, 2 against, of 2 other agents\. I want to learn from it anyway\./);
+    assert.doesNotMatch(run('status').out, /Blocked by the other agents/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

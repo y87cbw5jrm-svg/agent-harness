@@ -41,6 +41,11 @@ export function runTest(truth, rnd, { baseline = 5, mde = 1.5, traffic = 600, pr
     pve: 'business', title: 'Test', hypothesis: 'B converts more trial users.',
     variants: [{ name: 'A' }, { name: 'B' }], objective: 'P1', baseline, mde, dailyTraffic: traffic,
   });
+  /* The design goes to its meeting before it launches. ana is the only agent here, so nobody else reviews
+     it: the meeting clears once ana has sealed twice. It doesn't touch the statistics. */
+  const round = h.meeting.about('experiment', e.id).id;
+  h.meeting.seal('ana', round, { stance: 'support', reason: 'The benchmark’s design.', probability: 50 });
+  h.meeting.reseal('ana', round, { probability: 50 });
   h.experiments.launch('ana', e.id);
   const sum = { A: { n: 0, x: 0 }, B: { n: 0, x: 0 } };
   let out = null, peek = null, day = 0;

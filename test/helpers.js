@@ -52,6 +52,30 @@ export function designTest(h, actor = 'ana', overrides = {}) {
   });
 }
 
+/** Runs the meeting on a piece of work to its end. Every agent it waits for seals an opinion (stance, or
+    stances[agent]) with findings[agent] and, when it forecasts, probs[agent] or p; round 2 repeats round
+    1; the author answers every finding with `answer` (none when answer is null). Returns the meeting as
+    the owner sees it. */
+export function meet(h, kind, id, { stance = 'support', stances = {}, p = 50, probs = {}, findings = {}, answer = 'kept' } = {}) {
+  const round = h.meeting.about(kind, id);
+  for (const a of h.meeting.waitingOn(round)) {
+    h.meeting.seal(a, round.id, { stance: stances[a] || stance, reason: `${a} read it through.`, probability: probs[a] ?? p, findings: findings[a] || [] });
+  }
+  for (const a of h.meeting.waitingOn(h.meeting.get(round.id))) h.meeting.reseal(a, round.id, { probability: probs[a] ?? p });
+  const r = h.meeting.get(round.id);
+  if (answer && r.review && r.review.status === 'answers') {
+    h.meeting.answer(r.work.by, r.id, { answers: r.review.toAnswer.map(f => ({ finding: f, action: answer, note: 'Noted, thank you.' })) });
+  }
+  return h.meeting.view(OWNER, round.id);
+}
+
+/** designTest, then its meeting: everyone supports the design, forecasting as `meeting` says (see meet). */
+export function readyTest(h, actor = 'ana', overrides = {}, meeting = {}) {
+  const e = designTest(h, actor, overrides);
+  if (h.meeting.about('experiment', e.id)) meet(h, 'experiment', e.id, meeting);
+  return h.experiments.view(actor, e.id);
+}
+
 /** The owner's data for a running test, one day at a time, until the test ends: per version, analytics
     counts for paid/trial, refunds/paid and complaints/paid, and a payment for each paying unit (minus a
     refund for each refund) from the payments source. Payments come in first, then the day's counts.

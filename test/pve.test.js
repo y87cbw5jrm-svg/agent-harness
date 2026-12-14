@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parseMetric, formatMetric, isRate, meets, classifyChange, fromMarkdown, toMarkdown, normalizeDoc } from '../src/pve.js';
 import { OWNER } from '../src/harness.js';
-import { workspace, BUSINESS_MD, ROOT } from './helpers.js';
+import { workspace, meet, BUSINESS_MD, ROOT } from './helpers.js';
 
 const withoutHeader = md => md.split('\n').filter(l => !l.startsWith('<!-- harness:')).join('\n').trim();
 
@@ -71,10 +71,14 @@ test('who may change what', () => {
     requirements: [{ text: 'Trial users make a plan on day one.', check: 'Share of trials with a plan on day one.', serves: ['business:P1'] }],
     preferences: [{ text: 'More trial users pay.', metric: 'paid/trial: increase', serves: ['business:P1'] }],
   };
-  // At level 0 an agent's new PvE waits for the owner.
-  const created = h.pve.propose('ana', { change: { op: 'create', doc: funnel }, reason: 'The weakest step is trial to paid.' });
+  // Every agent gives its opinion first. Then, at level 0, an agent's new PvE waits for the owner.
+  const proposed = h.pve.propose('ana', { change: { op: 'create', doc: funnel }, reason: 'The weakest step is trial to paid.' });
+  assert.equal(proposed.status, 'meeting');
+  assert.match(proposed.note, /opinion and findings in round-1 first/);
+  meet(h, 'proposal', proposed.id);
+  const created = h.pve.proposal(proposed.id);
   assert.equal(created.status, 'pending');
-  assert.match(created.note, /Waiting for the owner/);
+  assert.match(h.approvals.get(created.approval).summary, /The agents' meeting \(round-1\): 2 for, 0 for after changes, 0 against\.$/);
   h.approvals.decide(OWNER, created.approval, 'approve');
   assert.equal(h.pve.get('trial').parent, 'business');
 
@@ -85,7 +89,9 @@ test('who may change what', () => {
   // With pveLevel 0, agents tighten PvEs below the business one alone.
   h.setPolicy(OWNER, { pveLevel: 0 });
   const tighter = h.pve.propose('ben', { pve: 'trial', change: { op: 'add', section: 'requirements', item: { text: 'A plan within ten minutes.', check: 'Median time to the first plan.', serves: ['business:P1'] } }, reason: 'From the cohort data.' });
-  assert.equal(tighter.status, 'applied');
+  assert.equal(h.pve.get('trial').version, 1, 'nothing changes before the meeting');
+  meet(h, 'proposal', tighter.id);
+  assert.equal(h.pve.proposal(tighter.id).status, 'applied');
   assert.equal(h.pve.get('trial').version, 2);
 
   // Relaxing, objectives, scope and the business PvE stay with the owner at any level.
@@ -96,7 +102,8 @@ test('who may change what', () => {
     ['business', { op: 'add', section: 'requirements', item: { text: 'Answer support within a day.', check: 'Median reply time.' } }],
   ]) {
     const p = h.pve.propose('ben', { pve, change, reason: 'Testing the gate.' });
-    assert.equal(p.status, 'pending', `${pve} ${change.op} should wait`);
+    meet(h, 'proposal', p.id);
+    assert.equal(h.pve.proposal(p.id).status, 'pending', `${pve} ${change.op} should wait`);
   }
   // Agents can't write a PvE directly; the owner can.
   assert.throws(() => h.pve.put('ana', { id: 'x', title: 'x' }), /owner/);

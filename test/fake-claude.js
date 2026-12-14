@@ -1,6 +1,10 @@
 /* A stand-in for Claude in the app's tests: it reads the prompt the app sends and answers the way a
-   model would, as JSON. faults.lensMissing leaves a lens out of the first analysis, so the harness
-   refuses it and the app has to ask again. */
+   model would, as JSON. Faults:
+   - lensMissing leaves a lens out of the first analysis, so the harness refuses it and the app asks again.
+   - blockAnalysis: ben and cas object to the first analysis, wp-1.
+   - blockDesign: ana and cas object to a test design up to that revision (Infinity: always).
+   - urgentCopy: ben's design pushes with false urgency and keeps it in the meeting, so the launch
+     checks block it and ben has to rewrite it. */
 const text = input => (Array.isArray(input) ? input.map(t => t.content).join('\n\n') : String(input));
 
 const DRAFT = {
@@ -39,12 +43,21 @@ function analysis(lenses) {
   };
 }
 
-export function fakeClaude({ lensMissing = false } = {}) {
+const VERSIONS = [
+  { name: 'Control', description: 'The app as it is', copy: 'Plan your week in minutes.' },
+  { name: 'Guided week', description: 'A guided first plan on day one, with the price shown from the start', copy: 'Make your first plan now: it takes three minutes. €6 a month after the 14-day trial.' },
+];
+
+/* The finding ids listed in a prompt, "- finding <id> (major, yours, …)", with whether they are yours. */
+const listed = t => [...t.matchAll(/^- finding (\S+) \((major|minor)(, yours)?/gm)].map(m => ({ id: m[1], yours: !!m[3] }));
+
+export function fakeClaude({ lensMissing = false, blockAnalysis = false, blockDesign = 0, urgentCopy = false } = {}) {
   let analyses = 0;
   const calls = [];
   const inputs = [];
   async function answer(input) {
     const t = text(input);
+    const me = (t.match(/^You are (\w+)/) || [])[1];
     calls.push(t);
     inputs.push(input);
     if (t.includes('write its programme of requirements')) {
@@ -64,22 +77,64 @@ export function fakeClaude({ lensMissing = false } = {}) {
         objective: 'P1', baseline: 8, mde: 4, dailyTraffic: 100, maxDays: 28,
         variants: [
           { name: 'Control', description: 'The app as it is', copy: 'Plan your week in minutes.' },
-          { name: 'Guided week', description: 'A guided first plan on day one', copy: 'Make your first plan now: it takes three minutes.' },
+          { name: 'Guided week', description: 'A guided first plan on day one', copy: urgentCopy ? 'Hurry: make your first plan now. This offer ends tonight.' : 'Make your first plan now: it takes three minutes.' },
         ],
       };
     }
-    if (t.includes('seal your forecast')) {
-      const p = t.startsWith('You are ana') ? 30 : t.startsWith('You are ben') ? 45 : 20;
-      return { probability: p, reason: 'Guided onboarding often helps, but most tests end without a winner.', evidence: { kind: 'exp', source: 'experience' } };
+    if (t.includes('Task: round 1 of the meeting on the analysis')) {
+      const blocked = blockAnalysis && /meeting on the analysis wp-1,/.test(t) && me !== 'ana';
+      if (blocked) return { stance: 'object', reason: 'It assumes a cause no data supports yet.', findings: [{ text: 'Nothing here is measured: say which number would show the cause.', importance: 'major' }] };
+      if (me === 'ben') return { stance: 'support', reason: 'Clear explanations, each with its own test.', findings: [{ text: 'E2 could be tested on the pricing page alone.', importance: 'minor' }] };
+      if (me === 'cas') return { stance: 'change', reason: 'Fine, if refunds are watched as well.', findings: [{ text: 'A guided week could push people to pay who later ask for refunds.', importance: 'major', ref: 'R1' }] };
+      return { stance: 'support', reason: 'It is my analysis; the evidence is weak, as it says.', findings: [] };
     }
-    if (t.includes('round 2 of the Meeting round')) {
-      return { probability: t.startsWith('You are ben') ? 38 : 28, moved: 'none' };
+    if (t.includes('Task: round 1 of the meeting on the test design')) {
+      const p = me === 'ana' ? 30 : me === 'ben' ? 45 : 20;
+      const revision = Number((t.match(/", revision (\d+)\./) || [])[1] || 1);
+      if (revision <= blockDesign && me !== 'ben') {
+        return { stance: 'object', reason: 'The copy pushes people to start before they know the price.', findings: [{ text: 'Show the price in the guided version too.', importance: 'major', ref: 'business:R2' }], probability: p, evidence: { kind: 'exp', source: 'experience' } };
+      }
+      return {
+        stance: 'support', reason: 'Guided onboarding often helps, but most tests end without a winner.',
+        findings: me === 'cas' ? [{ text: 'Say the price in the guided version, so nobody is surprised later.', importance: 'minor', ref: 'R2' }] : [],
+        probability: p, evidence: { kind: 'exp', source: 'experience' },
+      };
+    }
+    if (t.includes('Task: seal your forecast in a meeting round')) {
+      return { probability: me === 'ben' ? 45 : 30, reason: 'Most tests end without a winner.', evidence: { kind: 'exp', source: 'experience' } };
+    }
+    if (t.includes('Task: round 2 of the meeting on the')) {
+      const against = /^Yours: entry \S+: against/m.test(t);
+      const theirs = listed(t).find(f => !f.yours);
+      return {
+        stance: against ? 'object' : 'support', agree: theirs ? [theirs.id] : [], moved: 'none',
+        ...(t.includes('Seal your forecast again too') ? { probability: me === 'ben' ? 38 : 28 } : {}),
+      };
+    }
+    if (t.includes('Task: round 2 of the meeting round')) {
+      return { probability: me === 'ben' ? 38 : 28, moved: 'none' };
+    }
+    if (t.includes('Task: answer the findings of the others on your')) {
+      const ids = listed(t).map(f => f.id);
+      if (t.includes('on your test design') && urgentCopy) {
+        return { answers: ids.map(id => ({ finding: id, action: 'kept', note: 'The price shows on the next screen.' })) };
+      }
+      if (t.includes('on your test design')) {
+        return { answers: ids.map(id => ({ finding: id, action: 'changed', note: 'The guided version now shows the price from the start.' })), revise: { hypothesis: 'If new users are guided to make a first plan, with the price shown from the start, then more of them pay. Traffic is a guess.', variants: VERSIONS } };
+      }
+      return { answers: ids.map((id, i) => ({ finding: id, action: i ? 'changed' : 'kept', note: i ? 'The test that follows counts refunds as a guardrail.' : 'Refunds are a guardrail of every test already.' })) };
+    }
+    if (t.includes('Task: revise your test design')) {
+      return { hypothesis: 'If new users are guided to make a first plan, with the price shown from the start, then more of them pay. Traffic is a guess.', variants: VERSIONS };
     }
     if (t.includes('plan the real-world work')) {
       return { tasks: [
         { title: 'Build the guided first week', plan: 'Design the day-one flow; test it with two people.', serves: ['business:P1'] },
         { title: 'Count trials and payments per version', plan: 'Tag each trial with its version; export daily.', serves: ['P1', 'business:R1'] },
       ] };
+    }
+    if (t.includes('Rewrite the versions so they pass')) {
+      return { variants: VERSIONS };
     }
     if (t.includes('ask to launch')) {
       return { dailySpend: 0, tracking: { cookies: false, consent: false, marketingEmail: false, emailOptIn: false }, audience: { minorsPossible: false }, ai: { customerFacing: false, disclosure: '' }, cancellation: 'same_way', fees: { shown: true } };

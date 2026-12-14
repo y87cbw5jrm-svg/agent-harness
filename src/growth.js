@@ -143,7 +143,7 @@ export class Growth {
   view(g) {
     const cur = this.h.policy().currency;
     const next = g.status === 'flagged'
-      ? `Research it: save an analysis that answers ${g.finding} (understand_save with finding "${g.finding}"). No money moves before that.`
+      ? this.researchNext(g)
       : g.status === 'researched' ? (g.fund && g.fund.note) || 'Funds open when the channel brings in clear extra profit, above its usual swing, two weeks running.'
         : g.status === 'funded' ? `Spend from it with spend_request and growth "${g.id}": ${money(this.left(g), cur)} left today.`
           : g.note || 'Closed.';
@@ -309,7 +309,17 @@ export class Growth {
 
   /* ---- research and funds ---- */
 
-  /** Called when an analysis answers a growth's finding. The research is done; funds may follow. */
+  /** What a flagged growth waits for: an analysis that answers its finding, then that analysis's meeting. */
+  researchNext(g) {
+    const f = this.h.store.get('finding', g.finding);
+    const last = f && f.analyses && f.analyses.length ? f.analyses[f.analyses.length - 1] : null;
+    const c = last ? this.h.meeting.check('analysis', last, { open: false }) : null;
+    if (c && !c.ok) return `${c.why} No money moves before it clears.`;
+    return `Research it: save an analysis that answers ${g.finding} (understand_save with finding "${g.finding}"). No money moves before that analysis clears its meeting.`;
+  }
+
+  /** Called when an analysis that answers a growth's finding counts: the owner's at once, an agent's
+      once its meeting clears. The research is done; funds may follow. */
   researched(finding, analysis) {
     const g = this.list().find(x => x.finding === finding.id);
     if (!g || g.status !== 'flagged') return null;

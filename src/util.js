@@ -65,6 +65,22 @@ export function dayOf(iso) {
   return String(iso).slice(0, 10);
 }
 
+/** Names in a sentence: "ana", "ana and ben", "ana, ben and cas". */
+export function and(names) {
+  return names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+}
+
+/** Text that ends like a sentence. */
+export function sentence(text) {
+  const t = String(text || '').trim();
+  return !t || /[.!?…]["”’)]?$/.test(t) ? t : `${t}.`;
+}
+
+/** The final opinions in a meeting's verdict ({ support, change, object }), in a few words. */
+export function opinions(t) {
+  return `${t.support} for, ${t.change} for after changes, ${t.object} against`;
+}
+
 export function plural(n, word, many = word + 's') {
   return `${n.toLocaleString('en-US')} ${n === 1 ? word : many}`;
 }

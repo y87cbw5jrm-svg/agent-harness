@@ -5,7 +5,8 @@ import { parseArgs } from 'node:util';
 import { Harness, HarnessError, OWNER, SOURCE_KINDS } from './harness.js';
 import { renderReport } from './report.js';
 import { formatMetric } from './pve.js';
-import { money } from './util.js';
+import { WORK } from './meeting.js';
+import { money, opinions, plural } from './util.js';
 
 const HELP = `harness: agents run the business, the owner's programme of requirements (PvE) decides what counts.
 
@@ -39,7 +40,10 @@ Your decisions
   harness approvals                            the queue
   harness approve <approval-id> [--note "…"]
   harness reject <approval-id> --note "…"
-  harness resolve <round-id> yes|no            score a forecast round that isn't linked to an experiment
+  harness overrule <meeting-id> --note "…"     let work go on that most of the other agents objected to
+  harness close <meeting-id>                   stop waiting for agents who haven't sealed (the round goes on without them)
+  harness cancel <meeting-id> --note "…"       cancel a meeting; the work in it is withdrawn
+  harness resolve <meeting-id> yes|no          score a forecast that isn't linked to an experiment
   harness abort <experiment-id> --note "…"     end an experiment without a decision
   harness stop "reason"                        pause every experiment and all launches and spending
   harness resume
@@ -47,7 +51,8 @@ Your decisions
                                                currency, requireProfit, reinvest, growthShare
 
 Looking
-  harness rounds | round <id> | experiments | experiment <id> | findings | log [--limit 30]
+  harness meetings | meeting <id>              every agent's opinion and findings on each piece of work, and the answers
+  harness experiments | experiment <id> | findings | log [--limit 30]
   harness report [--out report.html]           the owner's view as one HTML page
   harness demo [--out folder]                  a simulated business run by three scripted agents
 
@@ -86,10 +91,57 @@ function statusText(s) {
   lines.push('', `PvEs: ${s.pves.map(p => `${p.id} v${p.version}${p.parent ? ` (below ${p.parent})` : ''}`).join(', ') || 'none yet'}`);
   lines.push(`Gaps: ${s.gaps.noWork} with no work, ${s.gaps.noCheck} without a check, ${s.gaps.untraced} untraced, ${s.gaps.failing} failing`);
   lines.push(`Experiments: ${s.experiments.map(e => `${e.id} ${e.status} "${e.title}"`).join('; ') || 'none open'}`);
-  lines.push(`Rounds open: ${s.rounds.map(r => `${r.id} ${r.state}`).join(', ') || 'none'}`);
+  lines.push(`Meetings open: ${s.rounds.map(r => `${r.id} ${r.state}${r.work ? ` (${WORK[r.work.kind]} ${r.work.id})` : ''}`).join(', ') || 'none'}`);
+  if (s.blockedWork.length) {
+    lines.push(`Blocked by the other agents (${s.blockedWork.length}):`);
+    for (const w of s.blockedWork) lines.push(`  ${w.meeting}  ${w.work} by ${w.by}. ${w.next}`);
+  }
   lines.push(`Open findings: ${s.openFindings.length}`);
   for (const f of s.openFindings.slice(0, 5)) lines.push(`  ${f.id} ${f.kind}: ${f.summary}`);
   return lines.join('\n');
+}
+
+const STANCE = { support: 'for', change: 'for after changes', object: 'against' };
+
+function meetingText(v) {
+  const head = v.work ? `${WORK[v.work.kind]} ${v.work.id} by ${v.work.by}${v.work.revision ? `, revision ${v.work.revision}` : ''}` : 'a forecast';
+  const lines = [`${v.id}  ${v.state}  ${head}`, v.question];
+  if (v.context) lines.push(v.context);
+  if (v.waitingOn) lines.push(`Waiting for ${v.waitingOn.join(', ') || 'nobody'}. Sealed: ${v.sealedRound1} of ${v.invited} in round 1, ${v.sealedRound2} in round 2.`);
+  if (v.round1) {
+    lines.push('', 'Round 1:');
+    for (const e of v.round1) {
+      const who = [e.agent, e.author ? 'the author' : null].filter(Boolean).join(', ');
+      lines.push(`  ${e.id}${who ? ` (${who})` : ''}  ${[e.stance ? STANCE[e.stance] : null, e.probability != null ? `${e.probability}%` : null].filter(Boolean).join(', ')}: ${e.reason}`);
+    }
+  }
+  if (v.findings && v.findings.length) {
+    lines.push('', 'Findings:');
+    for (const f of v.findings) {
+      const about = [f.importance, f.byAuthor ? 'by the author' : null, f.agreed ? `${f.agreed} agree` : null, f.ref].filter(Boolean).join(', ');
+      lines.push(`  ${f.id}  ${about}: ${f.text}`);
+      if (f.answer) lines.push(`      ${f.answer.action}: ${f.answer.note}`);
+    }
+  }
+  if (v.round2 && v.round2.length) {
+    lines.push('', `Round 2: ${v.round2.map(e => [e.stance ? STANCE[e.stance] : null, e.probability != null ? `${e.probability}%` : null].filter(Boolean).join(' ')).join('; ')}`);
+  }
+  if (v.review) {
+    const r = v.review;
+    lines.push('', `Verdict: ${r.status}. ${opinions(r.opinions)}, of ${plural(r.reviewers, 'other agent')}${r.status === 'answers' && r.toAnswer ? `; ${plural(r.toAnswer, 'finding')} still to answer` : ''}.${r.note ? ` ${r.note}` : ''}`);
+  }
+  if (v.answer) lines.push(`Forecast: ${v.answer.round1}% after round 1, ${v.answer.round2}% after round 2.`);
+  if (v.outcome) lines.push(`Outcome: ${v.outcome}.`);
+  if (v.note) lines.push(`Note: ${v.note}`);
+  if (v.next) lines.push('', `Next: ${v.next}`);
+  return lines.join('\n');
+}
+
+function meetingsText(list) {
+  return list.slice().reverse().map(r => {
+    const what = r.work ? `${WORK[r.work.kind]} ${r.work.id} by ${r.work.by}${r.review ? `: ${r.review}` : ''}` : r.question;
+    return `${r.id.padEnd(9)} ${r.state.padEnd(9)} ${what}`;
+  }).join('\n') || 'No meetings yet.';
 }
 
 function moneyText(m) {
@@ -284,6 +336,25 @@ export async function run(argv) {
         show(o.json ? r : `${a} ${r.approval.status}.`, o.json);
         break;
       }
+      case 'overrule': {
+        const note = o.note || [b, c].filter(Boolean).join(' ');
+        if (!a || !note) throw new HarnessError('invalid', 'harness overrule <meeting-id> --note "why": the agents read your reason.');
+        const v = h.meeting.overrule(OWNER, a, note);
+        show(o.json ? v : `${a}: overruled. ${v.work.kind} ${v.work.id} goes on.`, o.json);
+        break;
+      }
+      case 'close': {
+        const r = h.meeting.get(a);
+        const done = r.state === 'round1' ? h.meeting.closeRound1(OWNER, a) : h.meeting.closeRound2(OWNER, a);
+        show(o.json ? h.meeting.view(OWNER, a) : `${a}: ${done.state === 'round2' ? 'round 1 is revealed; round 2 is open' : `round 2 is closed${done.review ? `, ${done.review.status}` : ''}`}.`, o.json);
+        break;
+      }
+      case 'cancel': {
+        const r = h.meeting.void(OWNER, a, o.note || [b, c].filter(Boolean).join(' ') || 'The owner cancelled it.');
+        const cleared = r.review && ['cleared', 'overruled'].includes(r.review.status);
+        show(o.json ? r : `${a} is cancelled.${r.work ? (cleared ? ` ${r.work.id} had already ${r.review.status}, so it still counts.` : ` ${r.work.id} is withdrawn.`) : ''}`, o.json);
+        break;
+      }
       case 'resolve': {
         const r = h.meeting.resolve(OWNER, a, b, { note: o.note });
         show(o.json ? r : `${a} resolved: ${r.outcome ? 'yes' : 'no'}.`, o.json);
@@ -301,8 +372,10 @@ export async function run(argv) {
         else show(h.policy(), true);
         break;
       }
-      case 'rounds': show(h.meeting.list(OWNER), true); break;
-      case 'round': show(h.meeting.view(OWNER, a), true); break;
+      case 'meetings':
+      case 'rounds': show(o.json ? h.meeting.list(OWNER) : meetingsText(h.meeting.list(OWNER)), o.json); break;
+      case 'meeting':
+      case 'round': show(o.json ? h.meeting.view(OWNER, a) : meetingText(h.meeting.view(OWNER, a)), o.json); break;
       case 'experiments': show(h.experiments.list(OWNER), true); break;
       case 'experiment': show(h.experiments.view(OWNER, a), true); break;
       case 'findings': show(h.understand.findings(), true); break;

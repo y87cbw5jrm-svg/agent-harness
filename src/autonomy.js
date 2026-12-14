@@ -4,7 +4,7 @@
    sets what it may do without
    asking: launch, spend up to a daily amount, and tighten or extend PvEs below the business one.
    Some things always need the owner, whatever the level. */
-import { need, OWNER, SYSTEM, dayOf, clean, list } from './util.js';
+import { need, OWNER, SYSTEM, dayOf, clean, list, opinions, sentence } from './util.js';
 import { normInv } from './stats.js';
 
 export const DEFAULT_POLICY = {
@@ -204,6 +204,12 @@ export class Spend {
         this.h.log(actor, 'spend.blocked', id, { amount, blocks: gate.blocks });
         return { id, granted: false, blocked: gate.blocks };
       }
+      if (actor !== OWNER) {
+        this.h.store.insert('spend', id, { ...record, status: 'meeting' }, this.h.now());
+        this.h.log(actor, 'spend.requested', id, { amount, purpose, ...(growth ? { growth } : {}) });
+        const round = this.h.meeting.convene('spend', id);
+        return { id, granted: false, meeting: round.id, note: `Every agent gives its opinion and findings in ${round.id} first. When it clears, the usual checks decide: granted within your limit, otherwise sent to the owner.` };
+      }
       if (gate.reasons.length) {
         const approval = this.h.approvals.request(actor, { type: 'spend', subject: id, reasons: gate.reasons, summary: `Spend ${amount} ${cur} for one day${growth ? `, from ${growth}'s fund` : ''}: ${purpose}` });
         this.h.store.insert('spend', id, { ...record, status: 'pending', approval: approval.id }, this.h.now());
@@ -213,6 +219,65 @@ export class Spend {
       this.h.log(actor, 'spend.granted', id, { amount, purpose, ...(growth ? { growth } : {}) });
       return { id, granted: true, ...(growth ? { growth, leftToday: this.h.growth.left(this.h.growth.get(growth)) } : {}) };
     });
+  }
+
+  get(id) {
+    const s = this.h.store.get('spend', id);
+    need(s, `There is no spending request "${id}".`, 'not_found');
+    return s;
+  }
+
+  /** What a meeting on a spending request is about. */
+  forMeeting(id) {
+    const s = this.get(id);
+    const cur = this.h.policy().currency;
+    return {
+      by: s.by,
+      question: `Should ${s.id} go ahead? ${s.amount} ${cur} for one day: ${sentence(s.purpose)}`,
+      context: `It serves ${s.serves.join(', ')}${s.growth ? `, from ${s.growth}'s fund` : ''}.`,
+    };
+  }
+
+  /** Its meeting cleared: the usual checks decide, today. Granted within the agent's limit, sent to the
+      owner above it, refused when the budget or the stop button stops it. When the owner overruled the
+      meeting, that was the owner's decision: only the budget and the stop button still count. */
+  goAhead(id, round) {
+    const s = this.get(id);
+    if (s.status !== 'meeting' && s.status !== 'blocked') return s;
+    const cur = this.h.policy().currency;
+    const blocks = [];
+    if (s.growth) {
+      const g = this.h.growth.get(s.growth);
+      if (g.status !== 'funded') blocks.push(`${g.id} has no fund now.`);
+      else if (s.amount > this.h.growth.left(g) + 1e-9) blocks.push(`${g.id}'s fund has ${this.h.growth.left(g)} ${cur} left today.`);
+    }
+    const gate = this.h.autonomy.gateSpend(s.by, s.amount, { growth: s.growth });
+    blocks.push(...gate.blocks);
+    const at = this.h.now();
+    if (blocks.length) {
+      this.h.store.put('spend', id, { ...s, status: 'refused', blocked: blocks, decidedAt: at }, at);
+      this.h.log(SYSTEM, 'spend.blocked', id, { amount: s.amount, blocks });
+      return this.get(id);
+    }
+    if (gate.reasons.length && round.review.status !== 'overruled') {
+      const approval = this.h.approvals.request(s.by, {
+        type: 'spend', subject: id, reasons: gate.reasons,
+        summary: `Spend ${s.amount} ${cur} for one day${s.growth ? `, from ${s.growth}'s fund` : ''}: ${sentence(s.purpose)} The agents' meeting (${round.id}): ${opinions(round.review.tally)}.`,
+      });
+      this.h.store.put('spend', id, { ...s, status: 'pending', approval: approval.id }, at);
+      return this.get(id);
+    }
+    this.h.store.put('spend', id, { ...s, status: 'granted', day: dayOf(at), decidedAt: at }, at);
+    this.h.log(s.by, 'spend.granted', id, { amount: s.amount, purpose: s.purpose, ...(s.growth ? { growth: s.growth } : {}) });
+    return this.get(id);
+  }
+
+  /** A request its meeting blocked, cancelled or couldn't carry on. */
+  mark(id, status, note) {
+    const s = this.get(id);
+    if (s.status !== 'meeting' && s.status !== 'blocked') return s;
+    this.h.store.put('spend', id, { ...s, status, ...(note ? { note } : {}), decidedAt: this.h.now() }, this.h.now());
+    return this.get(id);
   }
 
   list({ status } = {}) {
