@@ -1,10 +1,9 @@
 /* The owner's view as one static HTML page. It opens with profit, the gold standard, and the sources it
-   comes from; then organic growth, what waits for you (blocked work included), the agents and their
-   levels, the PvEs with their gaps, experiments, the meetings on the agents' work, findings and recent
-   activity. */
-import { OWNER, money, perUnit, opinions, plural } from './util.js';
+   comes from; then organic growth, what waits for you, the team and its level, the PvEs with their gaps,
+   experiments, the team's meetings, findings and recent activity. */
+import { OWNER, TEAM, money, perUnit, plural, and } from './util.js';
 import { formatMetric } from './pve.js';
-import { EVIDENCE_KINDS, WORK } from './meeting.js';
+import { EVIDENCE_KINDS, STAGES } from './meeting.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const num = (x, d = 3) => (x == null || !Number.isFinite(x) ? '–' : x.toFixed(d));
@@ -12,12 +11,12 @@ const when = iso => esc(String(iso || '').replace('T', ' ').slice(0, 16));
 const GAP = { no_check: ['No check', 'amber'], no_work: ['No work', 'grey'], untraced: ['Untraced', 'amber'], failing: ['Failing', 'red'] };
 const STATE = {
   draft: 'grey', withdrawn: 'grey', underpowered: 'amber', awaiting_approval: 'amber', running: 'blue', paused: 'amber', concluded: 'green', undecided: 'amber', stopped: 'red',
-  round1: 'blue', round2: 'blue', answered: 'blue', resolved: 'green', void: 'grey',
+  vote: 'blue', round1: 'blue', talk: 'blue', round2: 'blue', answered: 'blue', resolved: 'green', void: 'grey',
   flagged: 'amber', researched: 'blue', funded: 'green', faded: 'grey', closed: 'grey',
 };
-const VERDICT = { answers: 'blue', cleared: 'green', blocked: 'red', overruled: 'amber' };
-const VERDICT_LABEL = { answers: 'author answers', cleared: 'cleared', blocked: 'blocked', overruled: 'overruled' };
-const STANCE = { support: 'for', change: 'for after changes', object: 'against' };
+const HOW = { votes: 'most votes', draw: 'drawn at random', only: 'the only draft' };
+const who = x => (x === TEAM ? 'the team' : x === OWNER ? 'you' : x);
+const evidence = e => (e ? ` <span class="sub">[${esc(EVIDENCE_KINDS[e.kind] || e.kind)}${e.source ? `: ${esc(e.source)}` : ''}]</span>` : '');
 const MEETINGS_SHOWN = 30;
 const badge = (label, tone = 'grey') => `<span class="badge ${tone}">${esc(label)}</span>`;
 
@@ -57,12 +56,13 @@ export function renderReport(h) {
   const trace = h.pve.trace();
   const gapsOf = new Map(trace.items.map(i => [i.ref, i.gaps]));
   const experiments = h.store.all('experiment');
-  const rounds = h.store.all('round');
-  const blocked = rounds.filter(r => r.review && r.review.status === 'blocked' && r.state === 'answered');
+  const rounds = h.meeting.all();
+  const toScore = h.meeting.toScore();
   const findings = h.understand.findings();
   const analyses = h.store.all('analysis');
   const events = h.store.events({ limit: 40 });
   const team = h.meeting.teamRecord();
+  const level = h.autonomy.team();
   const m = h.data.money({ days: 28 });
   const sources = h.data.sources();
   const growth = h.growth.list().map(g => h.growth.view(g)).reverse();
@@ -75,7 +75,8 @@ export function renderReport(h) {
   ${stop.on ? `<div class="banner">Stopped since ${when(stop.at)}: ${esc(stop.reason)}. Nothing launches or spends until you run <code>harness resume</code>.</div>` : ''}
   <div class="grid">
     <div class="card stat"><b>${m.measured ? money(m.profit, cur) : 'Unknown'}</b><span class="mut">profit, last ${m.days} days</span></div>
-    <div class="card stat"><b>${approvals.length + blocked.length}</b><span class="mut">waiting for you</span></div>
+    <div class="card stat"><b>${approvals.length + toScore.length}</b><span class="mut">waiting for you</span></div>
+    <div class="card stat"><b>${level.level} · ${esc(level.name)}</b><span class="mut">the team's level</span></div>
     <div class="card stat"><b>${experiments.filter(e => e.status === 'running').length}</b><span class="mut">experiments running</span></div>
     <div class="card stat"><b>${trace.gaps.length}</b><span class="mut">PvE items with gaps</span></div>
     <div class="card stat"><b>${team.resolved ? `${team.round2BeatRound1} of ${team.resolved}` : '–'}</b><span class="mut">forecasts where talking helped</span></div>
@@ -103,7 +104,7 @@ export function renderReport(h) {
       : '';
     return `<div class="card"><p>${badge(g.status, STATE[g.status])}<b>${esc(g.channel)}</b> <span class="id">${esc(g.id)}</span></p>
       <p>${metrics}</p>${g.vias.length ? `<p class="sub">Where from: ${g.vias.map(v => `${esc(v.via)} +${Math.round(v.rise).toLocaleString('en-US')} a week`).join(' · ')}</p>` : ''}
-      <p class="sub">Flagged ${when(g.flaggedAt)} · ${g.research ? `researched in ${esc(g.research)} by ${esc(g.researchedBy)}` : `research: ${esc(g.finding)}, not answered yet`}</p>
+      <p class="sub">Flagged ${when(g.flaggedAt)} · ${g.research ? `researched in ${esc(g.research)} by ${esc(who(g.researchedBy))}` : `research: ${esc(g.finding)}, not answered yet`}</p>
       ${fund}<p class="sub">${esc(g.next)}</p></div>`;
   }).join('') || `<p class="mut">${channels.length ? 'Nothing flagged. Each organic channel’s last two weeks are compared with the six before them, once a week.' : 'No rows with a channel yet. Add channel (and via) to your analytics and payment rows to have organic growth watched.'}</p>`}
     ${channels.length ? `<div class="card scroll"><table><thead><tr><th>Channel</th><th>Counts as</th><th>Rows</th></tr></thead><tbody>
@@ -115,21 +116,25 @@ export function renderReport(h) {
     <p class="sub">Asked by ${esc(a.requestedBy)}, ${when(a.createdAt)}</p>
     <ul>${a.reasons.map(r => `<li>${esc(r)}</li>`).join('')}</ul>
     <p class="sub"><code>harness approve ${esc(a.id)}</code> or <code>harness reject ${esc(a.id)} --note "…"</code></p></div>`).join('')}
-    ${blocked.map(r => `<div class="card"><p>${badge('blocked', 'red')}<b>${esc(WORK[r.work.kind])} ${esc(r.work.id)} by ${esc(r.work.by)}</b> <span class="id">${esc(r.id)}</span></p>
-    <p class="sub">${esc(r.question)}</p>
-    <p>${r.review.tally.object} of the ${plural(r.review.reviewers, 'other agent')} object, so it stopped. ${esc(r.work.by)} can redo it with their findings in mind; you can let it go on anyway.</p>
-    <p class="sub"><code>harness meeting ${esc(r.id)}</code> for every opinion and finding · <code>harness overrule ${esc(r.id)} --note "…"</code></p></div>`).join('')}
-    ${approvals.length || blocked.length ? '' : '<p class="mut">Nothing. The agents are working within what they may do alone.</p>'}</section>`);
+    ${toScore.map(r => `<div class="card"><p>${badge('to score', 'amber')}<b>${esc(r.question)}</b> <span class="id">${esc(r.id)}</span></p>
+    <p class="sub">${r.decision ? `The team went ahead at ${r.decision.chance}%${r.decision.work ? `: ${esc(r.decision.work.kind)} ${esc(r.decision.work.id)}` : ''}. ` : ''}No test answers this forecast, so you score it when you know: it builds the team's record.</p>
+    <p class="sub"><code>harness resolve ${esc(r.id)} yes|no</code></p></div>`).join('')}
+    ${approvals.length || toScore.length ? '' : '<p class="mut">Nothing. The agents are working within what they may do alone.</p>'}</section>`);
 
-  parts.push(`<section><h2>Agents</h2><div class="card scroll"><table><thead><tr><th>Agent</th><th>Model</th><th>Level</th><th>Scored</th><th>Brier, sealed</th><th>Skill</th><th>Skill, proven</th><th>Skill after reveal</th><th>Alone, per day</th></tr></thead><tbody>
+  const can = [level.limits.dailySpend ? `spend up to ${money(level.limits.dailySpend, level.limits.currency)} a day` : null,
+    level.limits.launchAlone ? 'launch tests' : null, level.limits.changePvesBelowBusinessAlone ? 'add to and tighten PvEs below the business one' : null].filter(Boolean);
+  parts.push(`<section><h2>The team</h2><div class="card">
+    <p>${badge(`${level.level} · ${level.name}`, ['grey', 'blue', 'green', 'green'][level.level] || 'green')}${level.cappedByOwner ? badge(`capped by you; earned ${level.earned}`, 'amber') : ''}<b>${can.length ? `Alone, the team may ${esc(and(can))}.` : 'Everything the team does waits for you.'}</b></p>
+    <p class="sub">No agent owns a piece of work: the team decides everything in meetings and earns its level from its answers. ${team.resolved} scored · Brier ${num(team.brier)} · skill ${num(team.skill, 2)} · proven ${level.provenSkill == null || !Number.isFinite(level.provenSkill) ? '–' : num(level.provenSkill, 2)} · round 2 beat round 1 in ${team.round2BeatRound1} of ${team.resolved}.</p>
+    ${level.next ? `<p class="sub">Next: level ${level.next.level}, ${esc(level.next.name)}, needs ${esc(level.next.needs)}.</p>` : ''}
+    <p class="sub">Cap it with <code>harness cap &lt;level|none&gt;</code>. Some things always wait for you, whatever the level.</p></div>
+    <div class="card scroll"><table><thead><tr><th>Agent</th><th>Model</th><th>Scored</th><th>Brier, sealed</th><th>Skill</th><th>Skill after reveal</th></tr></thead><tbody>
     ${agents.map(a => {
-      if (a.status !== 'active') return `<tr><td>${esc(a.id)}</td><td>${esc(a.model)}</td><td colspan="7">${badge('suspended', 'red')}</td></tr>`;
-      const l = h.autonomy.level(a.id);
-      return `<tr><td><b>${esc(a.id)}</b></td><td>${esc(a.model)}</td><td>${badge(`${l.level} · ${l.name}`, ['grey', 'blue', 'green', 'green'][l.level] || 'green')}${l.cappedByOwner ? badge('capped', 'amber') : ''}</td>
-        <td class="n">${l.record.resolved}</td><td class="n">${num(l.record.brier)}</td><td class="n">${num(l.record.skill, 2)}</td><td class="n">${l.provenSkill == null || !Number.isFinite(l.provenSkill) ? '–' : num(l.provenSkill, 2)}</td><td class="n">${num(l.record.skillAfterReveal, 2)}</td>
-        <td class="n">${l.limits.launchAlone ? 'launch · ' : ''}${l.limits.dailySpend} ${esc(l.limits.currency)}</td></tr>`;
+      if (a.status !== 'active') return `<tr><td>${esc(a.id)}</td><td>${esc(a.model)}</td><td colspan="4">${badge('suspended', 'red')}</td></tr>`;
+      const r = h.meeting.record(a.id);
+      return `<tr><td><b>${esc(a.id)}</b></td><td>${esc(a.model)}</td><td class="n">${r.resolved}</td><td class="n">${num(r.brier)}</td><td class="n">${num(r.skill, 2)}</td><td class="n">${num(r.skillAfterReveal, 2)}</td></tr>`;
     }).join('')}</tbody></table>
-    <p class="sub">Brier: (probability − outcome)², averaged; 0 is perfect, 0.25 is always saying 50%. Skill: how much better than the best fixed guess, which always says how often such questions came true; 0 is no better, below 0 is worse. Proven: the skill with ${Math.round(h.policy().confidence * 100)}% confidence, which is what levels use. Levels use the sealed round 1 estimates only, so copying the group after the reveal earns nothing.</p></div></section>`);
+    <p class="sub">Each agent's own record, from its sealed round 1 estimates, so copying the group after the reveal earns nothing. It gates nothing: the team's answers set the level. Brier: (probability − outcome)², averaged; 0 is perfect, 0.25 is always saying 50%. Skill: how much better than the best fixed guess, which always says how often such questions came true; 0 is no better, below 0 is worse. Proven: the skill with ${Math.round(h.policy().confidence * 100)}% confidence, which is what levels use.</p></div></section>`);
 
   parts.push(`<section><h2>Programme of requirements</h2>${pveTree(h.pve.all()).map(({ doc, depth }) => {
     const items = (section, label) => doc[section].length ? `<p class="sub" style="margin-top:12px">${label}</p>${doc[section].map(it => {
@@ -155,39 +160,44 @@ export function renderReport(h) {
     return `<div class="card"><p>${badge(e.status.replace('_', ' '), STATE[e.status])}<b>${esc(e.title)}</b> <span class="id">${esc(e.id)}</span></p>
       <p class="sub">${esc(e.hypothesis)}</p>
       <p class="sub">Objective ${esc(v.objective.ref)} <code>${esc(v.objective.metric)}</code> · guardrails ${v.guardrails.map(g => `<code>${esc(g.metric)}</code>`).join(' ') || 'none'} ·
-      ${v.design.perVersion.toLocaleString('en-US')} per version, about ${v.design.days} days · launched by ${esc(e.launch ? e.launch.by : '–')}</p>
+      ${v.design.perVersion.toLocaleString('en-US')} per version, about ${v.design.days} days · designed by ${esc(who(e.createdBy))}${v.meeting ? ` in ${esc(v.meeting.id)}` : ''} · launched by ${esc(e.launch ? who(e.launch.by) : '–')}</p>
       ${v.advice ? `<p>${badge('advice', 'amber')}${esc(v.advice)}</p>` : ''}${v.stop ? `<p>${badge('stopped', 'red')}${esc(v.stop.reason)}</p>` : ''}${progress}${result}</div>`;
   }).join('') : '<p class="mut">None yet.</p>'}</section>`);
 
   const meetingCard = r => {
     const v = h.meeting.view(OWNER, r.id);
-    const rev = v.review;
-    const gone = v.state === 'void';
-    const label = gone ? (v.replaced ? 'replaced' : 'cancelled') : rev ? VERDICT_LABEL[rev.status] : v.state;
-    const tone = gone ? 'grey' : rev ? VERDICT[rev.status] : STATE[v.state];
-    const what = v.work ? `${esc(WORK[v.work.kind])} ${esc(v.work.id)} by ${esc(v.work.by)}${v.work.revision ? `, revision ${v.work.revision}` : ''}` : 'A forecast';
+    const d = v.decision;
+    const [label, tone] = v.state === 'void' ? [v.replaced ? 'replaced' : 'cancelled', 'grey']
+      : v.state === 'resolved' ? [`scored: ${v.outcome}`, 'green']
+        : v.state === 'closed' ? ['not going ahead', 'amber']
+          : v.state === 'answered' ? [d ? 'went ahead' : 'answered', d ? 'green' : 'blue']
+            : [STAGES[v.state], 'blue'];
+    const main = d ? d.item : v.answer ? Object.keys(v.answer)[0] : null;
     const facts = [
-      what,
-      rev ? `${gone ? `${VERDICT_LABEL[rev.status]} before that: ` : ''}${esc(opinions(rev.opinions))}, of ${plural(rev.reviewers, 'other agent')}` : v.waitingOn ? `waiting for ${esc(v.waitingOn.join(', ') || 'nobody')}` : null,
-      v.answer ? `forecast ${v.answer.round1}% → ${v.answer.round2}%` : null,
-      v.outcome ? `outcome ${v.outcome}${v.groupScore ? `, group Brier ${num(v.groupScore.round1)} → ${num(v.groupScore.round2)}` : ''}` : null,
+      v.work ? esc(v.work.what) : 'A forecast question',
+      v.waitingOn ? `at ${esc(v.stage)}, waiting for ${esc(and(v.waitingOn) || 'nobody')}` : null,
+      v.work && v.progress.drafted + v.progress.passed ? `${plural(v.progress.drafted, 'draft')}${v.progress.passed ? `, ${v.progress.passed} passed` : ''}` : null,
+      main && v.answer ? `the team: ${v.answer[main].round1}% → ${v.answer[main].round2}%` : null,
+      d && d.work ? `made ${esc(d.work.kind)} ${esc(d.work.id)}` : null,
+      v.outcome ? `team Brier ${num(v.groupScore.round1)} → ${num(v.groupScore.round2)}` : null,
     ].filter(Boolean);
-    const findingsList = (v.findings || []).map(f => `<li>${badge(f.importance, f.importance === 'major' ? 'amber' : 'grey')}${esc(f.text)}
-      <span class="sub">${[f.byAuthor ? 'by the author' : null, f.agreed ? `${f.agreed} agree` : null, f.ref ? esc(f.ref) : null].filter(Boolean).join(' · ')}</span>
-      ${f.answer ? `<div class="sub">${f.answer.action === 'changed' ? 'Changed' : 'Kept'}: ${esc(f.answer.note)}</div>` : ''}</li>`).join('');
-    const opinionsList = (v.round1 || []).map(e => `<li>${e.stance ? `<b>${STANCE[e.stance]}</b>` : ''}${e.probability != null ? ` ${e.probability}%` : ''}${e.author ? ' (the author)' : ''}: ${esc(e.reason)}</li>`).join('');
+    const drafts = (v.drafts || []).map(x => `<li><span class="id">${esc(x.id)}</span>${x.votes != null ? `<b>${plural(x.votes, 'vote')}</b> · ` : ''}${esc(x.text)}${x.draftedBy ? ` <span class="sub">(${x.draftedBy} drafted the same)</span>` : ''}</li>`).join('');
+    const agenda = v.work ? (v.agenda || []).map(i => `<li><span class="id">${esc(i.id)}</span>${esc(HOW[i.how] || i.how)}: ${esc(i.forecast)}</li>`).join('') : '';
+    const estimates = (v.round1 || []).map(x => `<p class="sub" style="margin-top:8px">${v.work ? `On ${esc(x.item)}: ` : ''}${x.spread.low}% to ${x.spread.high}%, median ${x.spread.median}%</p>
+      <ul>${x.estimates.map(e => `<li><b>${e.probability}%</b>${e.agent ? ` (${esc(e.agent)})` : ''}: ${esc(e.reason)}${evidence(e.evidence)}</li>`).join('')}</ul>`).join('');
+    const remarks = (v.remarks || []).map(x => `<li>${esc(x.text)}${x.about || x.ref ? ` <span class="sub">${[x.about, x.ref].filter(Boolean).map(esc).join(' · ')}</span>` : ''}${evidence(x.evidence)}</li>`).join('');
     return `<div class="card"><p>${badge(label, tone)}<b>${esc(v.question)}</b> <span class="id">${esc(v.id)}</span></p>
       <p class="sub">${facts.join(' · ')}</p>
-      ${opinionsList ? `<details${(v.round1 || []).some(e => e.stance && e.stance !== 'support') ? ' open' : ''}><summary class="sub">${plural(v.round1.length, 'opinion')}, without names</summary><ul>${opinionsList}</ul></details>` : ''}
-      ${findingsList ? `<p class="sub" style="margin-top:8px">Findings${rev && rev.status === 'answers' && rev.toAnswer ? `: ${plural(rev.toAnswer, 'answer')} to come` : ''}</p><ul>${findingsList}</ul>` : ''}
-      ${rev && rev.note ? `<p class="sub">${esc(rev.note)}</p>` : ''}${v.note ? `<p class="sub">${esc(v.note)}</p>` : ''}</div>`;
+      ${d ? `<p>${esc(d.why)}</p>` : ''}
+      ${drafts ? `<details><summary class="sub">The drafts, without names</summary><ul>${drafts}</ul>${agenda ? `<p class="sub">On the agenda</p><ul>${agenda}</ul>` : ''}</details>` : ''}
+      ${estimates ? `<details><summary class="sub">Estimates, without names${remarks ? ', and the talk' : ''}</summary>${estimates}${remarks ? `<p class="sub" style="margin-top:8px">The talk</p><ul>${remarks}</ul>` : ''}</details>` : ''}
+      ${v.note ? `<p class="sub">${esc(v.note)}</p>` : ''}</div>`;
   };
   const recent = rounds.slice().reverse().slice(0, MEETINGS_SHOWN);
   parts.push(`<section><h2>Meetings</h2>
-    <p class="mut">Every piece of work an agent hands in goes to a meeting of all the agents before it counts: each seals an opinion and findings, sees the others' without names, and seals again. If most of the others object, the work stops. Otherwise the author answers every finding.</p>
+    <p class="mut">No agent owns a piece of work: the team does. Every analysis, test design, rewrite, PvE change, spending request and task report is decided in a meeting of all the agents. Each drafts its own version in private; the drafts open without names and the team votes; the draft with the most votes and one drawn at random go on the agenda. Everyone estimates the chance that each works, talks about the gap, and estimates again. The team goes ahead with the draft it gives the better chance, and the forecast is scored when reality answers it.</p>
     ${recent.length ? recent.map(meetingCard).join('') : '<p class="mut">None yet.</p>'}
-    ${rounds.length > recent.length ? `<p class="sub">And ${plural(rounds.length - recent.length, 'earlier meeting')}: <code>harness meetings</code>.</p>` : ''}
-    ${rounds.length ? `<p class="sub">Evidence kinds: ${Object.values(EVIDENCE_KINDS).map(esc).join(', ')}.</p>` : ''}</section>`);
+    ${rounds.length > recent.length ? `<p class="sub">And ${plural(rounds.length - recent.length, 'earlier meeting')}: <code>harness meetings</code>.</p>` : ''}</section>`);
 
   parts.push(`<section><h2>Findings and analyses</h2>${findings.length ? findings.slice().reverse().map(f => `<div class="card"><p>${badge(f.kind, f.kind === 'guardrail' ? 'red' : f.kind === 'result' || f.kind === 'growth' ? 'green' : 'blue')}${esc(f.summary)}</p>
     <p class="sub">${esc(f.id)} · ${when(f.createdAt)} · ${f.analyses && f.analyses.length ? `analysed in ${f.analyses.map(esc).join(', ')}` : 'not analysed yet'}</p></div>`).join('') : '<p class="mut">No findings yet.</p>'}
@@ -199,7 +209,7 @@ export function renderReport(h) {
     ${events.map(e => `<tr><td class="n">${when(e.at)}</td><td>${esc(e.actor)}</td><td>${esc(e.type)}</td><td>${esc(e.subject)}</td></tr>`).join('')}</tbody></table>
     <p class="sub">The full log is append-only: <code>harness log</code>.</p></div></section>`);
 
-  parts.push(`<footer>Approve or reject with <code>harness approve</code> and <code>harness reject</code>. Overrule a blocked meeting with <code>harness overrule</code>. Stop everything with <code>harness stop "reason"</code>.</footer>`);
+  parts.push(`<footer>Approve or reject with <code>harness approve</code> and <code>harness reject</code>. Stop waiting in a meeting with <code>harness close</code>, score a forecast with <code>harness resolve</code>. Stop everything with <code>harness stop "reason"</code>.</footer>`);
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(ws.name)} · Harness</title><style>${CSS}</style></head><body><main>${parts.join('\n')}</main></body></html>\n`;
 }

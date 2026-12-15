@@ -6,7 +6,7 @@
 
    The owner writes PvEs. Agents propose changes. Whether a proposal applies at once or waits for
    the owner depends on what it does (see classifyChange) and on the agent's level (autonomy.js). */
-import { fail, need, clean, list, opinions, DOC_ID, OWNER } from './util.js';
+import { fail, need, clean, list, DOC_ID, OWNER, TEAM } from './util.js';
 
 export const SECTIONS = ['requirements', 'constraints', 'preferences'];
 export const PREFIX = { requirements: 'R', constraints: 'C', preferences: 'P' };
@@ -532,50 +532,59 @@ export class Pve {
 
   history(id) { this.get(id); return this.h.store.versions(id); }
 
-  /** Anyone: propose a change. It applies at once when the actor may make it alone; otherwise it waits for the owner. */
+  /** The owner's change applies at once. An agent's is its draft in the team's meeting on changing that
+      PvE (meeting.js): the team's pick goes ahead if the team gives it at least even odds, and then the
+      usual checks decide: applied if the team's level allows it, otherwise sent to the owner. */
   propose(actor, { pve, change, reason, evidence } = {}) {
     this.h.requireActor(actor);
     need(change && typeof change === 'object', 'A proposal needs a change.');
-    reason = clean(reason, 1000);
-    need(reason || actor === OWNER, 'Say why, in one or two sentences.');
+    if (actor !== OWNER) {
+      const subject = change.op === 'create' ? clean(change.doc && change.doc.parent, 40) : clean(pve, 40);
+      need(subject, change.op === 'create' ? 'A new PvE goes below an existing one: give it a parent.' : 'Name the PvE to change.');
+      this.get(subject);
+      return this.h.meeting.submit(actor, 'proposal', subject, { change, reason, evidence });
+    }
     return this.h.store.tx(() => {
-      let cls, target, prepared;
-      if (change.op === 'create') {
-        need(change.doc && typeof change.doc === 'object', 'A create needs the new PvE as "doc".');
-        prepared = normalizeDoc(change.doc);
-        need(prepared.parent, 'A new PvE goes below an existing one: give it a parent.');
-        need(!this.find(prepared.id), `There is already a PvE "${prepared.id}".`, 'conflict');
-        target = this.get(prepared.parent);
-        this.checkReferences(prepared, { strict: actor !== OWNER });
-        cls = 'create';
-      } else {
-        target = this.get(pve);
-        prepared = applyChange(target, change);
-        this.checkReferences(prepared);
-        cls = classifyChange(target, change);
-      }
-      const id = `change-${this.h.store.next('change')}`;
-      const proposal = {
-        id, pve: change.op === 'create' ? prepared.id : target.id, parent: change.op === 'create' ? target.id : undefined,
-        change, class: cls, reason, evidence: clean(evidence, 2000), by: actor, basedOn: target.version,
-        status: actor === OWNER ? 'pending' : 'meeting', createdAt: this.h.now(),
-      };
-      if (actor === OWNER) return { ...this.applyProposal(proposal, actor), note: 'Applied.' };
-      this.h.store.insert('proposal', id, proposal, this.h.now());
-      this.h.log(actor, 'pve.proposed', proposal.pve, { proposal: id, class: cls });
-      const round = this.h.meeting.convene('proposal', id);
-      return { ...proposal, meeting: round.id, note: `Every agent gives its opinion and findings in ${round.id} first. When it clears, the change goes through the usual checks: applied if your level allows it, otherwise sent to the owner.` };
+      const d = this.checkProposal({ change, reason, evidence }, change.op === 'create' ? clean(change.doc && change.doc.parent, 40) : clean(pve, 40), { owner: true });
+      const proposal = { id: `change-${this.h.store.next('change')}`, ...d, by: OWNER, status: 'pending', createdAt: this.h.now() };
+      return { ...this.applyProposal(proposal, OWNER), note: 'Applied.' };
     });
   }
 
-  /** What a meeting on a proposal is about. */
-  forMeeting(id) {
-    const p = this.proposal(id);
-    const target = this.find(p.change.op === 'create' ? p.parent : p.pve);
+  /** A change, checked against the PvE it changes (`subject`; for a new PvE, its parent). */
+  checkProposal({ change, reason, evidence } = {}, subject, { owner = false } = {}) {
+    need(change && typeof change === 'object', 'A proposal needs a change.');
+    reason = clean(reason, 1000);
+    need(reason || owner, 'Say why, in one or two sentences.');
+    let cls, target, prepared;
+    if (change.op === 'create') {
+      need(change.doc && typeof change.doc === 'object', 'A create needs the new PvE as "doc".');
+      prepared = normalizeDoc(change.doc);
+      need(prepared.parent, 'A new PvE goes below an existing one: give it a parent.');
+      need(!subject || prepared.parent === subject, `This meeting is on changes below ${subject}.`);
+      need(!this.find(prepared.id), `There is already a PvE "${prepared.id}".`, 'conflict');
+      target = this.get(prepared.parent);
+      this.checkReferences(prepared, { strict: !owner });
+      cls = 'create';
+    } else {
+      target = this.get(subject);
+      prepared = applyChange(target, change);
+      this.checkReferences(prepared);
+      cls = classifyChange(target, change);
+    }
     return {
-      by: p.by,
-      question: `Should ${p.id} go ahead? ${describeChange(p.change, target, p.class)}`,
-      context: `Why: ${p.reason}${p.evidence ? ` Evidence: ${p.evidence}` : ''}`,
+      pve: change.op === 'create' ? prepared.id : target.id, ...(change.op === 'create' ? { parent: target.id } : {}),
+      change, class: cls, reason, evidence: clean(evidence, 2000), basedOn: target.version,
+      description: describeChange(change, target, cls),
+    };
+  }
+
+  /** What the team's meeting on changing a PvE decides. */
+  forMeeting(subject) {
+    const doc = this.get(subject);
+    return {
+      question: `What change to the PvE "${doc.id}" should the team make?`,
+      context: `${doc.title || doc.id}, version ${doc.version}.${doc.parent ? '' : ' It is the business PvE: every change to it waits for the owner.'}`,
     };
   }
 
@@ -585,32 +594,26 @@ export class Pve {
     return p;
   }
 
-  /** Its meeting cleared: the usual checks decide. Applied when the agent may make the change alone,
-      otherwise sent to the owner with the meeting's verdict. When the owner overruled the meeting, that
-      was the owner's decision: it is applied. */
-  goAhead(id, round) {
-    const p = this.proposal(id);
-    if (p.status !== 'meeting' && p.status !== 'blocked') return p;
-    if (round.review.status === 'overruled') return this.applyProposal(p, OWNER);
-    const target = this.get(p.change.op === 'create' ? p.parent : p.pve);
-    const gate = this.h.autonomy.gatePve(p.by, target, p.class);
-    if (gate.allowed) return this.applyProposal(p, p.by);
-    const approval = this.h.approvals.request(p.by, {
+  /** The team's meeting picked this change and gives it at least even odds: the usual checks decide.
+      Applied when the team may make it alone, otherwise sent to the owner. The owner's answer scores the
+      forecast. */
+  adopt(d, round) {
+    const target = this.get(d.change.op === 'create' ? d.parent : d.pve);
+    const id = `change-${this.h.store.next('change')}`;
+    const proposal = { id, ...d, by: TEAM, status: 'pending', meeting: round.id, createdAt: this.h.now() };
+    const gate = this.h.autonomy.gatePve(TEAM, target, d.class);
+    if (gate.allowed) {
+      const done = this.applyProposal(proposal, TEAM);
+      return { kind: 'proposal', id, note: `Applied: ${done.pve} is at version ${done.appliedVersion}.` };
+    }
+    const chance = round.answer ? Math.max(...Object.values(round.answer).map(a => a.round2)) : null;
+    const approval = this.h.approvals.request(TEAM, {
       type: 'pve_change', subject: id, reasons: gate.reasons,
-      summary: `${describeChange(p.change, target, p.class)} The agents' meeting (${round.id}): ${opinions(round.review.tally)}.`,
+      summary: `${d.description} The team's meeting (${round.id}) picked it${chance != null ? ` and gives it ${Math.round(chance * 100)}% that you agree` : ''}. Why: ${d.reason}`,
     });
-    const waiting = { ...p, status: 'pending', approval: approval.id };
-    this.h.store.put('proposal', id, waiting, this.h.now());
-    return waiting;
-  }
-
-  /** A proposal its meeting blocked, cancelled or couldn't carry on. */
-  markProposal(id, status, note) {
-    const p = this.proposal(id);
-    if (p.status !== 'meeting' && p.status !== 'blocked') return p;
-    const done = { ...p, status, ...(note ? { note } : {}), decidedAt: this.h.now() };
-    this.h.store.put('proposal', id, done, this.h.now());
-    return done;
+    this.h.store.insert('proposal', id, { ...proposal, approval: approval.id }, this.h.now());
+    this.h.log(TEAM, 'pve.proposed', proposal.pve, { proposal: id, class: d.class });
+    return { kind: 'proposal', id, waiting: approval.id, note: `Sent to the owner: ${gate.reasons.join(' ')}` };
   }
 
   /** Applies a proposal now. Used for allowed proposals and by the owner's approval. */

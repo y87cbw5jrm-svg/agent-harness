@@ -19,6 +19,8 @@ export function need(condition, message, code = 'invalid') {
 
 export const OWNER = 'owner';
 export const SYSTEM = 'system';
+/** Work the agents decide on together belongs to the team, never to one of them. */
+export const TEAM = 'team';
 export const AGENT_ID = /^[a-z][a-z0-9-]{1,31}$/;
 export const DOC_ID = /^[a-z][a-z0-9-]{0,39}$/;
 
@@ -152,6 +154,14 @@ export function hex(bytes) {
 export function hashFraction(text) {
   const d = sha256(text);
   return (((d[0] << 24) | (d[1] << 16) | (d[2] << 8) | d[3]) >>> 0) / 2 ** 32;
+}
+
+/** A whole number from 0 to n - 1, from the platform's secure random numbers. */
+export function randomInt(n) {
+  const limit = Math.floor(2 ** 32 / n) * n;
+  const one = new Uint32Array(1);
+  do globalThis.crypto.getRandomValues(one); while (one[0] >= limit);
+  return one[0] % n;
 }
 
 /** Random bytes as hex, from the platform's secure random numbers (Node and browsers alike). */

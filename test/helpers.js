@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Harness, OWNER } from '../src/harness.js';
+import { SYSTEM } from '../src/util.js';
 import { LENSES } from '../src/lenses.js';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -44,36 +45,66 @@ export function analysis(overrides = {}) {
 }
 
 /** A two-version test on business:P1 (paid/trial), baseline 4%, detecting +1.5 points at 300 trials a day. */
-export function designTest(h, actor = 'ana', overrides = {}) {
-  return h.experiments.design(actor, {
+export function testSpec(overrides = {}) {
+  return {
     pve: 'business', title: 'Guided first week', hypothesis: 'A guided first week gets more trial users to pay.',
     variants: [{ name: 'Current trial', copy: 'Start your free trial.' }, { name: 'Guided first week', copy: 'Plan your first week in five minutes.' }],
     objective: 'P1', baseline: 4, mde: 1.5, dailyTraffic: 300, ...overrides,
-  });
+  };
 }
 
-/** Runs the meeting on a piece of work to its end. Every agent it waits for seals an opinion (stance, or
-    stances[agent]) with findings[agent] and, when it forecasts, probs[agent] or p; round 2 repeats round
-    1; the author answers every finding with `answer` (none when answer is null). Returns the meeting as
-    the owner sees it. */
-export function meet(h, kind, id, { stance = 'support', stances = {}, p = 50, probs = {}, findings = {}, answer = 'kept' } = {}) {
-  const round = h.meeting.about(kind, id);
-  for (const a of h.meeting.waitingOn(round)) {
-    h.meeting.seal(a, round.id, { stance: stances[a] || stance, reason: `${a} read it through.`, probability: probs[a] ?? p, findings: findings[a] || [] });
-  }
-  for (const a of h.meeting.waitingOn(h.meeting.get(round.id))) h.meeting.reseal(a, round.id, { probability: probs[a] ?? p });
-  const r = h.meeting.get(round.id);
-  if (answer && r.review && r.review.status === 'answers') {
-    h.meeting.answer(r.work.by, r.id, { answers: r.review.toAnswer.map(f => ({ finding: f, action: answer, note: 'Noted, thank you.' })) });
-  }
-  return h.meeting.view(OWNER, round.id);
+/** The owner's design needs no meeting: it returns the test as the owner sees it. An agent's design is its
+    draft in the team's meeting on the next test: it returns that meeting as the agent sees it. */
+export function designTest(h, actor = OWNER, overrides = {}) {
+  return h.experiments.design(actor, testSpec(overrides));
 }
 
-/** designTest, then its meeting: everyone supports the design, forecasting as `meeting` says (see meet). */
+const chance = (x, i) => (Array.isArray(x) ? x[i] ?? x[x.length - 1] : x);
+
+/** Runs the team's meeting on a decision to its end, calling it if none is open. drafts[agent] is that
+    agent's draft; whoever has none and hasn't drafted yet passes. At the vote everyone puts its 3 votes on
+    the draft of `pick` (the first agent in drafts by default). Round 1 is probs[agent] or p, round 2
+    probs2[agent] or p2, else round 1 again: a number for every draft on the agenda, or a list with one
+    for each (the most voted first). remarks[agent] are said in the talk. Returns the meeting as the
+    owner sees it. */
+export function meet(h, kind, subject = '', { drafts = {}, pick, p = 50, probs = {}, p2, probs2 = {}, remarks = {} } = {}) {
+  const id = (h.meeting.openOn(kind, subject) || h.meeting.call(SYSTEM, kind, subject)).id;
+  const round = () => h.meeting.get(id);
+  if (round().state === 'draft') {
+    for (const a of h.meeting.waitingOn(round())) {
+      if (drafts[a] !== undefined) h.meeting.draft(a, id, drafts[a]); else h.meeting.pass(a, id);
+    }
+  }
+  if (round().state === 'vote') {
+    const by = pick || Object.keys(drafts)[0] || round().invited.find(a => h.meeting.entry(id, a)?.draft);
+    const mine = h.meeting.entry(id, by).draft;
+    const card = round().drafts.find(d => d.from.includes(mine));
+    for (const a of h.meeting.waitingOn(round())) h.meeting.vote(a, id, { votes: { [card.id]: 3 } });
+  }
+  if (round().state === 'round1') {
+    const items = round().items;
+    for (const a of h.meeting.waitingOn(round())) {
+      h.meeting.estimate(a, id, { estimates: items.map((it, i) => ({ item: it.id, probability: chance(probs[a] ?? p, i), reason: 'Weighed against the PvE and the data so far.' })) });
+    }
+  }
+  if (round().state === 'talk') for (const a of h.meeting.waitingOn(round())) h.meeting.talk(a, id, { remarks: remarks[a] || [] });
+  if (round().state === 'round2') {
+    const items = round().items;
+    for (const a of h.meeting.waitingOn(round())) {
+      const x = probs2[a] ?? p2 ?? probs[a] ?? p;
+      h.meeting.reestimate(a, id, { estimates: items.map((it, i) => ({ item: it.id, probability: chance(x, i) })) });
+    }
+  }
+  return h.meeting.view(OWNER, id);
+}
+
+/** A test the team decided on: `actor` drafts it, the others pass, and the meeting runs as `meeting`
+    says (see meet). Returns the test as that agent sees it. The owner's own design needs no meeting. */
 export function readyTest(h, actor = 'ana', overrides = {}, meeting = {}) {
-  const e = designTest(h, actor, overrides);
-  if (h.meeting.about('experiment', e.id)) meet(h, 'experiment', e.id, meeting);
-  return h.experiments.view(actor, e.id);
+  if (actor === OWNER) return designTest(h, OWNER, overrides);
+  const v = meet(h, 'experiment', '', { ...meeting, drafts: { [actor]: testSpec(overrides), ...(meeting.drafts || {}) } });
+  if (!v.decision || !v.decision.goes) throw new Error(`The team didn't go ahead with the test: ${v.decision ? v.decision.why : v.state}`);
+  return h.experiments.view(actor, v.decision.work.id);
 }
 
 /** The owner's data for a running test, one day at a time, until the test ends: per version, analytics

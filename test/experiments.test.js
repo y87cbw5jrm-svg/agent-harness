@@ -14,16 +14,23 @@ test('designs use the PvE: objective from a preference, guardrails from binding 
   assert.equal(e.design.days, 22);
   assert.equal(e.objective.ref, 'business:P1');
   assert.deepEqual(e.guardrails.map(g => g.metric), ['refunds/paid <= 5%', 'complaints/paid <= 2%'], 'daily_spend is a budget, not a guardrail');
-  assert.throws(() => designTest(h, 'ana', { objective: 'R1' }), /is a requirement/);
-  assert.throws(() => designTest(h, 'ana', { objective: 'P9' }), /P9/);
-  assert.throws(() => designTest(h, 'ana', { guardrails: ['daily_spend <= 10'] }), /must be a rate/);
-  const extra = designTest(h, 'ana', { guardrails: ['unsubscribes/trial <= 3%'] });
+  for (const actor of [OWNER, 'ana']) {
+    assert.throws(() => designTest(h, actor, { objective: 'R1' }), /is a requirement/);
+    assert.throws(() => designTest(h, actor, { objective: 'P9' }), /P9/);
+    assert.throws(() => designTest(h, actor, { guardrails: ['daily_spend <= 10'] }), /must be a rate/);
+  }
+  const extra = designTest(h, OWNER, { guardrails: ['unsubscribes/trial <= 3%'] });
   assert.equal(extra.guardrails.length, 3);
+  const draft = designTest(h, 'ana');
+  assert.equal(draft.state, 'draft', 'an agent’s design is its draft for the team');
+  assert.equal(draft.yours.draft.text, 'Guided first week: "Guided first week" (“Plan your first week in five minutes.”) against "Current trial", on business:P1, 3156 per version, about 22 days');
+  assert.equal(h.store.all('experiment').length, 2, 'only the owner’s designs are tests yet');
 });
 
 test('an underpowered design says what the traffic can detect, and doesn’t launch', () => {
   const { h } = workspace();
-  const e = designTest(h, 'ana', { mde: 0.5 });
+  assert.throws(() => designTest(h, 'ana', { mde: 0.5 }), /can’t reach a decision in time\. Too little traffic/, 'the team only drafts tests that can decide');
+  const e = designTest(h, OWNER, { mde: 0.5 });
   assert.equal(e.status, 'underpowered');
   assert.match(e.advice, /In 28 days you could detect \+1\.3 points or more/);
   level0Launch(h);
@@ -35,7 +42,7 @@ test('an underpowered design says what the traffic can detect, and doesn’t lau
 test('Bonferroni: more versions need more units each', () => {
   const { h } = workspace();
   const two = designTest(h);
-  const three = designTest(h, 'ana', { variants: [{ name: 'A' }, { name: 'B' }, { name: 'C' }] });
+  const three = designTest(h, OWNER, { variants: [{ name: 'A' }, { name: 'B' }, { name: 'C' }] });
   assert.ok(three.design.perVersion > two.design.perVersion);
 });
 
@@ -79,7 +86,8 @@ test('no peeking: agents never see interim results, and nobody decides before th
 test('a clear winner is decided at the planned sample, and linked rounds resolve themselves', () => {
   const { h, clock } = workspace();
   const e = readyTest(h, 'ana', {}, { probs: { ana: 80, ben: 30, cas: 50 } });
-  const r = h.meeting.about('experiment', e.id);
+  assert.equal(e.createdBy, 'team');
+  const r = h.meeting.madeIt('experiment', e.id);
   assert.equal(r.link.resolvesWhen, 'winner:B', 'the design meeting forecasts whether B wins');
   level0Launch(h);
   h.experiments.launch('ana', e.id);
@@ -92,7 +100,9 @@ test('a clear winner is decided at the planned sample, and linked rounds resolve
   const round = h.meeting.get(r.id);
   assert.equal(round.state, 'resolved');
   assert.equal(round.outcome, 1);
+  assert.equal(round.answer[round.decision.item].round2, 0.5, 'the team’s answer: the median');
   assert.equal(h.meeting.record('ana').resolved, 1);
+  assert.equal(h.meeting.teamRecord().resolved, 1);
   assert.equal(h.understand.findings().filter(f => f.kind === 'result').length, 1);
   const late = h.data.ingest(OWNER, 'payments', [{ at: h.now(), metric: 'refund', value: -10, currency: 'EUR', unit: 'late', experiment: e.id, version: 'B' }]);
   assert.deepEqual(late.experiments, [{ experiment: e.id, status: 'concluded' }], 'late data is kept, and the decision stands');
@@ -101,10 +111,10 @@ test('a clear winner is decided at the planned sample, and linked rounds resolve
 test('no winner when the difference is within noise', () => {
   const { h, clock } = workspace();
   const e = designTest(h, OWNER);
-  assert.equal(h.meeting.about('experiment', e.id), null, 'the owner’s own design needs no meeting');
+  assert.equal(h.meeting.madeIt('experiment', e.id), null, 'the owner’s own design needs no meeting');
   const r = h.meeting.open('ana', { question: 'Will nothing win?', experiment: e.id, resolvesWhen: 'no_winner' });
   assert.throws(() => h.meeting.open('ben', { question: 'Will B win?', experiment: e.id }), /already has a forecast, in round-1/);
-  h.meeting.seal('ana', r.id, { probability: 60, reason: 'a' });
+  h.meeting.estimate('ana', r.id, { probability: 60, reason: 'a' });
   level0Launch(h);
   h.experiments.launch('ana', e.id);
   const end = feed(h, e.id, { A: { paid: 0.04 }, B: { paid: 0.041 } }, { clock });
@@ -115,7 +125,7 @@ test('no winner when the difference is within noise', () => {
 test('a guardrail stops a version that breaks a limit the control meets; the forecasts are voided', () => {
   const { h, clock } = workspace();
   const e = readyTest(h, 'ana', {}, { probs: { ana: 80 } });
-  const r = h.meeting.about('experiment', e.id);
+  const r = h.meeting.madeIt('experiment', e.id);
   level0Launch(h);
   h.experiments.launch('ana', e.id);
   const end = feed(h, e.id, { A: { paid: 0.05, refunds: 0.02 }, B: { paid: 0.08, refunds: 0.2 } }, { clock });
@@ -153,22 +163,33 @@ test('a version clearly worse than a control that also breaks the limit is still
   assert.match(end.reason, /against .* for the control\./);
 });
 
-test('only a draft can be revised; a blocked launch can be fixed', () => {
+test('the team rewrites a test whose launch was blocked, in a meeting; only a draft can be rewritten', () => {
   const { h } = workspace();
   const e = readyTest(h, 'ana', { variants: [{ name: 'Current', copy: 'Start your trial.' }, { name: 'Scarce', copy: 'Only 3 spots left!' }] });
   level0Launch(h);
   const blocked = h.experiments.launch('ana', e.id);
   assert.equal(blocked.launched, false);
   assert.deepEqual(blocked.rules, ['fake_urgency']);
-  assert.throws(() => h.experiments.revise('ben', e.id, { hypothesis: 'x' }), /creator|owner/);
-  const first = h.meeting.about('experiment', e.id).id;
-  const revised = h.experiments.revise('ana', e.id, { variants: [{ name: 'Current', copy: 'Start your trial.' }, { name: 'Guided', copy: 'Plan your week in five minutes.' }] });
-  assert.equal(revised.revision, 2);
-  assert.equal(h.meeting.get(first).state, 'void', 'changed after its meeting cleared: that meeting no longer counts');
-  assert.match(h.experiments.launch('ana', e.id).blocked[0], /^exp-1 waits for its meeting \(round-2\): round 1, waiting for ana, ben and cas to seal\.$/);
-  meet(h, 'experiment', e.id);
+  assert.deepEqual(h.experiments.get(e.id).blocked.rules, ['fake_urgency'], 'the block is kept for the team to read');
+  const first = h.meeting.madeIt('experiment', e.id).id;
+  const honest = { variants: [{ name: 'Current', copy: 'Start your trial.' }, { name: 'Guided', copy: 'Plan your week in five minutes.' }] };
+  const draft = h.experiments.revise('ben', e.id, honest);
+  assert.equal(draft.state, 'draft', 'anyone in the team drafts a rewrite: the team decides');
+  assert.deepEqual(h.experiments.view(OWNER, e.id).rewriting, { id: 'round-2', stage: 'Draft' });
+  assert.equal(h.experiments.launch('ana', e.id).blocked[0], 'The team is rewriting exp-1 in round-2: launch it once that meeting has decided.');
+  assert.throws(() => h.experiments.revise('ben', e.id, honest), /already sealed your draft/);
+  const v = meet(h, 'revision', e.id);
+  assert.equal(v.decision.goes, true);
+  const rewritten = h.experiments.get(e.id);
+  assert.equal(rewritten.revision, 2);
+  assert.equal(rewritten.variants[1].copy, 'Plan your week in five minutes.');
+  assert.equal(rewritten.blocked, undefined);
+  assert.equal(h.meeting.get(first).state, 'void', 'the forecast on the earlier versions can’t be scored');
+  assert.equal(h.meeting.get(first).replaced, true);
+  assert.deepEqual(h.meeting.get(v.id).link, { experiment: e.id, resolvesWhen: 'winner:B' }, 'the team forecasts the version that runs');
   assert.equal(h.experiments.launch('ana', e.id).launched, true);
-  assert.throws(() => h.experiments.revise('ana', e.id, { hypothesis: 'x' }), /Only a draft/);
+  assert.throws(() => h.experiments.revise('ana', e.id, { hypothesis: 'x' }), /Only a test that hasn't launched can be rewritten/);
+  assert.throws(() => h.experiments.revise(OWNER, e.id, { hypothesis: 'x' }), /Only a test that hasn't launched can be rewritten/);
 });
 
 test('launches wait for the owner below the launch level; the owner can approve or reject', () => {
@@ -176,7 +197,8 @@ test('launches wait for the owner below the launch level; the owner can approve 
   const e = readyTest(h);
   const w = h.experiments.launch('ana', e.id);
   assert.equal(w.launched, false);
-  assert.match(w.reasons.join(' '), /At level 0 \(New\) launches wait for the owner/);
+  assert.match(w.reasons.join(' '), /At level 0 \(New\) launches wait for the owner\. From level 1 the team can launch alone\./);
+  assert.equal(h.approvals.get(w.waiting).requestedBy, 'team', 'an agent asks for the team');
   assert.throws(() => h.experiments.launch('ana', e.id), /already waiting/);
   assert.throws(() => h.approvals.decide('ana', w.waiting, 'approve'), /Only the owner/);
   h.approvals.decide(OWNER, w.waiting, 'reject', 'Not this week.');
@@ -184,12 +206,13 @@ test('launches wait for the owner below the launch level; the owner can approve 
   const again = h.experiments.launch('ana', e.id);
   h.approvals.decide(OWNER, again.waiting, 'approve');
   assert.equal(h.experiments.get(e.id).status, 'running');
+  assert.equal(h.experiments.get(e.id).launch.by, 'team');
 });
 
 test('profit is the gold standard: a version that wins on its metric but makes less money doesn’t win', () => {
   const { h, clock } = workspace();
   const e = readyTest(h, 'ana', {}, { probs: { ana: 80 } });
-  const r = h.meeting.about('experiment', e.id);
+  const r = h.meeting.madeIt('experiment', e.id);
   level0Launch(h);
   h.experiments.launch('ana', e.id);
   // B gets 50% more people to pay, at half the price.
@@ -206,7 +229,7 @@ test('profit is the gold standard: a version that wins on its metric but makes l
 test('without money from the test, a test can’t produce a winner, and its forecasts aren’t scored', () => {
   const { h, clock } = workspace();
   const e = readyTest(h, 'ana', {}, { probs: { ana: 80 } });
-  const r = h.meeting.about('experiment', e.id);
+  const r = h.meeting.madeIt('experiment', e.id);
   level0Launch(h);
   h.experiments.launch('ana', e.id);
   const end = feed(h, e.id, { A: { paid: 0.04 }, B: { paid: 0.06 } }, { clock, payments: false });

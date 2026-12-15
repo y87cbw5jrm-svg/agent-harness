@@ -5,15 +5,16 @@ import { parseArgs } from 'node:util';
 import { Harness, HarnessError, OWNER, SOURCE_KINDS } from './harness.js';
 import { renderReport } from './report.js';
 import { formatMetric } from './pve.js';
-import { WORK } from './meeting.js';
-import { money, opinions, plural } from './util.js';
+import { WORK, EVIDENCE_KINDS } from './meeting.js';
+import { money, plural, and, TEAM } from './util.js';
 
 const HELP = `harness: agents run the business, the owner's programme of requirements (PvE) decides what counts.
 
 Set up
   harness init --name "My business"            create a workspace (harness.db) in this folder
   harness agent add <id> --model <label>       register an agent
-  harness agent list | suspend <id> | activate <id> | cap <id> <level|none>
+  harness agent list | suspend <id> | activate <id>
+  harness cap <level|none>                     cap the level the team may act at without you (none lifts the cap)
   harness mcp --agent <id>                     run the MCP server for one agent (put this in the agent's MCP config)
 
 The PvE
@@ -31,7 +32,7 @@ Real-world data: only this counts as progress, and profit is the gold standard
                                                came from; id, the source's own row id
   harness money [--days 28]                    money in and out per week, and profit
 
-Organic growth: flagged from your data, researched by an agent, then funded from the extra profit
+Organic growth: flagged from your data, researched by the team, then funded from the extra profit
   harness growth [<id>]                        what was flagged, the research, and the money set aside
   harness channel list | <name> organic|paid   which channels count as organic: only these are watched
 
@@ -40,10 +41,9 @@ Your decisions
   harness approvals                            the queue
   harness approve <approval-id> [--note "…"]
   harness reject <approval-id> --note "…"
-  harness overrule <meeting-id> --note "…"     let work go on that most of the other agents objected to
-  harness close <meeting-id>                   stop waiting for agents who haven't sealed (the round goes on without them)
-  harness cancel <meeting-id> --note "…"       cancel a meeting; the work in it is withdrawn
-  harness resolve <meeting-id> yes|no          score a forecast that isn't linked to an experiment
+  harness close <meeting-id>                   stop waiting: the meeting's stage ends with what has been sealed
+  harness cancel <meeting-id> --note "…"       cancel a meeting; work it already made stays, its forecast isn't scored
+  harness resolve <meeting-id> yes|no          score a forecast no test answers, like a spending request or a task report
   harness abort <experiment-id> --note "…"     end an experiment without a decision
   harness stop "reason"                        pause every experiment and all launches and spending
   harness resume
@@ -51,7 +51,7 @@ Your decisions
                                                currency, requireProfit, reinvest, growthShare
 
 Looking
-  harness meetings | meeting <id>              every agent's opinion and findings on each piece of work, and the answers
+  harness meetings | meeting <id>              the team's meetings: drafts, votes, estimates, talk, and what the team decided
   harness experiments | experiment <id> | findings | log [--limit 30]
   harness report [--out report.html]           the owner's view as one HTML page
   harness demo [--out folder]                  a simulated business run by three scripted agents
@@ -82,56 +82,70 @@ function statusText(s) {
     for (const r of a.reasons) lines.push(`      · ${r}`);
   }
   if (!s.approvals.length) lines.push('  nothing');
-  lines.push('', 'Agents:');
+  const t = s.team;
+  lines.push('', `The team: level ${t.level} ${t.name}${t.cappedByOwner ? ` (capped by you; it earned ${t.earned})` : t.cap != null ? ` (cap ${t.cap})` : ''}. ${t.record.resolved} answers scored, skill ${skill(t.record.skill)}. Alone: ${t.limits.dailySpend} ${t.limits.currency} a day${t.limits.launchAlone ? ', launches' : ''}${t.limits.changePvesBelowBusinessAlone ? ', tightens PvEs below the business one' : ''}${!t.limits.dailySpend && !t.limits.launchAlone ? ': everything waits for you' : ''}.`);
+  if (t.next) lines.push(`  Next level, ${t.next.name}: ${t.next.needs}.`);
+  lines.push('Agents (their own records; the team earns the level):');
   for (const a of s.agents) {
     if (a.status !== 'active') { lines.push(`  ${a.agent}  suspended`); continue; }
     const r = a.record;
-    lines.push(`  ${a.agent.padEnd(10)} ${String(a.model).padEnd(10)} level ${a.level} ${a.name.padEnd(10)} ${r.resolved} scored, sealed skill ${r.skill == null ? '–' : r.skill.toFixed(2)}, ${a.limits.dailySpend} ${a.limits.currency}/day alone${a.limits.launchAlone ? ', launches alone' : ''}`);
+    lines.push(`  ${a.agent.padEnd(10)} ${String(a.model).padEnd(10)} ${r.resolved} scored, sealed skill ${skill(r.skill)}`);
   }
   lines.push('', `PvEs: ${s.pves.map(p => `${p.id} v${p.version}${p.parent ? ` (below ${p.parent})` : ''}`).join(', ') || 'none yet'}`);
   lines.push(`Gaps: ${s.gaps.noWork} with no work, ${s.gaps.noCheck} without a check, ${s.gaps.untraced} untraced, ${s.gaps.failing} failing`);
   lines.push(`Experiments: ${s.experiments.map(e => `${e.id} ${e.status} "${e.title}"`).join('; ') || 'none open'}`);
-  lines.push(`Meetings open: ${s.rounds.map(r => `${r.id} ${r.state}${r.work ? ` (${WORK[r.work.kind]} ${r.work.id})` : ''}`).join(', ') || 'none'}`);
-  if (s.blockedWork.length) {
-    lines.push(`Blocked by the other agents (${s.blockedWork.length}):`);
-    for (const w of s.blockedWork) lines.push(`  ${w.meeting}  ${w.work} by ${w.by}. ${w.next}`);
+  lines.push(`Meetings open: ${s.meetings.length ? '' : 'none'}`);
+  for (const r of s.meetings) lines.push(`  ${r.id.padEnd(9)} ${r.stage.padEnd(12)} ${r.question}${r.waitingOn && r.waitingOn.length ? ` (waiting for ${and(r.waitingOn)})` : ''}`);
+  if (s.toScore.length) {
+    lines.push(`Forecasts only you can score (${s.toScore.length}):`);
+    for (const x of s.toScore) lines.push(`  ${x.meeting.padEnd(9)} ${x.question}  harness resolve ${x.meeting} yes|no`);
   }
   lines.push(`Open findings: ${s.openFindings.length}`);
   for (const f of s.openFindings.slice(0, 5)) lines.push(`  ${f.id} ${f.kind}: ${f.summary}`);
   return lines.join('\n');
 }
 
-const STANCE = { support: 'for', change: 'for after changes', object: 'against' };
+const skill = x => (x == null ? '–' : x.toFixed(2));
+const by = x => (x === TEAM ? 'the team' : x === OWNER ? 'you' : x);
+const ev = e => (e ? ` [${EVIDENCE_KINDS[e.kind] || e.kind}${e.source ? `: ${e.source}` : ''}${e.quote ? `, "${e.quote}"` : ''}]` : '');
+const HOW = { votes: 'most votes', draw: 'drawn at random', only: 'the only draft' };
 
 function meetingText(v) {
-  const head = v.work ? `${WORK[v.work.kind]} ${v.work.id} by ${v.work.by}${v.work.revision ? `, revision ${v.work.revision}` : ''}` : 'a forecast';
-  const lines = [`${v.id}  ${v.state}  ${head}`, v.question];
+  const lines = [`${v.id}  ${v.stage}  ${v.work ? v.work.what : 'a forecast question'}${v.legacy ? ' (an earlier kind of meeting)' : ''}`, v.question];
   if (v.context) lines.push(v.context);
-  if (v.waitingOn) lines.push(`Waiting for ${v.waitingOn.join(', ') || 'nobody'}. Sealed: ${v.sealedRound1} of ${v.invited} in round 1, ${v.sealedRound2} in round 2.`);
-  if (v.round1) {
-    lines.push('', 'Round 1:');
-    for (const e of v.round1) {
-      const who = [e.agent, e.author ? 'the author' : null].filter(Boolean).join(', ');
-      lines.push(`  ${e.id}${who ? ` (${who})` : ''}  ${[e.stance ? STANCE[e.stance] : null, e.probability != null ? `${e.probability}%` : null].filter(Boolean).join(', ')}: ${e.reason}`);
-    }
+  const p = v.progress;
+  if (v.waitingOn) {
+    lines.push(`${v.waitingOn.length ? `Waiting for ${and(v.waitingOn)}` : 'Waiting for nobody'} at ${v.stage}. Of ${v.invited}: ${v.work ? `${p.drafted} drafted, ${p.passed} passed, ${p.voted} voted, ` : ''}${p.round1} estimated, ${p.talked} talked, ${p.round2} re-estimated.`);
   }
-  if (v.findings && v.findings.length) {
-    lines.push('', 'Findings:');
-    for (const f of v.findings) {
-      const about = [f.importance, f.byAuthor ? 'by the author' : null, f.agreed ? `${f.agreed} agree` : null, f.ref].filter(Boolean).join(', ');
-      lines.push(`  ${f.id}  ${about}: ${f.text}`);
-      if (f.answer) lines.push(`      ${f.answer.action}: ${f.answer.note}`);
-    }
+  if (v.drafts) {
+    lines.push('', `Drafts (${v.drafts.length}, opened without names):`);
+    for (const d of v.drafts) lines.push(`  ${d.id}${d.votes != null ? `  ${plural(d.votes, 'vote')}` : ''}${d.draftedBy ? `  (${d.draftedBy} drafted the same)` : ''}  ${d.text}`);
   }
-  if (v.round2 && v.round2.length) {
-    lines.push('', `Round 2: ${v.round2.map(e => [e.stance ? STANCE[e.stance] : null, e.probability != null ? `${e.probability}%` : null].filter(Boolean).join(' ')).join('; ')}`);
+  if (v.agenda && v.work) {
+    lines.push('', 'Agenda:');
+    for (const i of v.agenda) lines.push(`  ${i.id}  ${HOW[i.how] || i.how}${i.how === 'votes' ? ` (${i.votes}${i.tie ? `, a tie of ${i.tie} drawn` : ''})` : i.how === 'draw' ? ` from ${i.drawnFrom}` : ''}. Forecast: ${i.forecast}`);
   }
-  if (v.review) {
-    const r = v.review;
-    lines.push('', `Verdict: ${r.status}. ${opinions(r.opinions)}, of ${plural(r.reviewers, 'other agent')}${r.status === 'answers' && r.toAnswer ? `; ${plural(r.toAnswer, 'finding')} still to answer` : ''}.${r.note ? ` ${r.note}` : ''}`);
+  for (const r of v.round1 || []) {
+    lines.push('', `Round 1${v.work ? ` on ${r.item}` : ''}: ${r.spread.low}% to ${r.spread.high}%, median ${r.spread.median}%`);
+    for (const e of r.estimates) lines.push(`  ${e.id}${e.agent ? ` (${e.agent})` : ''}  ${e.probability}%: ${e.reason}${ev(e.evidence)}`);
+    if (r.minority) lines.push(`  Strongest minority: ${r.minority.id}, ${r.minority.probability}%: ${r.minority.reason}`);
   }
-  if (v.answer) lines.push(`Forecast: ${v.answer.round1}% after round 1, ${v.answer.round2}% after round 2.`);
-  if (v.outcome) lines.push(`Outcome: ${v.outcome}.`);
+  if (v.baseRate) {
+    const b = v.baseRate;
+    lines.push('', b.resolved ? `The team on questions like this: ${b.resolved} scored, ${b.cameTrue} came true; Brier ${b.teamBrierRound1.toFixed(3)} after round 1, ${b.teamBrierRound2.toFixed(3)} after round 2.` : b.note);
+  }
+  if (v.remarks && v.remarks.length) {
+    lines.push('', 'Talk:');
+    for (const r of v.remarks) lines.push(`  ${r.id}${[r.about, r.ref].filter(Boolean).length ? ` (${[r.about, r.ref].filter(Boolean).join(', ')})` : ''}  ${r.text}${ev(r.evidence)}`);
+  }
+  for (const r of v.round2 || []) lines.push('', `Round 2${v.work ? ` on ${r.item}` : ''}: ${r.probabilities.map(x => `${x}%`).join(', ') || 'nobody sealed it again'}`);
+  if (v.movedMost && v.movedMost.length) lines.push(`Moved most: ${v.movedMost.map(m => `${m.id} (${m.n})`).join(', ')}`);
+  if (v.answer) lines.push('', `The team's answer: ${Object.entries(v.answer).map(([k, x]) => `${v.work ? `${k} ` : ''}${x.round2}% (${x.round1}% after round 1)`).join('; ')}.`);
+  if (v.decision) {
+    const d = v.decision;
+    lines.push(d.goes ? `Decision: the team goes ahead with ${d.item}, at ${d.chance}%. ${d.why}${d.work ? ` ${d.work.note || `Made ${d.work.kind} ${d.work.id}.`}` : ''}${d.unscored ? ` ${d.unscored}` : ''}` : `Decision: not going ahead. ${d.why}`);
+  }
+  if (v.outcome) lines.push(`Outcome: ${v.outcome}. The team's Brier: ${v.groupScore.round1.toFixed(3)} after round 1, ${v.groupScore.round2.toFixed(3)} after round 2.`);
   if (v.note) lines.push(`Note: ${v.note}`);
   if (v.next) lines.push('', `Next: ${v.next}`);
   return lines.join('\n');
@@ -139,8 +153,9 @@ function meetingText(v) {
 
 function meetingsText(list) {
   return list.slice().reverse().map(r => {
-    const what = r.work ? `${WORK[r.work.kind]} ${r.work.id} by ${r.work.by}${r.review ? `: ${r.review}` : ''}` : r.question;
-    return `${r.id.padEnd(9)} ${r.state.padEnd(9)} ${what}`;
+    const d = r.decision;
+    const outcome = d ? (d.goes ? `  → goes ahead at ${d.chance}%${d.work ? `: ${d.work.kind} ${d.work.id}` : ''}` : `  → not going ahead (${d.chance}%)`) : '';
+    return `${r.id.padEnd(9)} ${r.stage.padEnd(22)} ${r.work ? `${WORK[r.work.kind]}: ` : ''}${r.question}${outcome}`;
   }).join('\n') || 'No meetings yet.';
 }
 
@@ -183,7 +198,7 @@ function growthText(list, cur) {
     const lines = [`${g.id}  ${g.channel}  ${g.status} (flagged ${g.flaggedAt.slice(0, 10)})`];
     for (const m of Object.values(g.metrics)) lines.push(`  ${m.counts}: ${Math.round(m.recent)} a week, usual ${Math.round(m.usual)}${m.growth == null ? '' : ` (+${Math.round(m.growth * 100)}%)`}, z ${m.z}${m.latest != null ? `; latest ${Math.round(m.latest)}` : ''}`);
     if (g.vias.length) lines.push(`  via ${g.vias.map(v => `${v.via} +${Math.round(v.rise)} a week`).join(', ')}`);
-    lines.push(`  research: ${g.research ? `${g.research} by ${g.researchedBy}` : `waiting, ${g.finding}`}`);
+    lines.push(`  research: ${g.research ? `${g.research} by ${by(g.researchedBy)}` : `waiting, ${g.finding}`}`);
     if (g.fund) lines.push(`  fund: ${money(g.fund.perDay, cur)} a day${g.status === 'funded' ? `, ${money(g.leftToday, cur)} left today` : ''}${g.fund.extra ? `; extra profit ${g.fund.extra.map(x => money(x, cur, 0)).join(', ')} in the last weeks` : ''}`);
     lines.push(`  next: ${g.next}`);
     return lines.join('\n');
@@ -258,10 +273,10 @@ export async function run(argv) {
       }
       case 'agent': {
         if (a === 'add') { const ag = h.addAgent(OWNER, b, { model: o.model }); say(`Added ${ag.id} (${ag.model}). Its MCP command: harness mcp --agent ${ag.id} --db ${path.resolve(file)}`); }
-        else if (a === 'list' || !a) show(o.json ? h.agents() : h.agents().map(x => `${x.id.padEnd(12)} ${String(x.model).padEnd(12)} ${x.status}${x.maxLevel != null ? `, capped at level ${x.maxLevel}` : ''}`).join('\n') || 'No agents yet.', o.json);
+        else if (a === 'list' || !a) show(o.json ? h.agents() : h.agents().map(x => `${x.id.padEnd(12)} ${String(x.model).padEnd(12)} ${x.status}`).join('\n') || 'No agents yet.', o.json);
         else if (a === 'suspend' || a === 'activate') { h.setAgent(OWNER, b, { status: a === 'suspend' ? 'suspended' : 'active' }); say(`${b} is ${a === 'suspend' ? 'suspended' : 'active'}.`); }
-        else if (a === 'cap') { const lvl = c === 'none' ? null : Number(c); h.setAgent(OWNER, b, { maxLevel: lvl }); say(lvl == null ? `${b} has no cap.` : `${b} is capped at level ${lvl}.`); }
-        else throw new HarnessError('invalid', 'harness agent add | list | suspend | activate | cap');
+        else if (a === 'cap') throw new HarnessError('invalid', 'Agents have no level of their own: the team earns one. Cap the team with: harness cap <level|none>');
+        else throw new HarnessError('invalid', 'harness agent add | list | suspend | activate');
         break;
       }
       case 'pve': {
@@ -336,28 +351,29 @@ export async function run(argv) {
         show(o.json ? r : `${a} ${r.approval.status}.`, o.json);
         break;
       }
-      case 'overrule': {
-        const note = o.note || [b, c].filter(Boolean).join(' ');
-        if (!a || !note) throw new HarnessError('invalid', 'harness overrule <meeting-id> --note "why": the agents read your reason.');
-        const v = h.meeting.overrule(OWNER, a, note);
-        show(o.json ? v : `${a}: overruled. ${v.work.kind} ${v.work.id} goes on.`, o.json);
+      case 'cap': {
+        if (a == null || (a !== 'none' && !/^\d+$/.test(a))) throw new HarnessError('invalid', 'harness cap <level|none>');
+        const t = h.autonomy.capTeam(OWNER, a === 'none' ? null : Number(a));
+        show(o.json ? t : `${t.cap == null ? 'The team has no cap' : `The team is capped at level ${t.cap}`}: it acts at level ${t.level}, ${t.name}.`, o.json);
         break;
       }
       case 'close': {
-        const r = h.meeting.get(a);
-        const done = r.state === 'round1' ? h.meeting.closeRound1(OWNER, a) : h.meeting.closeRound2(OWNER, a);
-        show(o.json ? h.meeting.view(OWNER, a) : `${a}: ${done.state === 'round2' ? 'round 1 is revealed; round 2 is open' : `round 2 is closed${done.review ? `, ${done.review.status}` : ''}`}.`, o.json);
+        if (!a) throw new HarnessError('invalid', 'harness close <meeting-id>');
+        const v = h.meeting.close(OWNER, a);
+        show(o.json ? v : `${a} is at ${v.stage}.${v.decision ? ` ${v.decision.goes ? `The team goes ahead with ${v.decision.item}.` : 'The team doesn’t go ahead.'} ${v.decision.why}` : ''}${v.next ? ` ${v.next}` : ''}`, o.json);
         break;
       }
       case 'cancel': {
+        if (!a) throw new HarnessError('invalid', 'harness cancel <meeting-id> --note "why"');
         const r = h.meeting.void(OWNER, a, o.note || [b, c].filter(Boolean).join(' ') || 'The owner cancelled it.');
-        const cleared = r.review && ['cleared', 'overruled'].includes(r.review.status);
-        show(o.json ? r : `${a} is cancelled.${r.work ? (cleared ? ` ${r.work.id} had already ${r.review.status}, so it still counts.` : ` ${r.work.id} is withdrawn.`) : ''}`, o.json);
+        const made = r.decision && r.decision.work;
+        show(o.json ? r : `${a} is cancelled.${made ? ` ${made.kind} ${made.id}, which it made, stays; its forecast won’t be scored.` : ''}`, o.json);
         break;
       }
       case 'resolve': {
+        if (!a || !['yes', 'no'].includes(b)) throw new HarnessError('invalid', 'harness resolve <meeting-id> yes|no');
         const r = h.meeting.resolve(OWNER, a, b, { note: o.note });
-        show(o.json ? r : `${a} resolved: ${r.outcome ? 'yes' : 'no'}.`, o.json);
+        show(o.json ? r : `${a} scored: ${r.outcome ? 'yes' : 'no'}.`, o.json);
         break;
       }
       case 'abort': { h.experiments.abort(OWNER, a, o.note); say(`${a} stopped.`); break; }

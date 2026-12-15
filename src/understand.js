@@ -2,7 +2,7 @@
    a cause map on three levels, the eight lenses, competing explanations that each predict something
    the others don't, a test order, effects at scale and what would overturn the conclusion.
    Findings (results and surprises) start this step; its explanations become tests. */
-import { need, clean, list, OWNER } from './util.js';
+import { need, clean, list, OWNER, TEAM } from './util.js';
 import { LENSES } from './lenses.js';
 
 export const STRENGTH = ['none', 'weak', 'moderate', 'strong'];
@@ -45,47 +45,60 @@ export class Understand {
     }));
   }
 
+  /** The owner saves an analysis directly. An agent's analysis is its draft in the team's meeting on the
+      question (meeting.js): the team's pick becomes the team's analysis. An analysis that answers a
+      finding goes to the meeting on that finding. */
   save(actor, input = {}) {
     this.h.requireActor(actor);
-    const a = validate(input);
-    return this.h.store.tx(() => {
-      if (a.finding) this.finding(a.finding);
-      if (a.pve) this.h.pve.get(a.pve);
-      if (a.revises) this.get(a.revises);
-      a.id = `wp-${this.h.store.next('analysis')}`;
-      a.by = actor;
-      a.createdAt = this.h.now();
-      this.h.store.insert('analysis', a.id, a, a.createdAt);
-      if (a.finding) {
-        const f = this.finding(a.finding);
-        f.analyses = [...(f.analyses || []), a.id];
-        this.h.store.put('finding', f.id, f, a.createdAt);
-        if (f.kind === 'growth' && actor === OWNER) this.h.growth.researched(f, a);
-      }
-      this.h.log(actor, 'understand.saved', a.id, { question: a.question, explanations: a.explanations.length, finding: a.finding || null });
-      if (actor === OWNER) return a;
-      if (a.revises) this.h.meeting.supersede('analysis', a.revises, `${a.id} revises ${a.revises}, so a new meeting reviews that.`);
-      const round = this.h.meeting.convene('analysis', a.id);
-      return { ...a, meeting: round.id, note: `Every agent gives its opinion and findings on ${a.id} in ${round.id}. It counts once that meeting clears.` };
-    });
+    if (actor !== OWNER) {
+      const subject = clean(input && input.finding, 40);
+      if (subject) this.finding(subject);
+      return this.h.meeting.submit(actor, 'analysis', subject, input);
+    }
+    return this.h.store.tx(() => this.insert(this.check(input), OWNER));
   }
 
-  /** What a meeting on an analysis is about. */
-  forMeeting(id) {
-    const a = this.get(id);
+  /** An analysis, checked: every step of the method is there, and what it refers to exists. In the
+      meeting on a finding, it answers that finding. */
+  check(input = {}, subject = '') {
+    const a = validate(subject ? { ...input, finding: subject } : input);
+    if (a.finding) this.finding(a.finding);
+    if (a.pve) this.h.pve.get(a.pve);
+    if (a.revises) this.get(a.revises);
+    return a;
+  }
+
+  insert(a, by) {
+    a = { ...a, id: `wp-${this.h.store.next('analysis')}`, by, createdAt: this.h.now() };
+    this.h.store.insert('analysis', a.id, a, a.createdAt);
+    if (a.finding) {
+      const f = this.finding(a.finding);
+      f.analyses = [...(f.analyses || []), a.id];
+      this.h.store.put('finding', f.id, f, a.createdAt);
+      /* The research is done: a growth it answers may get its fund. */
+      if (f.kind === 'growth') this.h.growth.researched(f, a);
+    }
+    this.h.log(by, 'understand.saved', a.id, { question: a.question, explanations: a.explanations.length, finding: a.finding || null });
+    return a;
+  }
+
+  /** The team's meeting picked this analysis: it becomes the team's. */
+  adopt(d) {
+    const a = this.insert(d, TEAM);
+    return { kind: 'analysis', id: a.id, note: `${a.id}: ${a.conclusion}` };
+  }
+
+  /** What the team's meeting on an analysis decides: the open question, or a finding to answer. */
+  forMeeting(subject) {
+    if (subject) {
+      const f = this.finding(subject);
+      return { question: `What explains ${f.id}, and what should the team test first?`, context: f.summary };
+    }
+    const open = this.findings({ open: true });
     return {
-      by: a.by,
-      question: `Can the team act on ${a.id}? It asks: ${a.question}`,
-      context: `Conclusion: ${a.conclusion}${a.finding ? ` It answers ${a.finding}.` : ''}`,
+      question: 'What is going on in the business, and what should the team test first?',
+      context: open.length ? `Open findings: ${open.slice(-5).map(f => `${f.id} (${f.kind}): ${f.summary}`).join(' ')}` : 'No open findings yet.',
     };
-  }
-
-  /** An agent's analysis counts once its meeting clears: the growth it researched may get its fund. */
-  cleared(id) {
-    const a = this.get(id);
-    if (!a.finding) return null;
-    const f = this.finding(a.finding);
-    return f.kind === 'growth' ? this.h.growth.researched(f, a) : null;
   }
 
   /** The explanations in test order, as hypotheses for experiments. */

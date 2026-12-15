@@ -20,6 +20,7 @@
    could call organic would turn ad spend into a fund. */
 import { need, OWNER, SYSTEM, dayOf, money, plural } from './util.js';
 import { mean } from './stats.js';
+import { STAGES } from './meeting.js';
 
 /** The rules for judging a week. Benchmarked in bench/growth.js. */
 export const GROWTH = {
@@ -309,17 +310,15 @@ export class Growth {
 
   /* ---- research and funds ---- */
 
-  /** What a flagged growth waits for: an analysis that answers its finding, then that analysis's meeting. */
+  /** What a flagged growth waits for: the team's analysis that answers its finding. */
   researchNext(g) {
-    const f = this.h.store.get('finding', g.finding);
-    const last = f && f.analyses && f.analyses.length ? f.analyses[f.analyses.length - 1] : null;
-    const c = last ? this.h.meeting.check('analysis', last, { open: false }) : null;
-    if (c && !c.ok) return `${c.why} No money moves before it clears.`;
-    return `Research it: save an analysis that answers ${g.finding} (understand_save with finding "${g.finding}"). No money moves before that analysis clears its meeting.`;
+    const m = this.h.meeting.openOn('analysis', g.finding);
+    if (m) return `The team is researching it in ${m.id}, at ${STAGES[m.state]}. No money moves before the team has picked its analysis.`;
+    return `Research it: draft an analysis that answers ${g.finding} (understand_save with finding "${g.finding}"). Every agent drafts its own; no money moves before the team has picked one.`;
   }
 
-  /** Called when an analysis that answers a growth's finding counts: the owner's at once, an agent's
-      once its meeting clears. The research is done; funds may follow. */
+  /** Called when an analysis that answers a growth's finding is saved: the owner's, or the one the
+      team's meeting picked. The research is done; funds may follow. */
   researched(finding, analysis) {
     const g = this.list().find(x => x.finding === finding.id);
     if (!g || g.status !== 'flagged') return null;

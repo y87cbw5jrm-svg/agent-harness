@@ -5,9 +5,10 @@ autonomy, and when organic growth is flagged and funded. Simulated customers, fo
 through the harness's own code. No AI model is involved, so nothing here says how well a model uses the
 harness.
 
-Every agent's work goes through a meeting (see the README). Each benchmark has a single agent, so nobody
-else reviews its work and its meetings clear at once: they change none of the numbers below. Whether other
-agents catch what an author missed takes real models to measure.
+Every piece of the agents' work is decided by the team in a meeting (see the README). Each benchmark has
+a single agent, so its draft is the only one: there is no vote, and the meeting decides once that agent
+has estimated, talked and estimated again. The meetings change none of the numbers below. Whether a team
+of real models decides better than its best member takes real models to measure.
 
 By the harness's own rule, none of this is progress: only real-world data counts, with profit as the
 gold standard. These simulations show that the rules do what they promise. The benchmark that matters is
@@ -45,34 +46,34 @@ sample, and ignore refunds and profit. That is the last column, "peeking".
 
 | Case | B wins | Stopped early (median day) | Blocked at the decision | Peeking: B wins |
 | --- | ---: | ---: | ---: | ---: |
-| No real difference | 2.5% | 0.1% (day 5) | 0.0% | 10.8% |
+| No real difference | 1.8% | 0.1% (day 5) | 0.1% | 10.8% |
 | B is worse: 4% against 5% | 0.0% | 0.0% | 0.0% | 0.8% |
 | B is better by 0.75 points: half the designed size | 28.7% | 0.0% | 1.7% | 47.2% |
 | B is better by 1.5 points: the designed size | 80.2% | 0.0% | 3.4% | 90.1% |
 | B is better by 3 points | 97.6% | 0.0% | 2.4% | 100.0% |
-| B is better, with 4.5% refunds: within the limit | 55.2% | 1.1% (day 7) | 23.7% | 87.0% |
-| B is better, with 5% refunds: at the limit | 40.3% | 1.7% (day 6) | 38.7% | 86.2% |
-| B is better, with 8% refunds: over the limit | 2.9% | 38.0% (day 8) | 48.2% | 82.0% |
-| B is better, with 12% refunds: far over the limit | 0.0% | 93.0% (day 6) | 6.0% | 63.0% |
-| Both have 8% refunds, and B is better: the product's problem | 42.6% | 3.5% (day 6) | 35.9% | 87.0% |
+| B is better, with 4.5% refunds: within the limit | 54.9% | 0.8% (day 8) | 24.4% | 87.1% |
+| B is better, with 5% refunds: at the limit | 40.3% | 1.5% (day 7) | 39.6% | 87.9% |
+| B is better, with 8% refunds: over the limit | 2.8% | 37.3% (day 8) | 48.8% | 88.7% |
+| B is better, with 12% refunds: far over the limit | 0.0% | 93.5% (day 6) | 4.8% | 87.9% |
+| Both have 8% refunds, and B is better: the product's problem | 43.1% | 2.6% (day 6) | 35.6% | 87.6% |
 
 "Blocked at the decision": B did better on conversion, but its measured refunds broke the limit.
 
 What this shows:
 
-1. **No peeking works.** When the versions are the same, the harness declares B the winner in 2.5% of
+1. **No peeking works.** When the versions are the same, the harness declares B the winner in 1.8% of
    tests: the 5% two-sided design allows 2.5% on B's side. Checking every day and stopping at the first
-   significant result gives 10.8%, four times as many false winners.
+   significant result gives 10.8%, more than four times what the design allows.
 2. **The design keeps its promise.** A rise of the designed size is found in 80.2% of tests here, and
    78.6% in the same case with prices below; the design promises 80%. Half that rise is found in 29%,
    which is why the design tells you up front what it can and can't detect.
-3. **Guardrails stop clear harm.** A version with 12% refunds never wins and is stopped early in 93% of
-   tests. Judged on conversion alone, with daily checks, it wins 63% of the time.
+3. **Guardrails stop clear harm.** A version with 12% refunds never wins and is stopped early in 93.5%
+   of tests. Judged on conversion alone, with daily checks, it wins 88% of the time.
 4. **Guardrails are measured on fewer people than the objective.** That is the main weakness found, and
    it isn't fixed yet. Refunds are counted per payment: about 250 paying customers per version at the
    planned sample, against 3,780 trial users. That can't tell 4.5% from 5% reliably. A version within the
-   limit is blocked in 3 of 10 tests it should win (23.7% of 79%), and one with 8% refunds gets through
-   in 2.9%. A fix would size the test for its guardrails too, or warn at design time which
+   limit is blocked in 3 of 10 tests it should win (24.4% of 79%), and one with 8% refunds gets through
+   in 2.8%. A fix would size the test for its guardrails too, or warn at design time which
    rates a guardrail can tell apart.
 
 ### Profit decides too
@@ -113,7 +114,18 @@ What this shows:
    (`GUARDRAIL.profit` 0.5) catches most of them. Its cost, in these cases: 0.4% of the wins where B
    made 10% more.
 
-### What changed: data from imports
+### What changed: the peeker keeps looking
+
+The peeking column is meant to keep checking up to the planned sample, even after the harness has
+stopped a test. It didn't: it read the planned sample from a field that the agent's view of a test
+doesn't have, so it stopped when the harness did. Now that the team's meeting makes the test, the
+benchmark reads the stored test, and the peeker keeps looking as described. With 12% refunds, peeking
+wins 88% instead of 63%; with 8%, 89% instead of 82%. The peeker now draws more simulated customers in
+those tests, so the later tests in a case see different customers, and other rows moved within the noise
+of 1,000 tests: with no real difference, B now wins 1.8% instead of 2.5%. The profit cases, where no
+test stops early, came out exactly the same.
+
+### What changed earlier: data from imports
 
 Before, agents reported each version's counts and the harness checked the guardrails after each report.
 Now the owner's sources import a day's data at once, and the harness checks once, after the import. The
@@ -178,7 +190,9 @@ settings:
 - **A/B tests:** about 30% of questions come true (each chance drawn from Beta(1.2, 2.8)).
 - **Even:** about 50% come true (each chance drawn uniformly).
 
-Six simulated forecasters answer every question:
+The harness gives the level to the team, from its answers: the median of everyone's second estimate in
+each meeting. Each simulated forecaster below stands for a team whose answers forecast that way. Six of
+them answer every question:
 
 | Forecaster | How it forecasts |
 | --- | --- |
@@ -250,8 +264,8 @@ weekly judgment, research as soon as a flag goes up, and the fund. The setup:
 - 2% of visitors pay €10: about 14 payments, €140, a week.
 - The change starts in week 16. Week 5 is the first that can be judged: three usual weeks before the two
   recent ones.
-- The research is a fixed analysis, saved the moment the flag goes up. Real agents take longer, and so
-  does the fund.
+- The research is a fixed analysis, decided the moment the flag goes up. A real team takes longer, since
+  every agent drafts and the team picks one in a meeting, and so does the fund.
 
 The same weeks are also judged the way a dashboard alert often does it: a week at least 20% above the
 week before, and at least 30. Those are the last two columns.
@@ -336,6 +350,9 @@ helped less than the log scale.
 
 - **AI agents.** The customers and forecasters here follow fixed rules. Whether a model forecasts well,
   follows the PvE, or tries to get around a check needs benchmarks with real models.
+- **Teams.** Whether drafting in private, voting with a draft drawn at random, and talking about the gap
+  make a team of real models better than its best member is not measured here. The harness keeps each
+  agent's own record next to the team's, so it can be measured on real work.
 - **Real customers and real money.** Every visitor converts independently at a fixed rate, and payments
   and refunds are imported the same day. Real traffic has weekly cycles and novelty effects, payments
   can come after the decision, and refunds arrive weeks after payment.
@@ -344,5 +361,5 @@ helped less than the log scale.
   business's profit, not in a test's.
 - **Tests with more than two versions**, other metrics than rates, and guardrails other than refunds.
 - **Real channels.** The simulated weeks swing at random around a steady level. Real channels have
-  seasons, holidays and slow drifts, which the harness will flag as growth; the research is where an
-  agent should catch that. Attribution is perfect here: every payment carries the right channel.
+  seasons, holidays and slow drifts, which the harness will flag as growth; the research is where the
+  team should catch that. Attribution is perfect here: every payment carries the right channel.

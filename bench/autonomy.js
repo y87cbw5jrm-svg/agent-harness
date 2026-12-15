@@ -1,6 +1,8 @@
-/* Who earns autonomy? Simulated agents with known forecasting styles answer a stream of yes/no questions.
-   Their sealed forecasts are scored with the harness's own functions (trackRecord, earnedLevel), so this
-   measures the rules the harness uses. No AI model is involved. */
+/* Which team earns autonomy? The harness gives the level to the team, from its answers in meetings (the
+   median of round 2). Simulated forecasters with known styles stand for teams whose answers forecast
+   that way, and answer a stream of yes/no questions. Their forecasts are scored with the harness's own
+   functions (trackRecord, earnedLevel), so this measures the rules the harness uses. No AI model is
+   involved. */
 import { trackRecord } from '../src/meeting.js';
 import { earnedLevel, DEFAULT_POLICY } from '../src/autonomy.js';
 import { brier } from '../src/stats.js';

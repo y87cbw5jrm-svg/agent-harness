@@ -9,10 +9,11 @@
    No peeking: the sample size is fixed when the test is designed, nobody decides before it is reached,
    and agents don't see interim results at all. A guardrail can stop a test early: that is a safety
    stop, not a decision about the winner. Rates and probabilities in this API are percentages. */
-import { need, clean, list, OWNER, SYSTEM, percent, points, plural, perUnit, hashFraction } from './util.js';
+import { need, clean, list, OWNER, SYSTEM, TEAM, percent, points, plural, perUnit, hashFraction } from './util.js';
 import { sampleSize, minDetectable, twoProportion, wilson, normInv, normCdf } from './stats.js';
 import { isRate, meets, formatMetric, parseMetric, REF } from './pve.js';
 import { checkLaunch } from './rules.js';
+import { STAGES } from './meeting.js';
 
 const IDS = ['A', 'B', 'C', 'D'];
 /* Guardrail settings. bench/ab.js measures what they do: see BENCHMARKS.md.
@@ -91,8 +92,20 @@ export class Experiments {
     return exp.objective.metric.per ? (d.counts[exp.objective.metric.per] || 0) : d.exposures;
   }
 
+  /** The owner designs a test directly. An agent's design is its draft in the team's meeting on which
+      test to run next (meeting.js): the team's pick becomes the team's test. */
   design(actor, spec = {}) {
     this.h.requireActor(actor);
+    if (actor !== OWNER) return this.h.meeting.submit(actor, 'experiment', '', spec);
+    const d = this.check(spec, { owner: true });
+    return this.h.store.tx(() => this.view(OWNER, this.insert(d, OWNER).id));
+  }
+
+  /** A design, checked and worked out, without saving it: the sample each version needs and the days
+      that takes. A draft for the team must be able to reach a decision; the owner may save an
+      underpowered one and force its launch. tasks: the real-world work the test needs, each serving an
+      item in the PvE. */
+  check(spec = {}, { owner = false } = {}) {
     const pve = this.h.pve.get(clean(spec.pve, 40));
     const title = clean(spec.title, 200);
     need(title, 'Give the experiment a title.');
@@ -150,94 +163,111 @@ export class Experiments {
         + 'Test a bolder change, use fewer versions, or test higher in the funnel where more people pass.';
     }
 
+    need(owner || status === 'draft', `This test can’t reach a decision in time. ${advice}`);
+
     let analysis = null, explanation = null;
     if (spec.analysis) {
-      const a = this.h.understand.get(spec.analysis);
-      if (actor !== OWNER) {
-        const c = this.h.meeting.check('analysis', a.id);
-        need(c.ok, `${c.why} A test is designed from an analysis once its meeting has cleared.`, 'blocked');
-      }
+      const a = this.h.understand.get(clean(spec.analysis, 40));
       analysis = a.id;
       if (spec.explanation) {
         need(a.explanations.some(e => e.id === spec.explanation), `${a.id} has no explanation ${spec.explanation}.`);
         explanation = spec.explanation;
       }
     }
-
-    return this.h.store.tx(() => {
-      const id = `exp-${this.h.store.next('experiment')}`;
-      const exp = {
-        id, title, hypothesis, pve: pve.id, pveVersion: pve.version, analysis, explanation,
-        createdBy: actor, createdAt: this.h.now(), revision: 1,
-        variants: vs, objective, guardrails, design, advice, status,
-      };
-      this.h.store.insert('experiment', id, exp, exp.createdAt);
-      this.h.log(actor, 'experiment.designed', id, { title, status, perVariant, days });
-      if (this.reviewed(exp)) this.h.meeting.convene('experiment', id);
-      return this.view(actor, id);
-    });
-  }
-
-  /** Its author withdrew the design, or the owner cancelled its meeting: it won't launch. */
-  withdrawn(id, note) {
-    const exp = this.get(id);
-    if (exp.status !== 'draft') return exp;
-    const done = { ...exp, status: 'withdrawn', note: clean(note, 500) };
-    this.h.store.put('experiment', id, done, this.h.now());
-    this.h.log(SYSTEM, 'experiment.withdrawn', id, { note: done.note });
-    return done;
-  }
-
-  /** An agent's draft goes through a meeting before it can launch. */
-  reviewed(exp) {
-    return exp.createdBy !== OWNER && exp.status === 'draft';
-  }
-
-  /** What a meeting on a test design is about. Its forecast: will the first new version win? */
-  forMeeting(id) {
-    const exp = this.get(id);
-    const b = exp.variants[1];
+    const tasks = list(spec.tasks).slice(0, 6).map(t => this.h.tasks.check(pve.id, t));
     return {
-      by: exp.createdBy, experiment: exp.id, revision: exp.revision || 1,
-      question: `Should ${exp.id}, "${exp.title}", run as designed?`,
-      forecast: `And will version ${b.id} (${b.name}) win?`,
-      context: `${exp.hypothesis} Objective ${exp.objective.ref}; ${exp.design.perVariant} per version, about ${exp.design.days} days.`,
+      title, hypothesis, pve: pve.id, pveVersion: pve.version, analysis, explanation,
+      variants: vs, objective, guardrails, design, advice, status, ...(tasks.length ? { tasks } : {}),
     };
   }
 
-  /** Changes the versions of a draft: names, descriptions, copy, prices. Their number stays the same.
-      While the author answers the meeting's findings, revising is how a finding gets changed. After the
-      meeting has cleared or blocked, a revision gets a new meeting. */
-  revise(actor, id, { variants, hypothesis } = {}) {
+  /** Saves a checked design as an experiment, with its tasks. */
+  insert(d, by) {
+    const { tasks, ...rest } = d;
+    const id = `exp-${this.h.store.next('experiment')}`;
+    const exp = { id, ...rest, createdBy: by, createdAt: this.h.now(), revision: 1 };
+    this.h.store.insert('experiment', id, exp, exp.createdAt);
+    this.h.log(by, 'experiment.designed', id, { title: exp.title, status: exp.status, perVariant: exp.design.perVariant, days: exp.design.days });
+    for (const t of tasks || []) this.h.tasks.insert(by, { ...t, experiment: id });
+    return exp;
+  }
+
+  /** The team's meeting picked this design: it becomes the team's test. */
+  adopt(d) {
+    const exp = this.insert(d, TEAM);
+    return { kind: 'experiment', id: exp.id, note: `${exp.id}, "${exp.title}": ${exp.design.perVariant} per version, about ${exp.design.days} days.` };
+  }
+
+  /** What the team's meeting on its next test decides. */
+  forMeeting() {
+    const going = this.h.store.all('experiment').filter(e => !ENDED.includes(e.status)).map(e => `${e.id} "${e.title}" (${e.status})`);
+    const analyses = this.h.store.all('analysis');
+    const a = analyses[analyses.length - 1];
+    return {
+      question: 'Which test does the team run next?',
+      context: `${a ? `The latest analysis, ${a.id}: ${a.conclusion} ` : ''}${going.length ? `Not ended yet: ${going.join(', ')}.` : 'No test is running.'}`,
+    };
+  }
+
+  /** What the team's meeting on rewriting a test decides. */
+  forRewrite(id) {
+    const exp = this.get(id);
+    return {
+      question: `How should ${exp.id}, "${exp.title}", be rewritten?`,
+      context: exp.blocked ? `Its launch was blocked: ${exp.blocked.reasons.join(' ')}` : `Revision ${exp.revision || 1}. ${exp.hypothesis}`,
+    };
+  }
+
+  /** New versions for a draft: names, descriptions, copy, prices. Their number stays the same, and what a
+      version leaves out it keeps. */
+  revisedVersions(exp, variants) {
+    const vs = list(variants);
+    need(vs.length === exp.variants.length, `Give all ${exp.variants.length} versions, in order. To change how many there are, design a new experiment.`);
+    return vs.map((v, i) => {
+      const old = exp.variants[i];
+      need(v && typeof v === 'object', 'Each version is an object.');
+      const out = { id: old.id, name: clean(v.name, 120) || old.name, description: v.description !== undefined ? clean(v.description, 2000) : old.description, copy: v.copy !== undefined ? clean(v.copy, 4000) : old.copy };
+      const price = v.price !== undefined ? v.price : old.price;
+      if (price != null) { need(typeof price === 'number' && price >= 0, 'A price is a number.'); out.price = price; out.currency = clean(v.currency, 8) || old.currency || this.h.policy().currency; }
+      const elements = v.elements !== undefined ? v.elements : old.elements;
+      if (elements && typeof elements === 'object') out.elements = elements;
+      return out;
+    });
+  }
+
+  /** A rewrite, checked: { variants, hypothesis }. */
+  checkRevision(id, { variants, hypothesis } = {}) {
+    const exp = this.get(id);
+    need(['draft', 'underpowered'].includes(exp.status), `Only a test that hasn't launched can be rewritten; ${id} is ${exp.status}.`, 'conflict');
+    need(variants !== undefined || hypothesis !== undefined, 'A rewrite gives new versions, a new hypothesis, or both.');
+    const out = { variants: variants !== undefined ? this.revisedVersions(exp, variants) : exp.variants, hypothesis: hypothesis !== undefined ? clean(hypothesis, 1000) : exp.hypothesis };
+    need(out.hypothesis, 'The hypothesis can’t be empty.');
+    return out;
+  }
+
+  /** Applies a rewrite. A forecast sealed on the earlier versions can't be scored any more: it is cancelled. */
+  applyRevision(id, d, by = TEAM) {
+    const exp = this.get(id);
+    need(['draft', 'underpowered'].includes(exp.status), `Only a test that hasn't launched can be rewritten; ${id} is ${exp.status}.`, 'conflict');
+    exp.variants = d.variants;
+    exp.hypothesis = d.hypothesis;
+    exp.revision = (exp.revision || 1) + 1;
+    delete exp.blocked;
+    this.save(exp);
+    this.h.log(by, 'experiment.revised', id, { revision: exp.revision });
+    for (const r of this.h.meeting.linked(id)) {
+      this.h.meeting.void(SYSTEM, r.id, `${id} was rewritten, so the forecast on its earlier versions can’t be scored.`, { replaced: true });
+    }
+    return { kind: 'experiment', id, note: `${id} is at revision ${exp.revision}.` };
+  }
+
+  /** Changes the versions of a draft. The owner does it directly; an agent drafts the rewrite in the
+      team's meeting on it. */
+  revise(actor, id, input = {}) {
     this.h.requireActor(actor);
+    if (actor !== OWNER) return this.h.meeting.submit(actor, 'revision', id, input);
     return this.h.store.tx(() => {
-      const exp = this.get(id);
-      need(['draft', 'underpowered'].includes(exp.status), `Only a draft can be revised; ${id} is ${exp.status}.`, 'conflict');
-      need(actor === OWNER || actor === exp.createdBy, 'Only whoever designed the experiment, or the owner, can revise it.', 'forbidden');
-      const m = this.reviewed(exp) ? this.h.meeting.about('experiment', id) : null;
-      need(!m || (m.state !== 'round1' && m.state !== 'round2'), `${id}'s meeting (${m && m.id}) is still sealing. Revise after it, so that everyone reviews the same version.`, 'conflict');
-      if (variants !== undefined) {
-        const vs = list(variants);
-        need(vs.length === exp.variants.length, `Give all ${exp.variants.length} versions, in order. To change how many there are, design a new experiment.`);
-        exp.variants = vs.map((v, i) => {
-          const old = exp.variants[i];
-          need(v && typeof v === 'object', 'Each version is an object.');
-          const out = { id: old.id, name: clean(v.name, 120) || old.name, description: v.description !== undefined ? clean(v.description, 2000) : old.description, copy: v.copy !== undefined ? clean(v.copy, 4000) : old.copy };
-          const price = v.price !== undefined ? v.price : old.price;
-          if (price != null) { need(typeof price === 'number' && price >= 0, 'A price is a number.'); out.price = price; out.currency = clean(v.currency, 8) || old.currency || this.h.policy().currency; }
-          const elements = v.elements !== undefined ? v.elements : old.elements;
-          if (elements && typeof elements === 'object') out.elements = elements;
-          return out;
-        });
-      }
-      if (hypothesis !== undefined) { exp.hypothesis = clean(hypothesis, 1000); need(exp.hypothesis, 'The hypothesis can’t be empty.'); }
-      exp.revision = (exp.revision || 1) + 1;
-      this.h.store.put('experiment', id, exp, this.h.now());
-      this.h.log(actor, 'experiment.revised', id, { revision: exp.revision });
-      if (this.reviewed(exp) && !(m && m.review && m.review.status === 'answers')) {
-        this.h.meeting.supersede('experiment', id, `${id} changed after its meeting, so a new meeting reviews revision ${exp.revision}.`);
-        this.h.meeting.convene('experiment', id);
-      }
+      this.applyRevision(id, this.checkRevision(id, input), OWNER);
       return this.view(actor, id);
     });
   }
@@ -274,15 +304,19 @@ export class Experiments {
       const request = this.launchRequest(exp, details);
       const rules = checkLaunch(request, { stopped: this.h.stopped(), policy: this.h.policy() });
       const gate = this.h.autonomy.gateLaunch(actor, { dailySpend, ruleApprovals: rules.approvals });
-      const meeting = actor !== OWNER && this.reviewed(exp) ? this.h.meeting.check('experiment', id) : { ok: true };
-      const blocks = [...new Set([...(meeting.ok ? [] : [meeting.why]), ...rules.blocks.map(b => b.message), ...gate.blocks, ...this.dataBlocks(exp)])];
+      const rewriting = this.h.meeting.openOn('revision', id);
+      const blocks = [...new Set([
+        ...(rewriting ? [`The team is rewriting ${id} in ${rewriting.id}: launch it once that meeting has decided.`] : []),
+        ...rules.blocks.map(b => b.message), ...gate.blocks, ...this.dataBlocks(exp)])];
       if (blocks.length) {
         this.h.log(actor, 'experiment.blocked', id, { blocks });
+        if (!rewriting) this.save({ ...exp, blocked: { at: this.h.now(), reasons: blocks, rules: rules.blocks.map(b => b.code) } });
         return { launched: false, blocked: blocks, rules: rules.blocks.map(b => b.code) };
       }
-      const launch = { by: actor, dailySpend, details: request, at: this.h.now() };
+      /* An agent launches for the team: the test is the team's, and so is the launch. */
+      const launch = { by: actor === OWNER ? OWNER : TEAM, dailySpend, details: request, at: this.h.now() };
       if (gate.reasons.length) {
-        const approval = this.h.approvals.request(actor, {
+        const approval = this.h.approvals.request(actor === OWNER ? OWNER : TEAM, {
           type: 'launch', subject: id, reasons: gate.reasons, summary: `Launch "${exp.title}"`, payload: launch,
         });
         exp.status = 'awaiting_approval';
@@ -663,18 +697,19 @@ export class Experiments {
     this.save(exp);
     this.h.log(SYSTEM, 'experiment.concluded', id, { winner, summary });
     this.h.understand.addFinding(SYSTEM, { kind: 'result', summary: `${exp.title}: ${summary}`, refs: [exp.objective.ref], experiment: id, data: { winner } });
-    for (const r of this.h.store.all('round').filter(r => r.link && r.link.experiment === id && ['round1', 'round2', 'answered'].includes(r.state))) {
+    for (const r of this.h.meeting.linked(id)) {
       const when = r.link.resolvesWhen;
       const outcome = when === 'no_winner' ? (winner ? 0 : 1) : (winner && when === `winner:${winner}` ? 1 : 0);
       this.h.meeting.resolve(SYSTEM, r.id, outcome, { note: summary });
     }
+    /* The first test from an analysis that reaches a decision answers the analysis's forecast. */
+    const a = exp.analysis ? this.h.meeting.forecastOnAnalysis(exp.analysis) : null;
+    if (a) this.h.meeting.resolve(SYSTEM, a.id, winner ? 1 : 0, { note: `${id}, the first test from ${exp.analysis} to reach a decision: ${summary}` });
     return exp.result;
   }
 
   voidRounds(exp, reason) {
-    for (const r of this.h.store.all('round').filter(r => r.link && r.link.experiment === exp.id && ['round1', 'round2', 'answered'].includes(r.state))) {
-      this.h.meeting.void(SYSTEM, r.id, reason);
-    }
+    for (const r of this.h.meeting.linked(exp.id)) this.h.meeting.void(SYSTEM, r.id, reason);
   }
 
   /** The owner ends an experiment without a decision. Its forecasts are not scored. */
@@ -720,11 +755,14 @@ export class Experiments {
         perVersion: exp.design.perVariant, days: exp.design.days, dailyTraffic: exp.design.dailyTraffic,
         maxDays: exp.design.maxDays, alpha: exp.design.alpha, power: exp.design.power,
       },
-      rounds: this.h.store.all('round').filter(r => r.link && r.link.experiment === id).map(r => ({ id: r.id, question: r.question, state: r.state })),
+      rounds: this.h.meeting.all().filter(r => r.link && r.link.experiment === id).map(r => ({ id: r.id, question: r.question, state: r.state })),
       revision: exp.revision || 1,
     };
-    const meeting = this.h.meeting.about('experiment', id);
-    if (meeting) out.meeting = { id: meeting.id, state: meeting.state, review: meeting.review ? meeting.review.status : null };
+    const made = this.h.meeting.madeIt('experiment', id);
+    if (made) out.meeting = { id: made.id, why: made.decision.why };
+    const rewriting = this.h.meeting.openOn('revision', id);
+    if (rewriting) out.rewriting = { id: rewriting.id, stage: STAGES[rewriting.state] };
+    if (exp.blocked) out.blocked = exp.blocked;
     if (exp.advice) out.advice = exp.advice;
     if (exp.approval) out.waitingFor = exp.approval;
     if (exp.rejected) out.rejected = exp.rejected;

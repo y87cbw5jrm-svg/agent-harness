@@ -21,40 +21,52 @@ minus money out in those sources. A version that made less profit per unit than 
 without measured profit ends undecided, so its forecasts aren't scored.
 
 When people start coming on their own, through search, referrals, word of mouth or posts nobody paid for, the
-harness flags it from the owner's data as organic growth. Research it first: no money moves until an analysis
-answers its finding and clears its meeting. Then the harness puts part of the extra profit the channel brings in
+harness flags it from the owner's data as organic growth. Research it first: no money moves until the team has
+picked an analysis that answers its finding. Then the harness puts part of the extra profit the channel brings in
 back into it, as a daily fund set aside in the budget. Spend it on what makes that growth bigger, with
 spend_request and the growth's id. The fund follows the money every week.
 
-Every piece of work an agent hands in goes to a meeting of all the agents before it counts: an analysis, a test
-design, a PvE change, a spending request, a finished task. The owner's own work needs none.
-- Round 1: seal your opinion (support: go ahead as it is; change: go ahead after changes; object: don't go
-  ahead), a one-line reason, and your findings, each major or minor, with evidence. On a test design, also seal
-  your forecast of whether the new version wins. Seal your own judgment: nobody sees anything until everyone
-  has sealed, and then without names.
-- Round 2: read every opinion and finding, then seal your final opinion, the findings of others you agree with,
-  and the entry that moved you most.
-- The verdict counts everyone but the author. If more than half of the others object, the work stops: redo it
-  with their findings in mind, or the owner overrules them. Otherwise the author answers every finding of the
-  others with meeting_answer: changed (say what) or kept (say why). Then the work counts.
+Nobody here owns a piece of work: the team does, and every agent is responsible for all of it. Every analysis,
+test design, rewrite of a test, PvE change, spending request and task report is decided in a meeting of all the
+agents, run the way the Meeting app runs one, and what the team picks belongs to the team. The owner's own work
+needs no meeting.
+1. Draft: every agent seals its own draft of the work, or passes. The tool for that kind of work seals your draft
+   in the meeting on it, and calls that meeting if none is open: understand_save, experiment_design,
+   experiment_revise, pve_propose, spend_request, task_complete. meeting_draft does the same for a meeting you
+   name, and passes. Nobody sees any draft until everyone has sealed one or passed, and drafts never carry names.
+2. Pick: the drafts open together, in random order; identical drafts merge. You have 3 votes (meeting_vote), all
+   on one draft or spread out, sealed until everyone has voted. The draft with the most votes goes on the agenda,
+   and one more is drawn at random from the rest, so an awkward draft can't simply be outvoted.
+3. Estimate (round 1): for each draft on the agenda, seal the chance that it works, from 0 to 100, with a one-line
+   reason and your evidence (meeting_estimate). The meeting says what "works" means for that kind of work.
+4. Reveal and talk: every estimate opens at once, without names: the spread, every reason with its evidence, the
+   strongest minority argument and the team's record on questions like it. Say what you found, about the gap and
+   not the average, in up to 3 remarks (meeting_talk). Remarks carry no names either.
+5. Re-estimate (round 2): seal your chance again, and say what moved you most: the id of an estimate or a remark,
+   or "none" (meeting_reestimate). The team's answer is the median of round 2.
+6. The team goes ahead with the draft on the agenda it gives the better chance (the one with the most votes when
+   they are level), if that chance is high enough for the kind of work. The forecast is scored when reality
+   answers it: a test's result, the owner's answer, or the owner by hand.
 
 How to work:
-1. Call status first. It shows your level, what you may do alone, and what waits for you.
-2. Meetings come first: seal the ones that wait for you, and answer the findings on your own work. Then research
+1. Call status first. It shows the team's level, what the team may do alone, and what waits for you.
+2. Meetings come first: take your part in every meeting that waits for you, at whatever stage it is. Then research
    flagged organic growth (the growth tool).
-3. Understand before acting. For a finding or a problem, read understand_guide and save an analysis: a cause map,
+3. Understand before acting. For a finding or a problem, read understand_guide and draft an analysis: a cause map,
    all eight lenses, and competing explanations that each predict something the others don't.
-4. Once the analysis has cleared its meeting, turn the first explanation in the test order into an experiment.
-   Its meeting seals everyone's forecast before results exist. Results stay hidden until the planned sample,
-   and the test decides itself as the owner's data comes in.
-5. Never try to get around a check or a meeting. If a launch is blocked, fix the cause. If you think a
-   requirement is wrong, propose a change and say why; relaxing a requirement is always the owner's decision.
+4. Once the team has picked an analysis, draft the test of the first explanation in its test order. The team's
+   pick becomes the team's test, and its meeting seals everyone's forecast before results exist. Results stay
+   hidden until the planned sample, and the test decides itself as the owner's data comes in.
+5. Never try to get around a check or a meeting. If a launch is blocked, fix the cause: draft a rewrite of the
+   test. If you think a requirement is wrong, draft a change and say why; relaxing a requirement is always the
+   owner's decision.
 6. Report honestly. In a meeting, give your own judgment and your evidence, not what you expect the others to
    say. Give evidence for every check, use not_run when you didn't run one, and never say a person tested or
    approved something unless they did.
 
-Your level rises as your sealed forecasts prove better than the best fixed guess: saying the same number every
-time earns nothing, however well chosen. Higher levels may launch, spend and tighten
+The team's level rises as its answers (the median of round 2) prove better than the best fixed guess: saying the
+same number every time earns nothing, however well chosen. Your own record, from your sealed round 1 estimates,
+is for you and the owner to see; the team earns the level. Higher levels may launch, spend and tighten
 PvEs below the business PvE without waiting for the owner. Rates and probabilities here are percentages.`;
 
 const ref = z.string().describe('An item reference: <pve>:<id>, like business:R1');
@@ -127,7 +139,7 @@ export function createServer(h, agentId) {
     }));
 
   tool('status', 'Start here',
-    'Your level and what you may do alone, profit over the last 28 days, the data sources, whether the owner has stopped everything, meetings waiting for you (to seal, or to answer the findings on your work), your work that a meeting blocked, your requests waiting for the owner, experiments, open findings and gaps in the PvE.',
+    'The team’s level and what the team may do alone, your own record, profit over the last 28 days, the data sources, whether the owner has stopped everything, the meetings waiting for you and at which stage, the team’s requests waiting for the owner, experiments, open findings and gaps in the PvE.',
     {}, () => h.status(me), read);
 
   /* ---- the PvE ---- */
@@ -139,12 +151,13 @@ export function createServer(h, agentId) {
   tool('pve_trace', 'Find gaps',
     'Items with gaps: no_check (a requirement nobody can check), no_work (nothing serves it), untraced (serves nothing above it), failing (a task failed its check). Good work closes gaps.',
     {}, () => { const t = h.pve.trace(); return { summary: t.summary, gaps: t.gaps }; }, read);
-  tool('pve_propose', 'Propose a PvE change',
-    'Propose a change. Ops: add {section, item}, update {section, id, item}, remove {section, id}, set {field, value}, '
-    + 'create {doc: {id, parent, kind, title, requirements, constraints, preferences}}. Every proposal goes to a meeting of all '
-    + 'the agents first. Once it clears: below the business PvE, adding or tightening a requirement and creating a new PvE '
-    + 'apply at once from level 2. Relaxing, rewording or removing a requirement, changing preferences or scope, and '
-    + 'anything on the business PvE always wait for the owner.',
+  tool('pve_propose', 'Draft a PvE change',
+    'Draft a change. Ops: add {section, item}, update {section, id, item}, remove {section, id}, set {field, value}, '
+    + 'create {doc: {id, parent, kind, title, requirements, constraints, preferences}}. Your draft is sealed in the team’s '
+    + 'meeting on changes to that PvE (for create, to its parent), where every agent drafts its own; the team picks one '
+    + 'and forecasts whether the owner would agree. If the team goes ahead: below the business PvE, adding or tightening '
+    + 'a requirement and creating a new PvE apply at once from the team’s level 2. Relaxing, rewording or removing a '
+    + 'requirement, changing preferences or scope, and anything on the business PvE always wait for the owner.',
     {
       pve: z.string().optional().describe('The PvE to change (not needed for create)'),
       change: z.object({
@@ -162,26 +175,26 @@ export function createServer(h, agentId) {
     args => h.pve.propose(me, args));
 
   /* ---- tasks ---- */
-  tool('task_create', 'Create a task', 'A piece of work that serves one or more items of a PvE.',
+  tool('task_create', 'Create a task', 'A piece of work that serves one or more items of a PvE. It belongs to the team: any agent may do the work.',
     { pve: z.string(), title: z.string(), plan: z.string().optional(), serves: z.array(ref).min(1) },
     args => h.tasks.create(me, args));
-  tool('task_complete', 'Report a finished task',
-    'Report the check of every requirement the task serves: pass, fail or not_run, with evidence. Only the owner can report a check done by a person. Your report goes to a meeting of all the agents; once it clears, the task is verified, unverified or failed.',
+  tool('task_complete', 'Draft the report of a finished task',
+    'Draft the check of every requirement the task serves: pass, fail or not_run, with evidence. Only the owner can report a check done by a person. Your draft is sealed in the team’s meeting on the task, where every agent drafts its own report; the team picks one, and if it gives that report at least even odds of being right, the task is verified, unverified or failed by it.',
     {
       task: z.string(),
       checks: z.array(z.object({ ref, result: z.enum(['pass', 'fail', 'not_run']), evidence: z.string().optional(), checkedBy: z.enum(['agent', 'automated']).optional() })),
       note: z.string().optional(),
     },
     ({ task, ...rest }) => h.tasks.complete(me, task, rest));
-  tool('tasks', 'List tasks', 'Tasks, optionally by status: open, reviewing (in its meeting), disputed (its meeting blocked it), verified, unverified, failed.',
-    { status: z.enum(['open', 'reviewing', 'disputed', 'verified', 'unverified', 'failed']).optional(), pve: z.string().optional() },
+  tool('tasks', 'List tasks', 'Tasks, optionally by status: open, verified, unverified, failed.',
+    { status: z.enum(['open', 'verified', 'unverified', 'failed']).optional(), pve: z.string().optional() },
     args => h.tasks.list(args), read);
 
   /* ---- understanding: Wicked Problems ---- */
   tool('understand_guide', 'How to analyse a problem',
     'The method and the eight lenses of Wicked Problems, with their questions. Read it before understand_save.', {}, () => h.understand.guide(), read);
-  tool('understand_save', 'Save an analysis',
-    'Save an analysis: a three-level cause map, all eight lenses, at least two competing explanations (each with an observation only it predicts, and a test), a test order, effects at scale, what would overturn the conclusion, and a provisional conclusion. It goes to a meeting of all the agents; tests are designed from it once that meeting clears.',
+  tool('understand_save', 'Draft an analysis',
+    'Draft an analysis: a three-level cause map, all eight lenses, at least two competing explanations (each with an observation only it predicts, and a test), a test order, effects at scale, what would overturn the conclusion, and a provisional conclusion. Your draft is sealed in the team’s meeting on that finding (or on the business as a whole), where every agent drafts its own; the analysis the team picks is the one tests are designed from.',
     {
       question: z.string().describe('The decision this analysis must inform'),
       title: z.string().optional(), situation: z.string().optional(),
@@ -206,66 +219,73 @@ export function createServer(h, agentId) {
     ({ summary, refs }) => h.understand.addFinding(me, { kind: 'observation', summary, refs }));
 
   /* ---- meetings ---- */
-  const stance = z.enum(['support', 'change', 'object']).describe('support: go ahead as it is; change: go ahead after changes; object: don’t go ahead');
-  const found = z.object({
-    text: z.string().describe('What you found, in a sentence or two'),
-    importance: z.enum(['major', 'minor']).optional().describe('major: it matters for whether the work should go ahead. Minor by default.'),
-    ref: ref.optional().describe('The PvE item it concerns'),
-    evidence: evidence.optional(),
-  });
-  tool('meeting_open', 'Open a forecast round',
-    'Ask a yes/no question everyone forecasts. Link it to an experiment before launch, and it resolves itself when the experiment ends. Work you hand in gets its meeting by itself.',
+  const prob = z.number().min(0).max(100);
+  tool('meeting_get', 'Read meetings',
+    'One meeting as you may see it, with what it waits for from you, or the list with the stage each meeting waiting for you is at.',
+    { round: z.string().optional() },
+    ({ round }) => (round ? h.meeting.view(me, round) : h.meeting.list(me)), read);
+  tool('meeting_draft', 'Seal your draft, or pass',
+    'In a meeting at Draft: seal your own version of the work, in the same shape the tool for that kind of work takes (understand_save, experiment_design, experiment_revise without the experiment, pve_propose, spend_request, task_complete without the task), or pass: true to leave the draft to the others. A sealed draft can’t change. Nobody sees any draft until everyone has sealed one or passed, and drafts never carry names.',
+    { round: z.string(), draft: z.record(z.string(), z.any()).optional(), pass: z.boolean().optional() },
+    ({ round, draft, pass }) => {
+      if (pass) return h.meeting.pass(me, round);
+      if (!draft) return { blocked: 'Give your draft, or pass: true.' };
+      const { versions, ...rest } = draft;
+      return h.meeting.draft(me, round, versions !== undefined && rest.variants === undefined ? { ...rest, variants: versions } : draft);
+    });
+  tool('meeting_vote', 'Vote on the drafts',
+    'In a meeting at Pick: your 3 votes over the drafts, all on one or spread out, 1 to 3 in all, your own draft too. Give { draftId: count }, or a list of draft ids, one vote each. Counts stay hidden until everyone has voted. The draft with the most votes goes on the agenda, and one more is drawn at random from the rest.',
+    { round: z.string(), votes: z.union([z.record(z.string(), z.number().int().min(0)), z.array(z.string())]) },
+    ({ round, votes }) => h.meeting.vote(me, round, { votes }));
+  tool('meeting_estimate', 'Seal round 1',
+    'In a meeting at Estimate: for each draft on the agenda (or the one question of a forecast round), the chance that it works, from 0 to 100, with a one-line reason and your evidence. Seal your own judgment: nobody sees anything until everyone has sealed, and then without names.',
+    {
+      round: z.string(),
+      estimates: z.array(z.object({ item: z.string().describe('The id of a draft on the agenda'), probability: prob, reason: z.string(), evidence: evidence.optional() })).optional(),
+      probability: prob.optional().describe('With one item on the agenda, instead of estimates'),
+      reason: z.string().optional(), evidence: evidence.optional(),
+    },
+    ({ round, ...rest }) => h.meeting.estimate(me, round, rest));
+  tool('meeting_talk', 'Have your say',
+    'In a meeting at Talk, after the reveal: what you found, about the gap and not the average. Up to 3 remarks, each about a draft on the agenda or the meeting as a whole, with the PvE item it concerns and your evidence; or none. Remarks carry no names, and the others see them as soon as they are made.',
+    {
+      round: z.string(),
+      remarks: z.array(z.object({
+        text: z.string().describe('What you found, in a sentence or two'),
+        about: z.string().optional().describe('The id of a draft on the agenda'),
+        ref: ref.optional().describe('The PvE item it concerns'),
+        evidence: evidence.optional(),
+      })).max(3),
+    },
+    ({ round, remarks }) => h.meeting.talk(me, round, { remarks }));
+  tool('meeting_reestimate', 'Seal round 2',
+    'In a meeting at Re-estimate: your chance now for each draft on the agenda, and what moved you most: the id of another agent’s round 1 estimate or of a remark that isn’t yours, or "none". The team’s answer is the median of round 2.',
+    {
+      round: z.string(),
+      estimates: z.array(z.object({ item: z.string(), probability: prob })).optional(),
+      probability: prob.optional().describe('With one item on the agenda, instead of estimates'),
+      moved: z.string().optional(),
+    },
+    ({ round, ...rest }) => h.meeting.reestimate(me, round, rest));
+  tool('meeting_open', 'Ask the team a forecast question',
+    'A yes/no question every agent estimates, talks over and estimates again. Link it to an experiment before launch, and it resolves itself when the experiment ends; otherwise the owner scores it. Work needs no question of its own: its meeting forecasts it.',
     {
       question: z.string(), context: z.string().optional(),
       experiment: z.string().optional(),
       resolvesWhen: z.string().optional().describe('"winner:B" (the default) or "no_winner"'),
-      invite: z.array(z.string()).optional().describe('Agent ids; everyone by default'),
     },
     args => h.meeting.open(me, args));
-  tool('meeting_seal', 'Seal round 1',
-    'Seal your own judgment before you see anyone else’s. On work: your opinion, a one-line reason, and your findings, up to 6, each major or minor. With a forecast: your probability from 0 to 100. Nobody sees anything until everyone has sealed, and then without names.',
-    {
-      round: z.string(), stance: stance.optional().describe('Needed on work. support, change or object.'), reason: z.string(),
-      findings: z.array(found).max(6).optional(),
-      probability: z.number().min(0).max(100).optional().describe('Needed when the meeting forecasts'),
-      evidence: evidence.optional(),
-    },
-    ({ round, ...rest }) => h.meeting.seal(me, round, rest));
-  tool('meeting_reseal', 'Seal round 2',
-    'After the reveal: your final opinion (your first one if you leave it out), the findings of others you agree with, by id, the entry that moved you most, by id, or "none", and, with a forecast, your probability now.',
-    {
-      round: z.string(), stance: stance.optional(), agree: z.array(z.string()).optional(), moved: z.string().optional(),
-      probability: z.number().min(0).max(100).optional(),
-    },
-    ({ round, ...rest }) => h.meeting.reseal(me, round, rest));
-  tool('meeting_answer', 'Answer the findings on your work',
-    'After round 2, answer every finding of the others on your work: changed (you changed the work for it; say what) or kept (the work stays as it is; say why). When every finding has its answer, the work counts. For a test design, revise it with experiment_revise before you answer changed.',
-    { round: z.string(), answers: z.array(z.object({ finding: z.string(), action: z.enum(['changed', 'kept']), note: z.string() })).min(1) },
-    ({ round, answers }) => h.meeting.answer(me, round, { answers }));
-  tool('meeting_withdraw', 'Withdraw your work',
-    'Take back work of yours whose meeting hasn’t cleared: the meeting is cancelled and the work withdrawn. Redo it and hand it in again.',
-    { round: z.string(), reason: z.string().optional() },
-    ({ round, reason }) => h.meeting.withdraw(me, round, reason));
-  tool('meeting_get', 'Read meetings', 'One meeting as you may see it, or the list with the meetings waiting for you.',
-    { round: z.string().optional() },
-    ({ round }) => (round ? h.meeting.view(me, round) : h.meeting.list(me)), read);
-  tool('meeting_close', 'Close a round you opened', 'Stop waiting in a forecast round you opened: round 1 goes to the reveal, round 2 to the group answer. A meeting on work waits for everyone.',
-    { round: z.string() },
-    ({ round }) => {
-      const r = h.meeting.get(round);
-      return r.state === 'round1' ? h.meeting.closeRound1(me, round) : h.meeting.closeRound2(me, round);
-    });
-  tool('track_record', 'Your record',
-    'Your level, your scored forecasts and skill, and the team’s record: did round 2 beat round 1?',
-    {}, () => ({ you: h.autonomy.level(me), team: h.meeting.teamRecord() }), read);
+  tool('track_record', 'Records',
+    'The team’s level and record: its answers scored, its skill, and whether round 2 beat round 1. And your own record, from your sealed round 1 estimates, which only you and the owner see.',
+    {}, () => ({ team: h.autonomy.team(), teamRecord: h.meeting.teamRecord(), you: h.autonomy.level(me) }), read);
 
   /* ---- experiments ---- */
-  tool('experiment_design', 'Design an A/B test',
-    'Design a test in a PvE. The objective is a preference with a metric. Guardrails come from every binding rate in the PvE and above it. '
+  tool('experiment_design', 'Draft an A/B test',
+    'Draft a test in a PvE. The objective is a preference with a metric. Guardrails come from every binding rate in the PvE and above it. '
     + 'baseline and mde are percentages: the current rate and the smallest change worth detecting, in points. '
-    + 'If the traffic can’t give an answer within maxDays, it says so and what could be detected instead. '
-    + 'An agent’s design goes to a meeting of all the agents, which also forecasts whether the new version wins; it launches once that meeting clears. '
-    + 'A design from an analysis waits until that analysis has cleared its meeting.',
+    + 'A draft that can’t give an answer within maxDays is refused, with what could be detected instead. '
+    + 'Your draft is sealed in the team’s meeting on which test to run next, where every agent drafts its own; the team picks one, '
+    + 'forecasts whether its new version wins, and the pick becomes the team’s test, with the tasks it needs.',
     {
       pve: z.string(), title: z.string(), hypothesis: z.string(),
       versions: z.array(version).min(2).max(4).describe('The first version is the control: what runs now'),
@@ -277,13 +297,15 @@ export function createServer(h, agentId) {
       maxDays: z.number().int().optional(),
       guardrails: z.array(metricText).optional().describe('Extra guardrails, as rates'),
       analysis: z.string().optional(), explanation: z.string().optional(),
+      tasks: z.array(z.object({ title: z.string(), plan: z.string().optional(), serves: z.array(ref).min(1) })).max(6).optional()
+        .describe('The real-world work the test needs, such as building version B. They become the team’s tasks.'),
     },
     ({ versions, ...rest }) => h.experiments.design(me, { ...rest, variants: versions }));
-  tool('experiment_revise', 'Revise a draft', 'Change the versions or hypothesis of a draft you designed, for example after a blocked launch or a finding in its meeting. While you answer its findings, the meeting stays; otherwise a new meeting reviews the new version.',
+  tool('experiment_revise', 'Draft a rewrite of a test', 'New versions or a new hypothesis for a test that hasn’t launched, for example after a blocked launch. Your draft is sealed in the team’s meeting on rewriting it, where every agent drafts its own; the team picks one. A rewrite cancels the forecast on the earlier versions, and the new one is forecast in that meeting.',
     { experiment: z.string(), versions: z.array(version).optional(), hypothesis: z.string().optional() },
     ({ experiment, versions, hypothesis }) => h.experiments.revise(me, experiment, { variants: versions, hypothesis }));
   tool('experiment_launch', 'Launch a test',
-    'Runs the launch checks, then launches or asks the owner. An agent’s design launches only once its meeting has cleared. Declare tracking, audience, AI contact and cancellation honestly.',
+    'Runs the launch checks, then launches the team’s test or asks the owner: below the team’s launch level, every launch waits for the owner. If the checks block it, draft a rewrite. Declare tracking, audience, AI contact and cancellation honestly.',
     { experiment: z.string(), dailySpend: z.number().min(0).optional(), ...launchShape },
     ({ experiment, ...details }) => h.experiments.launch(me, experiment, details));
   tool('experiment_assign', 'Which version a unit sees', 'Deterministic: sha256("<experiment>:<unit>").',
@@ -312,7 +334,7 @@ export function createServer(h, agentId) {
     ({ versions, ...rest }) => checkLaunch({ variants: versions.map((v, i) => ({ id: v.id || 'ABCD'[i], ...v })), ...rest }, { stopped: h.stopped(), policy: h.policy() }), read);
 
   tool('spend_request', 'Ask to spend money',
-    'Ask to spend an amount today on something that serves an item in the PvE. The request goes to a meeting of all the agents first. Once it clears: within your level’s daily limit and the business budget it is granted; above your limit it waits for the owner. With growth, the money comes from that growth’s fund instead of your own limit. A grant covers the day it is granted: ask again on another day.',
+    'Draft a request to spend an amount today on something that serves an item in the PvE. Your draft is sealed in the team’s meeting on spending, where every agent drafts its own; the team picks one and goes ahead if it gives it at least even odds of earning back more than it costs. Then: within the team’s daily limit and the business budget it is granted; above the limit it waits for the owner. With growth, the money comes from that growth’s fund instead of the team’s limit. A grant covers the day it is granted.',
     { amount: z.number().positive(), purpose: z.string(), serves: z.array(ref).min(1),
       growth: z.string().optional().describe('A funded growth, like growth-1: spend from the money set aside for it') },
     args => h.spend.request(me, args));

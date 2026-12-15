@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { ROOT, workspace, designTest } from './helpers.js';
+import { ROOT, workspace, testSpec, meet } from './helpers.js';
+import { Harness } from '../src/harness.js';
 
 test('the owner’s command line, end to end', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-cli-'));
@@ -22,7 +23,8 @@ test('the owner’s command line, end to end', () => {
     const status = run('status');
     assert.equal(status.code, 0);
     assert.match(status.out, /Waiting for you \(0\)/);
-    assert.match(status.out, /ana +claude +level 0 New/);
+    assert.match(status.out, /The team: level 0 New\. 0 answers scored, skill –\. Alone: 0 EUR a day: everything waits for you\./);
+    assert.match(status.out, /Agents \(their own records; the team earns the level\):\n {2}ana +claude +0 scored, sealed skill –/);
     assert.match(run('pve', 'show', 'business').out, /R1 {2}People who pay stay glad they did\.\n {6}check: .*\n {6}metric: refunds\/paid <= 5%/);
     assert.equal(run('policy', 'set', 'launchLevel', '2').code, 0);
     assert.match(run('policy', 'set', 'nonsense', '1').err, /Unknown policy setting/);
@@ -109,38 +111,87 @@ test('organic growth on the command line: channels, a flag from an import, and t
   }
 });
 
-test('meetings on the command line: every opinion and finding without names, and the owner’s overrule', () => {
+test('meetings on the command line: drafts without names, the owner closes, cancels, scores and caps', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-cli-'));
   const file = path.join(dir, 'harness.db');
   const run = (...args) => {
     const r = spawnSync(process.execPath, [path.join(ROOT, 'bin', 'harness.js'), ...args, '--db', file], { cwd: dir, encoding: 'utf8' });
     return { code: r.status, out: r.stdout, err: r.stderr };
   };
+  const reopen = fn => { const h = new Harness({ path: file, now: clock.now }); try { fn(h); } finally { h.close(); } };
+  const { h, clock } = workspace({ path: file });
   try {
-    const { h } = workspace({ path: file });
-    designTest(h, 'ana');
-    h.meeting.seal('ana', 'round-1', { stance: 'support', reason: 'My design.', probability: 60 });
-    h.meeting.seal('ben', 'round-1', { stance: 'object', reason: 'Too small a change to show.', probability: 30, findings: [{ text: 'The copy barely differs from the control.', importance: 'major' }] });
-    h.meeting.seal('cas', 'round-1', { stance: 'object', reason: 'The same doubt.', probability: 35 });
-    for (const a of ['ana', 'ben', 'cas']) h.meeting.reseal(a, 'round-1', { probability: 40 });
+    /* ana and ben each draft the guided week, with different copy; cas passes. */
+    h.experiments.design('ana', testSpec());
+    h.experiments.design('ben', testSpec({ variants: [{ name: 'Current trial', copy: 'Start your free trial.' }, { name: 'Guided first week', copy: 'Your first week, planned with you in five minutes.' }] }));
+    h.meeting.pass('cas', 'round-1');
     h.close();
+    assert.match(run('status').out, /Meetings open: \n {2}round-1 +Pick +Which test does the team run next\? \(waiting for ana, ben and cas\)/);
+    assert.match(run('meetings').out, /^round-1 +Pick +test design: Which test does the team run next\?$/m);
+    let shown = run('meeting', 'round-1').out;
+    assert.match(shown, /^round-1 {2}Pick {2}test design\nWhich test does the team run next\?/);
+    assert.match(shown, /Of 3: 2 drafted, 1 passed, 0 voted/);
+    const drafts = shown.slice(shown.indexOf('Drafts (2, opened without names):'), shown.indexOf('Next:'));
+    assert.match(drafts, /draft-[0-9a-f]+ {2}Guided first week: "Guided first week" \(“Plan your first week in five minutes\.”\) against "Current trial"/);
+    assert.match(drafts, /draft-[0-9a-f]+ {2}Guided first week: "Guided first week" \(“Your first week, planned with you in five minutes\.”\) against "Current trial"/);
+    assert.doesNotMatch(drafts, /\bana\b|\bben\b|\bcas\b/, 'drafts never carry names');
+    assert.match(shown, /Next: Waiting for ana, ben and cas at Pick\. To go on without them: harness close round-1/);
 
-    assert.match(run('status').out, /Blocked by the other agents \(1\):\n {2}round-1 {2}experiment exp-1 by ana\. Read the findings: harness meeting round-1\. To let it go on anyway: harness overrule round-1 --note "why"/);
-    assert.match(run('meetings').out, /^round-1 +answered +test design exp-1 by ana: blocked$/m);
-    const shown = run('meeting', 'round-1').out;
-    assert.match(shown, /^round-1 {2}answered {2}test design exp-1 by ana, revision 1\nShould exp-1, "Guided first week", run as designed\? And will version B \(Guided first week\) win\?/);
-    assert.match(shown, /\(the author\) {2}for, 60%: My design\./);
-    assert.match(shown, /Findings:\n {2}[0-9a-f]+-1 {2}major: The copy barely differs from the control\./);
-    assert.match(shown, /Verdict: blocked\. 0 for, 0 for after changes, 2 against, of 2 other agents\./);
-    assert.doesNotMatch(shown, /\bben\b|\bcas\b/, 'no names before the meeting is over');
+    /* Everyone votes for ana's draft except ben; all estimate and talk; cas never seals round 2. */
+    reopen(h => {
+      const r = h.meeting.get('round-1');
+      const card = who => r.drafts.find(d => d.from.includes(h.meeting.entry('round-1', who).draft)).id;
+      const [anas, bens] = [card('ana'), card('ben')];
+      h.meeting.vote('ana', 'round-1', { votes: { [anas]: 3 } });
+      h.meeting.vote('ben', 'round-1', { votes: { [bens]: 2, [anas]: 1 } });
+      h.meeting.vote('cas', 'round-1', { votes: [anas, anas] });
+      const est = (p, q) => ({ estimates: [{ item: anas, probability: p, reason: 'People stall at the diet step; the guided week removes it.', evidence: { kind: 'data', source: 'Support tickets' } }, { item: bens, probability: q, reason: 'The same change, in warmer words.' }] });
+      h.meeting.estimate('ana', 'round-1', est(60, 55));
+      h.meeting.estimate('ben', 'round-1', est(70, 75));
+      h.meeting.estimate('cas', 'round-1', est(40, 45));
+      h.meeting.talk('ana', 'round-1', { remarks: [{ text: 'Warmer words rarely move payment; the plan does.', about: bens, ref: 'business:P1' }] });
+      h.meeting.talk('ben', 'round-1', { remarks: [] });
+      h.meeting.talk('cas', 'round-1', { remarks: [] });
+      h.meeting.reestimate('ana', 'round-1', { estimates: [{ item: anas, probability: 60 }, { item: bens, probability: 50 }], moved: 'none' });
+      h.meeting.reestimate('ben', 'round-1', { estimates: [{ item: anas, probability: 65 }, { item: bens, probability: 60 }], moved: h.meeting.view('ben', 'round-1').remarks[0].id });
+    });
+    shown = run('meeting', 'round-1').out;
+    assert.match(shown, /Agenda:\n {2}draft-[0-9a-f]+ {2}most votes \(6\)\. Forecast: The chance that version B \(Guided first week\) beats the control\n {2}draft-[0-9a-f]+ {2}drawn at random from 1\./);
+    assert.match(shown, /Round 1 on draft-[0-9a-f]+: 40% to 70%, median 60%\n {2}estimate-[0-9a-f]+ {2}\d+%: People stall at the diet step; the guided week removes it\. \[Data or result: Support tickets\]/);
+    assert.match(shown, /Talk:\n {2}remark-[0-9a-f]+ \(draft-[0-9a-f]+, business:P1\) {2}Warmer words rarely move payment; the plan does\./);
+    assert.doesNotMatch(shown, /\(ana\)|\(ben\)|\(cas\)/, 'no names on estimates before the forecast is scored');
+    assert.match(shown, /Next: Waiting for cas at Re-estimate\. To go on without them: harness close round-1/);
+    assert.match(run('close', 'round-1').out, /^round-1 is at Waiting for the answer\. The team goes ahead with draft-[0-9a-f]+\. It had the most votes, and the team gives it 60% against 50% for the draft drawn at random\.$/m);
+    shown = run('meeting', 'round-1').out;
+    assert.match(shown, /The team's answer: draft-[0-9a-f]+ 60% \(60% after round 1\); draft-[0-9a-f]+ 50% \(55% after round 1\)\./);
+    assert.match(shown, /Decision: the team goes ahead with draft-[0-9a-f]+, at 60%\. .*exp-1, "Guided first week"/);
+    assert.match(run('meetings').out, /^round-1 +Waiting for the answer test design: .* → goes ahead at 60%: experiment exp-1$/m);
+    assert.match(run('close', 'round-1').err, /isn't waiting for anyone/);
+
+    /* A spending meeting the owner cancels; one that waits for the owner, then is scored; one the owner turns down. */
+    reopen(h => h.spend.request('ana', { amount: 10, purpose: 'Search ads', serves: ['business:P2'] }));
+    assert.match(run('cancel', 'round-2', '--note', 'Not this week.').out, /^round-2 is cancelled\.$/m);
+    reopen(h => { h.spend.request('cas', { amount: 12, purpose: 'Search ads', serves: ['business:P2'] }); meet(h, 'spend', '', { p: 70 }); });
+    assert.match(run('status').out, /Waiting for you \(1\):\n {2}approval-1 {2}spend +Spend 12 EUR for one day: Search ads\. The team's meeting \(round-3\) picked it\. {2}\(team\)/);
+    assert.doesNotMatch(run('status').out, /Forecasts only you can score/, 'nothing to score before the money is spent');
+    assert.match(run('resolve', 'round-3', 'yes').err, /round-3 can’t be scored yet: the spending waits for your answer \(approval-1\)\. Score it once the money is spent\./);
+    assert.equal(run('approve', 'approval-1').code, 0);
+    assert.match(run('status').out, /Forecasts only you can score \(1\):\n {2}round-3 +What should the team spend money on today\? {2}harness resolve round-3 yes\|no/);
+    assert.match(run('resolve', 'round-3', 'maybe').err, /harness resolve <meeting-id> yes\|no/);
+    assert.match(run('resolve', 'round-3', 'yes').out, /^round-3 scored: yes\.$/m);
+    reopen(h => { h.spend.request('ben', { amount: 9, purpose: 'More search ads', serves: ['business:P2'] }); meet(h, 'spend', '', { p: 70 }); });
+    assert.equal(run('reject', 'approval-2', '--note', 'Not now.').code, 0);
+    assert.match(run('meeting', 'round-4').out, /^round-4 {2}Cancelled {2}spending\n[\s\S]*Note: The owner said no, so the money was never spent: there is nothing to score\./);
+
+    assert.match(run('cap', '0').out, /^The team is capped at level 0: it acts at level 0, New\.$/m);
+    assert.match(run('status').out, /The team: level 0 New \(cap 0\)/);
+    assert.match(run('cap', 'none').out, /^The team has no cap: it acts at level 0, New\.$/m);
+    assert.match(run('cap', 'x').err, /harness cap <level\|none>/);
+    assert.match(run('agent', 'cap', 'ana', '1').err, /Agents have no level of their own: the team earns one\./);
     assert.equal(run('report', '--out', 'report.html').code, 0);
     const html = fs.readFileSync(path.join(dir, 'report.html'), 'utf8');
-    assert.match(html, /<h2>Waiting for you<\/h2>.*badge red">blocked<\/span><b>test design exp-1 by ana<\/b>.*harness overrule round-1 --note/s);
-    assert.match(html, /<h2>Meetings<\/h2>.*badge amber">major<\/span>The copy barely differs from the control\./s);
-    assert.match(run('overrule', 'round-1').err, /^harness overrule <meeting-id> --note "why": the agents read your reason\./, 'an overrule says why');
-    assert.match(run('overrule', 'round-1', '--note', 'I want to learn from it anyway.').out, /^round-1: overruled\. experiment exp-1 goes on\.$/m);
-    assert.match(run('meeting', 'round-1').out, /Verdict: overruled\. 0 for, 0 for after changes, 2 against, of 2 other agents\. I want to learn from it anyway\./);
-    assert.doesNotMatch(run('status').out, /Blocked by the other agents/);
+    assert.match(html, /<h2>Meetings<\/h2>/);
+    assert.doesNotMatch(html.slice(html.indexOf('<h2>Meetings</h2>'), html.indexOf('<h2>Findings')), />(ana|ben|cas)</, 'the report shows no names on open meetings');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

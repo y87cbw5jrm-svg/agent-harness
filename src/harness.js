@@ -2,7 +2,7 @@
    actor first: "owner", or an agent's id. The MCP server gives each agent the same methods, with its
    own id filled in; the owner's command line uses "owner". */
 import { Store } from './store.js';
-import { need, fail, clean, dayOf, OWNER, SYSTEM, AGENT_ID, HarnessError } from './util.js';
+import { need, fail, clean, dayOf, OWNER, SYSTEM, TEAM, AGENT_ID, HarnessError } from './util.js';
 import { Pve } from './pve.js';
 import { Tasks } from './tasks.js';
 import { Meeting } from './meeting.js';
@@ -14,7 +14,7 @@ import { Autonomy, Spend, DEFAULT_POLICY, ALWAYS_OWNER } from './autonomy.js';
 import { Approvals } from './approvals.js';
 import { checkLaunch } from './rules.js';
 
-export { HarnessError, OWNER, SYSTEM, DEFAULT_POLICY, ALWAYS_OWNER, SOURCE_KINDS, FRESH_DAYS, GROWTH, checkLaunch };
+export { HarnessError, OWNER, SYSTEM, TEAM, DEFAULT_POLICY, ALWAYS_OWNER, SOURCE_KINDS, FRESH_DAYS, GROWTH, checkLaunch };
 
 export class Harness {
   constructor({ path = ':memory:', now, store } = {}) {
@@ -31,16 +31,24 @@ export class Harness {
     this.spend = new Spend(this);
     this.approvals = new Approvals(this);
 
+    /* The owner's answer on a change the team proposed also scores the team's forecast that the owner
+       would agree. */
+    const answered = (id, yes, note) => {
+      for (const r of this.meeting.linkedTo('proposal', id)) this.meeting.resolve(SYSTEM, r.id, yes, { note: `The owner ${yes ? 'approved' : 'rejected'} ${id}.${note ? ` ${note}` : ''}` });
+    };
     this.approvals.on('pve_change', {
       approve: a => {
         const p = this.store.get('proposal', a.subject);
         need(p && p.status === 'pending', `${a.subject} isn't pending.`, 'conflict');
-        return this.pve.applyProposal(p, OWNER);
+        const done = this.pve.applyProposal(p, OWNER);
+        answered(p.id, true);
+        return done;
       },
       reject: (a, note) => {
         const p = this.store.get('proposal', a.subject);
         const done = { ...p, status: 'rejected', decidedAt: this.now(), decidedBy: OWNER, note };
         this.store.put('proposal', p.id, done, this.now());
+        answered(p.id, false, note);
         return done;
       },
     });
@@ -48,35 +56,67 @@ export class Harness {
       approve: a => this.experiments.approveLaunch(a),
       reject: (a, note) => this.experiments.rejectLaunch(a, note),
     });
-    /* Every kind of agent work goes through a meeting before it counts (meeting.js). */
+    /* Every kind of agent work is decided in a meeting of all the agents (meeting.js): each drafts its
+       own, the team picks one, estimates, talks and estimates again, and the pick becomes the team's. */
+    const cur = () => this.policy().currency;
+    const winsB = d => `The chance that version B (${d.variants[1].name}) beats the control`;
     this.meeting.on('analysis', {
-      describe: id => this.understand.forMeeting(id),
-      cleared: round => this.understand.cleared(round.work.id),
+      question: subject => this.understand.forMeeting(subject),
+      check: (input, subject) => this.understand.check(input, subject),
+      summary: d => `${d.title || d.question} → ${d.conclusion}`,
+      forecast: () => 'The chance that the first test from it finds a winner',
+      adopt: d => this.understand.adopt(d),
+      link: work => ({ analysis: work.id }),
     });
     this.meeting.on('experiment', {
-      describe: id => this.experiments.forMeeting(id),
-      revision: id => this.experiments.get(id).revision || 1,
-      voided: round => this.experiments.withdrawn(round.work.id, round.note),
+      question: () => this.experiments.forMeeting(),
+      check: input => this.experiments.check(input),
+      summary: d => {
+        const price = v => (v.price != null ? ` at ${v.price} ${v.currency}` : '');
+        const shown = v => `"${v.name}"${v.copy ? ` (“${v.copy.slice(0, 70)}”)` : ''}${price(v)}`;
+        return `${d.title}: ${d.variants.slice(1).map(shown).join(', ')} against "${d.variants[0].name}"${price(d.variants[0])}, on ${d.objective.ref}, ${d.design.perVariant} per version, about ${d.design.days} days`;
+      },
+      forecast: winsB,
+      adopt: d => this.experiments.adopt(d),
+      link: work => this.meeting.linkTo(work.id),
+    });
+    this.meeting.on('revision', {
+      question: id => this.experiments.forRewrite(id),
+      check: (input, id) => this.experiments.checkRevision(id, input),
+      summary: d => d.variants.map(v => `${v.id}: ${v.name}${v.copy ? ` ("${v.copy.slice(0, 80)}")` : ''}`).join(' · '),
+      forecast: winsB,
+      adopt: (d, round) => this.experiments.applyRevision(round.work.subject, d),
+      link: work => this.meeting.linkTo(work.id),
     });
     this.meeting.on('proposal', {
-      describe: id => this.pve.forMeeting(id),
-      cleared: round => this.pve.goAhead(round.work.id, round),
-      blocked: round => this.pve.markProposal(round.work.id, 'blocked'),
-      voided: round => this.pve.markProposal(round.work.id, 'withdrawn', round.note),
-      failed: (round, message) => this.pve.markProposal(round.work.id, 'failed', message),
+      question: pve => this.pve.forMeeting(pve),
+      check: (input, pve) => this.pve.checkProposal(input, pve),
+      summary: d => `${d.description} Why: ${d.reason}`,
+      forecast: () => 'The chance that the owner agrees with this change',
+      floor: 0.5,
+      adopt: (d, round) => this.pve.adopt(d, round),
+      link: work => (work.waiting ? { proposal: work.id } : null),
     });
     this.meeting.on('spend', {
-      describe: id => this.spend.forMeeting(id),
-      cleared: round => this.spend.goAhead(round.work.id, round),
-      blocked: round => this.spend.mark(round.work.id, 'blocked'),
-      voided: round => this.spend.mark(round.work.id, 'withdrawn', round.note),
-      failed: (round, message) => this.spend.mark(round.work.id, 'refused', message),
+      question: growth => this.spend.forMeeting(growth),
+      check: (input, growth) => this.spend.check(input, growth),
+      summary: d => `${d.amount} ${cur()} for one day${d.growth ? `, from ${d.growth}'s fund` : ''}: ${d.purpose}`,
+      forecast: () => 'The chance that it earns back more than it costs',
+      floor: 0.5,
+      adopt: (d, round) => this.spend.adopt(d, round),
+      never: work => (this.spend.get(work.id).status === 'refused' ? 'The money was never spent, so there is nothing to score.' : null),
+      notYet: work => {
+        const s = this.spend.get(work.id);
+        return s.status === 'pending' ? `the spending waits for your answer (${s.approval}). Score it once the money is spent.` : null;
+      },
     });
     this.meeting.on('task', {
-      describe: id => this.tasks.forMeeting(id),
-      cleared: round => this.tasks.goAhead(round.work.id),
-      blocked: round => this.tasks.mark(round.work.id, 'disputed'),
-      voided: round => this.tasks.mark(round.work.id, 'open', round.note),
+      question: id => this.tasks.forMeeting(id),
+      check: (input, id) => this.tasks.checkReport(id, input),
+      summary: d => `${d.outcome}: ${d.checks.map(c => `${c.ref} ${c.result}`).join(', ') || 'no binding checks'}${d.note ? `. ${d.note}` : ''}`,
+      forecast: () => 'The chance that the owner would find the task as this report says',
+      floor: 0.5,
+      adopt: (d, round) => this.tasks.adopt(round.work.subject, d),
     });
 
     this.approvals.on('spend', {
@@ -95,6 +135,8 @@ export class Harness {
         const s = this.store.get('spend', a.subject);
         const done = { ...s, status: 'rejected', decidedAt: this.now(), note };
         this.store.put('spend', s.id, done, this.now());
+        const met = this.meeting.madeIt('spend', s.id);
+        if (met && met.state === 'answered') this.meeting.void(SYSTEM, met.id, 'The owner said no, so the money was never spent: there is nothing to score.');
         return done;
       },
     });
@@ -165,26 +207,25 @@ export class Harness {
 
   addAgent(actor, id, { model } = {}) {
     this.requireOwner(actor);
-    need(typeof id === 'string' && AGENT_ID.test(id) && id !== OWNER && id !== SYSTEM,
-      'An agent id is 2 to 32 lowercase letters, digits and dashes, starting with a letter. "owner" and "system" are taken.');
+    need(typeof id === 'string' && AGENT_ID.test(id) && ![OWNER, SYSTEM, TEAM].includes(id),
+      'An agent id is 2 to 32 lowercase letters, digits and dashes, starting with a letter. "owner", "system" and "team" are taken.');
     return this.store.tx(() => {
-      const agent = { id, model: clean(model, 80) || 'unknown', status: 'active', maxLevel: null, addedAt: this.now() };
+      const agent = { id, model: clean(model, 80) || 'unknown', status: 'active', addedAt: this.now() };
       this.store.insert('agent', id, agent, this.now());
       this.log(OWNER, 'agent.added', id, { model: agent.model });
       return agent;
     });
   }
 
-  /** Suspend or reactivate an agent, or cap its level (null removes the cap). */
-  setAgent(actor, id, { status, maxLevel } = {}) {
+  /** Suspend or reactivate an agent. A meeting no longer waits for a suspended agent. */
+  setAgent(actor, id, { status } = {}) {
     this.requireOwner(actor);
     const agent = this.agent(id);
     need(agent, `There is no agent "${id}".`, 'not_found');
     if (status !== undefined) { need(['active', 'suspended'].includes(status), 'status is active or suspended.'); agent.status = status; }
-    if (maxLevel !== undefined) { need(maxLevel === null || (Number.isInteger(maxLevel) && maxLevel >= 0), 'maxLevel is a level number, or null for no cap.'); agent.maxLevel = maxLevel; }
     return this.store.tx(() => {
       this.store.put('agent', id, agent, this.now());
-      this.log(OWNER, 'agent.changed', id, { status: agent.status, maxLevel: agent.maxLevel });
+      this.log(OWNER, 'agent.changed', id, { status: agent.status });
       if (agent.status === 'suspended') this.meeting.sweep();
       return agent;
     });
@@ -267,25 +308,26 @@ export class Harness {
       openFindings: findings,
       experiments,
     };
+    const meetings = this.meeting.list(actor).filter(r => ['draft', 'vote', 'round1', 'talk', 'round2'].includes(r.state));
     if (actor === OWNER) {
       return {
         ...base,
         approvals: this.approvals.list({ status: 'pending' }).map(a => ({ id: a.id, type: a.type, summary: a.summary, requestedBy: a.requestedBy, reasons: a.reasons })),
+        team: this.autonomy.team(),
         agents: this.agents().map(a => (a.status === 'active' ? { ...this.autonomy.level(a.id), status: a.status } : { agent: a.id, status: a.status })),
-        rounds: this.meeting.list(OWNER).filter(r => ['round1', 'round2', 'answered'].includes(r.state)),
-        blockedWork: this.meeting.list(OWNER).filter(r => r.review === 'blocked' && r.state === 'answered')
-          .map(r => ({ meeting: r.id, work: `${r.work.kind} ${r.work.id}`, by: r.work.by, next: `Read the findings: harness meeting ${r.id}. To let it go on anyway: harness overrule ${r.id} --note "why"` })),
+        meetings,
+        toScore: this.meeting.toScore()
+          .map(r => ({ meeting: r.id, question: r.question, next: `When you know the answer: harness resolve ${r.id} yes|no` })),
       };
     }
-    const mine = this.meeting.list(actor);
     return {
       ...base,
+      team: this.autonomy.team(),
       you: this.autonomy.level(actor),
-      waitingForYou: mine.filter(r => r.waitingForYou),
-      yourBlockedWork: mine.filter(r => r.review === 'blocked' && r.state === 'answered' && r.work.by === actor).map(r => ({ meeting: r.id, work: `${r.work.kind} ${r.work.id}` })),
-      yourRequests: this.approvals.list({ status: 'pending' }).filter(a => a.requestedBy === actor).map(a => ({ id: a.id, type: a.type, summary: a.summary, reasons: a.reasons })),
+      waitingForYou: meetings.filter(r => r.waitingForYou),
+      teamRequests: this.approvals.list({ status: 'pending' }).filter(a => a.requestedBy !== OWNER).map(a => ({ id: a.id, type: a.type, summary: a.summary, reasons: a.reasons })),
       alwaysOwner: ALWAYS_OWNER,
-      next: 'Meetings waiting for you come first: seal your opinion and findings, then answer the findings on your own work. Every analysis, test design, PvE change, spending request and finished task of yours counts only once its meeting has cleared; if most of the others object, redo it. Then research flagged organic growth: no money moves until an analysis answers its finding and that analysis clears its meeting. Then work on open findings and gaps: every task, experiment and euro must serve an item in the PvE. Only real-world data from the owner’s sources counts as progress, and profit is the gold standard.',
+      next: 'Nobody here owns a piece of work: the team does. Meetings waiting for you come first: draft your own version, vote, estimate, talk and estimate again. Every analysis, test design, PvE change, spending request and task report is decided that way, and what the team picks is the team\'s. Then research flagged organic growth: no money moves until the team has picked an analysis that answers its finding. Then work on open findings and gaps: every task, experiment and euro must serve an item in the PvE. Only real-world data from the owner’s sources counts as progress, and profit is the gold standard.',
     };
   }
 }

@@ -1,42 +1,53 @@
-/* Meetings, for agents. Every piece of work an agent hands in goes through one before it counts: an
-   analysis, a test design, a change to a PvE, a request to spend money, a finished task. A meeting
-   follows the Meeting app:
-   1. Round 1: every invited agent seals its opinion (support, change or object, with a one-line
-      reason) and its findings: what it noticed, each major or minor, with its evidence. A meeting on a
-      test design also asks for a forecast: how likely the new version is to win. Nobody sees anything
-      until everyone has sealed (or the owner closes the round).
-   2. The reveal shows every opinion and finding without names, in random order, plus the strongest
-      minority argument.
-   3. Round 2: everyone seals again: a final opinion, the findings of others they agree with, the
-      argument that moved them most and, with a forecast, a new probability.
-   4. The verdict counts the final opinions of everyone except the author. If more than half of them
-      object, the work is blocked: it stops until the author redoes it or the owner overrules them.
-      Otherwise the author answers every finding of the others (changed the work for it, or kept it as it
-      is, and why), and then the work counts. Work without findings counts at once.
-   5. Forecasts get a Brier score when the answer is known. Scores build each agent's track record, and
-      the track record decides how much the agent may do alone (autonomy.js).
-   A plain round asks a forecast question with no work to review: no opinion is needed, and nobody
-   answers its findings. The owner's own work needs no meeting. */
-import { need, clean, list, plural, and, OWNER, SYSTEM, randomHex, HarnessError } from './util.js';
+/* Meetings, for agents, the way the Meeting app runs them. No agent owns a piece of work: whatever the
+   team does, it decides in a meeting of all its agents, and the work that comes out belongs to the team.
+   1. Draft (the app's Ask): every agent seals its own draft of the work in private, or passes. Nothing
+      opens until everyone has sealed.
+   2. Sort: the drafts open together, without names, in random order. Identical drafts merge.
+   3. Pick: every agent has 3 votes, sealed until everyone has voted. The draft with the most votes is
+      on the agenda; one more is drawn at random from the rest, so an awkward draft can't simply be
+      outvoted. With one draft there is nothing to vote on.
+   4. Estimate (round 1): for each draft on the agenda, every agent seals the chance that it works,
+      with a one-line reason and its evidence.
+   5. Reveal: every estimate opens at once, without names: the spread, every reason with its evidence,
+      the strongest minority argument and the team's record on questions like it.
+   6. Talk: every agent says what it found, about the gap and not the average. Remarks carry no names
+      either.
+   7. Re-estimate (round 2): every agent seals again and says what moved it most. The team's answer is
+      the median of round 2.
+   8. The team goes ahead with the draft on the agenda it gives the better chance (the one with the most
+      votes when the two are level), if the chance is high enough for that kind of work. The forecast is
+      scored with a Brier score once reality answers it. Scores build each agent's own record, which
+      only it and the owner see, and the team's record, which decides what the team may do without the
+      owner (autonomy.js).
+   A plain round asks one forecast question, so it starts at round 1. The owner's own work needs no
+   meeting. */
+import { need, fail, clean, list, and, OWNER, SYSTEM, TEAM, randomHex, randomInt, HarnessError } from './util.js';
 import { brier, median, mean } from './stats.js';
 import { ENDED } from './experiments.js';
 
 export const EVIDENCE_KINDS = { data: 'Data or result', past: 'Past outcome', doc: 'Document', exp: 'Experience only' };
-export const STANCES = { support: 'Go ahead as it is', change: 'Go ahead after changes', object: 'Don’t go ahead' };
-export const WORK = { analysis: 'analysis', experiment: 'test design', proposal: 'PvE change', spend: 'spending request', task: 'finished task' };
+export const WORK = {
+  analysis: 'analysis', experiment: 'test design', revision: 'rewrite of a test',
+  proposal: 'PvE change', spend: 'spending', task: 'task report',
+};
+export const STAGES = {
+  draft: 'Draft', vote: 'Pick', round1: 'Estimate', talk: 'Talk', round2: 'Re-estimate',
+  answered: 'Waiting for the answer', resolved: 'Scored', closed: 'Decided', void: 'Cancelled',
+};
+export const VOTES = 3;
+export const MAX_REMARKS = 3;
+const SEALING = ['draft', 'vote', 'round1', 'talk', 'round2'];
+const OPEN = new Set([...SEALING, 'answered']);
 const RANK = { data: 4, past: 3, doc: 2, exp: 1 };
-const OPEN = new Set(['round1', 'round2', 'answered']);
-const SETTLED = new Set(['cleared', 'overruled']);
-const MAX_FINDINGS = 6;
+const VERSION = 2;
 
 const token = () => randomHex(4);
+const pctOf = p => Math.round(p * 1000) / 10;
+const pct = p => `${pctOf(p)}%`;
 
-/** Rounds from before meetings reviewed work were all forecasts. */
-const forecasts = round => round.forecast !== false;
-
-function asProbability(value) {
+function asProbability(value, what = 'the probability') {
   need(typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 100,
-    'Give the probability as a number from 0 to 100.');
+    `Give ${what} as a number from 0 to 100.`);
   return Math.round(value * 10) / 1000;
 }
 
@@ -47,13 +58,13 @@ function asEvidence(raw) {
   return { kind, source: clean(raw.source, 120), quote: clean(raw.quote, 300) };
 }
 
-function asStance(value) {
-  const s = String(value ?? '');
-  need(s in STANCES, `Your opinion is support (${STANCES.support.toLowerCase()}), change (${STANCES.change.toLowerCase()}) or object (${STANCES.object.toLowerCase()}).`);
-  return s;
+/** The same text for the same draft, whatever the order of its keys or its spacing: identical drafts merge. */
+function fingerprint(value) {
+  const norm = v => (Array.isArray(v) ? v.map(norm)
+    : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map(k => [k, norm(v[k])]))
+      : typeof v === 'string' ? v.toLowerCase().replace(/\s+/g, ' ').trim() : v);
+  return JSON.stringify(norm(value));
 }
-
-const pctOf = p => Math.round(p * 1000) / 10;
 
 export class Meeting {
   constructor(h) {
@@ -61,59 +72,111 @@ export class Meeting {
     this.kinds = {};
   }
 
-  /** How a kind of work takes part. describe(id) gives { by, question, context, forecast, experiment,
-      revision }; cleared(round) carries the work on once its meeting clears or the owner overrules;
-      blocked, voided and failed(round, message) are optional; revision(id) names the version reviewed. */
+  /** How a kind of work takes part. question(subject) gives { question, context }: what the meeting
+      decides. check(input, subject) gives a draft, cleaned, or throws; summary(draft) a line about it;
+      forecast(draft) what round 1 estimates for it ("The chance that …"); adopt(draft, round) makes it
+      the team's work and gives { kind, id, note }; link(work, draft) how its forecast resolves, if
+      reality answers it by itself; floor is the chance it needs to go ahead, if any. */
   on(kind, handler) { this.kinds[kind] = handler; }
 
   get(id) {
     const round = this.h.store.get('round', id);
     need(round, `There is no meeting "${id}".`, 'not_found');
-    return round;
+    return round.v === VERSION ? round : legacy(round);
   }
 
-  /** Every sealed entry in a meeting. (Stored as "estimate", from before meetings had opinions.) */
-  seals(roundId) {
-    return this.h.store.all('estimate').filter(e => e.round === roundId);
+  all() { return this.h.store.all('round').map(r => (r.v === VERSION ? r : legacy(r))); }
+
+  /** Every agent's private record in a meeting: what it sealed at each stage. Only the agent and the
+      harness read it; everything else the meeting shows carries no names. */
+  entries(roundId) { return this.h.store.all('estimate').filter(e => e.round === roundId && e.v === VERSION); }
+
+  entry(roundId, agent) {
+    const e = this.h.store.get('estimate', `${roundId}:${agent}`);
+    return e && e.v === VERSION ? e : null;
   }
 
-  /** The meeting on a piece of work: the latest one that wasn't cancelled. */
-  about(kind, id) {
+  saveEntry(e) { this.h.store.put('estimate', `${e.round}:${e.agent}`, e, this.h.now()); }
+
+  save(round) { this.h.store.put('round', round.id, round, this.h.now()); }
+
+  /** The meeting deciding something now, if one is. */
+  openOn(kind, subject = '') {
+    return this.all().find(r => r.work && r.work.kind === kind && r.work.subject === (subject || '') && SEALING.includes(r.state)) || null;
+  }
+
+  /** The last meeting on a decision, cancelled ones left out. */
+  about(kind, subject = '') {
     let found = null;
-    for (const r of this.h.store.all('round')) if (r.work && r.work.kind === kind && r.work.id === id && r.state !== 'void') found = r;
+    for (const r of this.all()) if (r.work && r.work.kind === kind && r.work.subject === (subject || '') && r.state !== 'void') found = r;
     return found;
   }
 
-  /** The open forecast on an experiment, if it has one. Each outcome is scored once. */
+  /** The meeting whose decision made a piece of work. */
+  madeIt(kind, id) {
+    let found = null;
+    for (const r of this.all()) if (r.decision && r.decision.work && r.decision.work.kind === kind && r.decision.work.id === id) found = r;
+    return found;
+  }
+
+  /** The open forecast on an experiment's outcome, if there is one. Each outcome is scored once. */
   forecastOn(experiment) {
-    return this.h.store.all('round').find(r => r.link && r.link.experiment === experiment && OPEN.has(r.state)) || null;
+    return this.all().find(r => r.link && r.link.experiment === experiment && OPEN.has(r.state)) || null;
   }
 
-  /** Who the meeting still waits for: invited agents, still active, who haven't sealed this round. */
+  /** The open forecast on an analysis: will the first test from it find a winner? */
+  forecastOnAnalysis(analysis) {
+    return this.all().find(r => r.link && r.link.analysis === analysis && OPEN.has(r.state)) || null;
+  }
+
+  /** Every open forecast an experiment answers when it ends. */
+  linked(experiment) { return this.linkedTo('experiment', experiment); }
+
+  /** Every open forecast that something answers: an experiment, an analysis, the owner's answer on a
+      proposal. */
+  linkedTo(key, id) {
+    return this.all().filter(r => r.link && r.link[key] === id && OPEN.has(r.state));
+  }
+
+  /** Who the meeting waits for at its current stage: invited agents, still active, who haven't sealed.
+      Everyone may see who has sealed, never what. */
   waitingOn(round) {
+    if (!SEALING.includes(round.state)) return [];
     const active = new Set(this.h.activeAgents().map(a => a.id));
-    const all = this.seals(round.id);
-    if (round.state === 'round1') {
-      const sealed = new Set(all.map(e => e.agent));
-      return round.invited.filter(a => active.has(a) && !sealed.has(a));
-    }
-    if (round.state === 'round2') return all.filter(e => !e.r2 && active.has(e.agent)).map(e => e.agent);
-    return [];
+    const recs = new Map(this.entries(round.id).map(e => [e.agent, e]));
+    return round.invited.filter(a => active.has(a) && !sealed(round.state, recs.get(a)));
   }
 
-  /** A plain round: a forecast question, resolved later by an experiment or by the owner. */
-  open(actor, { question, context, invite, experiment, resolvesWhen } = {}) {
+  mayTakePart(round, actor) {
+    need(round.invited.includes(actor), `You weren’t invited to ${round.id}: it opened before you joined. You take part in the next meeting.`, 'forbidden');
+  }
+
+  blank(roundId, agent) { return { v: VERSION, round: roundId, agent }; }
+
+  insert(actor, { question, context, work, items, link, state }) {
+    const invited = this.h.activeAgents().map(a => a.id);
+    need(invited.length, 'There are no active agents to hold a meeting.', 'conflict');
+    const id = `round-${this.h.store.next('round')}`;
+    const round = {
+      v: VERSION, id, question, context: clean(context, 2000), openedAt: this.h.now(), invited, state,
+      work: work || null, drafts: [], votes: null, items: items || [], remarks: [],
+      link: link || null, answer: null, decision: null, outcome: null,
+    };
+    this.h.store.insert('round', id, round, this.h.now());
+    /* Who called a meeting isn't kept: the team called it. */
+    this.h.log(actor === OWNER ? OWNER : actor === SYSTEM ? SYSTEM : TEAM, 'meeting.opened', id, { question, ...(work ? { work: work.kind, subject: work.subject } : {}) });
+    return round;
+  }
+
+  /** A plain round: one forecast question, resolved later by an experiment or by the owner. It starts
+      at round 1: there is nothing to draft or pick. */
+  open(actor, { question, context, experiment, resolvesWhen } = {}) {
     this.h.requireActor(actor);
     question = clean(question, 300);
     need(question, 'A round needs a question that will have a yes or no answer later.');
     return this.h.store.tx(() => {
-      const active = this.h.activeAgents().map(a => a.id);
-      const invited = list(invite).length ? [...new Set(list(invite))] : [...active];
-      for (const a of invited) need(active.includes(a), `"${a}" isn't an active agent.`);
-      if (actor !== OWNER && !invited.includes(actor)) invited.push(actor);
-      need(invited.length > 0, 'There are no active agents to invite.');
       const link = experiment ? this.linkTo(experiment, resolvesWhen) : null;
-      const round = this.insert(actor, { question, context, invited, link, work: null, forecast: true });
+      const round = this.insert(actor, { question, context, link, state: 'round1', items: [{ id: 'q', text: question, forecast: question }] });
       return this.view(actor, round.id);
     });
   }
@@ -130,482 +193,578 @@ export class Meeting {
     return { experiment: exp.id, resolvesWhen: when };
   }
 
-  insert(actor, { question, context, invited, link, work, forecast }) {
-    const id = `round-${this.h.store.next('round')}`;
-    const round = {
-      id, question, context: clean(context, 2000), openedBy: actor, openedAt: this.h.now(),
-      invited, state: 'round1', link, answer: null, outcome: null, work, forecast, review: null,
-    };
-    this.h.store.insert('round', id, round, this.h.now());
-    this.h.log(actor, 'meeting.opened', id, { question, invited, link, ...(work ? { work: `${work.kind} ${work.id}` } : {}) });
-    return round;
-  }
-
-  /** Opens the meeting on work an agent handed in. Every active agent is invited, the author too: the
-      author's opinion and forecast are sealed like anyone's, but the verdict leaves the author's own
-      opinion out. A test design's meeting also forecasts whether the new version wins. */
-  convene(kind, id) {
+  /** Opens the meeting on one of the team's decisions, unless one is open on it already. Every active
+      agent is invited to draft. Anyone may call it: the harness when a step needs it, an agent, the owner. */
+  call(actor, kind, subject = '') {
     const handler = this.kinds[kind];
     need(handler, `Unknown kind of work "${kind}".`);
+    subject = subject || '';
     return this.h.store.tx(() => {
-      const d = handler.describe(id);
-      const invited = this.h.activeAgents().map(a => a.id);
-      need(invited.length, 'There are no active agents to hold a meeting.', 'conflict');
-      const link = d.experiment && !this.forecastOn(d.experiment) ? this.linkTo(d.experiment) : null;
-      return this.insert(d.by, {
-        question: clean(`${d.question}${link && d.forecast ? ` ${d.forecast}` : ''}`, 300), context: d.context, invited, link,
-        work: { kind, id, by: d.by, ...(d.revision != null ? { revision: d.revision } : {}) },
-        forecast: !!link,
-      });
+      const open = this.openOn(kind, subject);
+      if (open) return open;
+      const q = handler.question(subject);
+      return this.insert(actor, { question: clean(q.question, 300), context: q.context, work: { kind, subject }, state: 'draft' });
     });
   }
 
-  /** The work changed after its meeting: cancel the meeting, so that a new one reviews the new version.
-      The work itself goes on, so it isn't withdrawn. */
-  supersede(kind, id, reason) {
-    const r = this.about(kind, id);
-    if (r && OPEN.has(r.state)) this.void(SYSTEM, r.id, reason, { replaced: true });
-    return r;
+  /** Seals an agent's draft in the meeting on this decision, and calls that meeting if it isn't open. */
+  submit(actor, kind, subject, input) {
+    this.h.requireAgent(actor);
+    return this.h.store.tx(() => {
+      let round = this.openOn(kind, subject);
+      if (round && round.state !== 'draft') {
+        fail('conflict', `The team is already deciding this in ${round.id}, at ${STAGES[round.state]}: take part there. Draft again in the next meeting on it.`);
+      }
+      if (!round) round = this.call(actor, kind, subject);
+      return this.draft(actor, round.id, input);
+    });
   }
 
-  /** The last meeting on a piece of work, cancelled ones included. */
-  last(kind, id) {
-    let found = null;
-    for (const r of this.h.store.all('round')) if (r.work && r.work.kind === kind && r.work.id === id) found = r;
-    return found;
-  }
-
-  /** Whether a piece of work counts yet: its meeting cleared, or the owner overruled the objections, for
-      the version the work has now. If not, why says what it waits for. Work without a meeting gets one
-      now (with open: false, it doesn't). The owner's own work needs none. */
-  check(kind, id, { open = true } = {}) {
-    const handler = this.kinds[kind];
-    need(handler, `Unknown kind of work "${kind}".`);
-    const d = handler.describe(id);
-    if (d.by === OWNER) return { ok: true, round: null };
-    const rev = handler.revision ? handler.revision(id) : null;
-    const counts = r => !!(r.review && SETTLED.has(r.review.status) && (rev == null || r.review.revision === rev));
-    let round = this.about(kind, id);
-    if (!round) {
-      /* A meeting cancelled after it cleared (say, its forecast was cancelled) still cleared the work. */
-      const gone = this.last(kind, id);
-      if (gone && counts(gone)) return { ok: true, round: gone.id };
-      if (gone) return { ok: false, round: gone.id, why: `${id}'s meeting (${gone.id}) was cancelled: ${gone.note || 'no reason given.'}` };
-      if (!open) return { ok: false, round: null, why: `${id} has no meeting yet.` };
-      round = this.convene(kind, id);
-    }
-    if (counts(round)) return { ok: true, round: round.id };
-    return { ok: false, round: round.id, why: this.waitsFor(round) };
-  }
-
-  /** What a meeting on work waits for, in a sentence. */
-  waitsFor(round) {
-    const w = round.work;
-    const head = `${w.id} waits for its meeting (${round.id})`;
-    if (round.state === 'round1' || round.state === 'round2') {
-      const names = this.waitingOn(round);
-      return `${head}: round ${round.state === 'round1' ? 1 : 2}, ${names.length ? `waiting for ${and(names)} to seal${round.state === 'round2' ? ' again' : ''}` : 'with nobody left to seal; the owner can close it'}.`;
-    }
-    const r = round.review;
-    if (r && r.status === 'answers') {
-      return `${head}: ${w.by} still answers ${plural(r.toAnswer.filter(f => !r.answers[f]).length, 'finding')} of the others, with meeting_answer.`;
-    }
-    if (r && r.status === 'blocked') {
-      return `${w.id} is blocked: ${r.tally.object} of the ${plural(r.reviewers, 'other agent')} object in ${round.id}. Redo it with their findings in mind, or the owner overrules them (harness overrule ${round.id}).`;
-    }
-    return `${head}.`;
-  }
-
-  /** Round 1: your opinion and findings and, with a forecast, your probability. Sealed: nobody sees them
-      until everyone has sealed. */
-  seal(actor, roundId, { stance, reason, findings, probability, evidence } = {}) {
+  /** Draft: your own version of the work, sealed. Nobody sees any draft until everyone has sealed one
+      or passed (input null), and drafts never carry names. */
+  draft(actor, roundId, input) {
     this.h.requireAgent(actor);
     return this.h.store.tx(() => {
       const round = this.get(roundId);
-      need(round.invited.includes(actor), 'You weren’t invited to this meeting.', 'forbidden');
-      need(round.state === 'round1', round.state === 'round2'
-        ? 'Round 1 is closed. Seal round 2 with meeting_reseal.' : 'This meeting is closed.', 'conflict');
-      const key = `${roundId}:${actor}`;
-      need(!this.h.store.get('estimate', key), 'You already sealed round 1. A sealed entry can’t change: round 2 is where you can change your mind.', 'conflict');
-      const r1 = { token: token() };
-      if (round.work || (stance != null && stance !== '')) r1.stance = asStance(stance);
-      if (forecasts(round)) r1.p = asProbability(probability);
-      r1.reason = clean(reason, 240);
-      need(r1.reason, round.work ? 'Add the reason for your opinion, in one line.' : 'Add your reason in one line.');
-      r1.evidence = asEvidence(evidence);
-      r1.findings = this.asFindings(findings, r1.token);
-      r1.at = this.h.now();
-      this.h.store.insert('estimate', key, { round: roundId, agent: actor, r1 }, this.h.now());
+      need(round.work, `${roundId} asks a forecast question, so there is nothing to draft: seal your estimate with meeting_estimate.`, 'conflict');
+      this.mayTakePart(round, actor);
+      need(round.state === 'draft', `Drafting is over in ${roundId}: it is at ${STAGES[round.state]}.`, 'conflict');
+      const rec = this.entry(roundId, actor) || this.blank(roundId, actor);
+      need(!rec.drafted, 'You already sealed your draft, and a sealed draft can’t change. The talk is where you can say what you would do differently.', 'conflict');
+      const passed = input == null;
+      if (!passed) {
+        const handler = this.kinds[round.work.kind];
+        const d = handler.check(input, round.work.subject);
+        const id = `draft-${token()}`;
+        round.drafts.push({ id, draft: d, text: clean(handler.summary(d), 300), fp: fingerprint(d) });
+        rec.draft = id;
+        this.save(round);
+      }
+      rec.drafted = { at: this.h.now(), passed };
+      this.saveEntry(rec);
+      this.h.log(actor, passed ? 'meeting.passed' : 'meeting.drafted', roundId, {});
+      this.advance(roundId);
+      return this.view(actor, roundId);
+    });
+  }
+
+  pass(actor, roundId) { return this.draft(actor, roundId, null); }
+
+  /** Pick: your votes over the drafts, sealed until everyone has voted. 1 to 3 in all: all on one draft
+      or spread out, your own too. `votes` is { draftId: count }, or a list of draft ids, one vote each. */
+  vote(actor, roundId, { votes } = {}) {
+    this.h.requireAgent(actor);
+    return this.h.store.tx(() => {
+      const round = this.get(roundId);
+      this.mayTakePart(round, actor);
+      need(round.state === 'vote', round.state === 'draft' ? 'Voting starts once everyone has sealed a draft or passed.'
+        : `${roundId} has no vote now: it is at ${STAGES[round.state]}.`, 'conflict');
+      const rec = this.entry(roundId, actor) || this.blank(roundId, actor);
+      need(!rec.votes, 'You already voted, and votes are sealed.', 'conflict');
+      const ids = round.drafts.map(d => d.id);
+      const given = {};
+      if (Array.isArray(votes)) for (const v of votes) given[String(v)] = (given[String(v)] || 0) + 1;
+      else if (votes && typeof votes === 'object') Object.assign(given, votes);
+      let total = 0;
+      for (const [k, n] of Object.entries(given)) {
+        need(ids.includes(k), `"${k}" isn't a draft in ${roundId}. The drafts: ${ids.join(', ')}.`);
+        need(Number.isInteger(n) && n >= 0, 'Each count of votes is a whole number.');
+        total += n;
+      }
+      need(total >= 1 && total <= VOTES, `You have ${VOTES} votes: put them all on one draft or spread them out, 1 to ${VOTES} in all. The drafts: ${ids.join(', ')}.`);
+      rec.votes = Object.fromEntries(Object.entries(given).filter(([, n]) => n > 0));
+      rec.votedAt = this.h.now();
+      this.saveEntry(rec);
+      this.h.log(actor, 'meeting.voted', roundId, {});
+      this.advance(roundId);
+      return this.view(actor, roundId);
+    });
+  }
+
+  /** Estimate (round 1): for each draft on the agenda, the chance that it works, a one-line reason and
+      your evidence. `estimates` is [{ item, probability, reason, evidence }]; with one item, probability,
+      reason and evidence may be given on their own. */
+  estimate(actor, roundId, input = {}) {
+    this.h.requireAgent(actor);
+    return this.h.store.tx(() => {
+      const round = this.get(roundId);
+      this.mayTakePart(round, actor);
+      need(round.state === 'round1', SEALING.indexOf(round.state) >= 0 && SEALING.indexOf(round.state) < SEALING.indexOf('round1')
+        ? `Round 1 starts once the drafts are picked: ${roundId} is at ${STAGES[round.state]}.`
+        : `Round 1 is over in ${roundId}: it is at ${STAGES[round.state]}.`, 'conflict');
+      const rec = this.entry(roundId, actor) || this.blank(roundId, actor);
+      need(!rec.r1, 'You already sealed round 1, and it can’t change: round 2 is where you can change your mind.', 'conflict');
+      rec.r1 = { token: `estimate-${token()}`, items: this.itemsFrom(round, input, true), at: this.h.now() };
+      this.saveEntry(rec);
       this.h.log(actor, 'meeting.sealed', roundId, { round: 1 });
-      if (!this.waitingOn(round).length) this.closeRound1(SYSTEM, roundId);
+      this.advance(roundId);
       return this.view(actor, roundId);
     });
   }
 
-  asFindings(raw, tok) {
-    const items = list(raw);
-    need(items.length <= MAX_FINDINGS, `At most ${MAX_FINDINGS} findings: keep the ones that matter most.`);
-    return items.map((f, i) => {
-      const item = typeof f === 'string' ? { text: f } : f;
-      need(item && typeof item === 'object', 'Each finding is { text, importance, ref, evidence }, or just its text.');
-      const text = clean(item.text, 400);
-      need(text, 'Each finding needs its text: what you found, in a sentence or two.');
-      const importance = item.importance == null || item.importance === '' ? 'minor' : String(item.importance);
-      need(importance === 'major' || importance === 'minor', 'A finding is major (it matters for whether the work should go ahead) or minor.');
-      const out = { id: `${tok}-${i + 1}`, text, importance };
-      const ref = clean(item.ref, 80);
-      if (ref) {
-        need(this.h.pve.resolve(ref), `${ref} doesn't exist. A finding's ref is an item in a PvE, like business:R2.`, 'not_found');
-        out.ref = ref;
+  itemsFrom(round, input, withReasons) {
+    const ids = round.items.map(i => i.id);
+    let given = list(input.estimates);
+    if (!given.length && input.probability != null) {
+      need(ids.length === 1, `Give one estimate for each draft on the agenda, as estimates: [{ item, probability${withReasons ? ', reason, evidence' : ''} }]. On the agenda: ${ids.join(', ')}.`);
+      given = [{ item: ids[0], probability: input.probability, reason: input.reason, evidence: input.evidence }];
+    }
+    const out = {};
+    for (const g of given) {
+      need(g && typeof g === 'object', `Each estimate is { item, probability${withReasons ? ', reason, evidence' : ''} }.`);
+      const id = g.item == null || g.item === '' ? (ids.length === 1 ? ids[0] : '') : String(g.item);
+      need(ids.includes(id), `"${id}" isn't on the agenda of ${round.id}. Estimate each of: ${ids.join(', ')}.`);
+      need(!out[id], `${id} appears twice.`);
+      const e = { p: asProbability(g.probability, `the probability for ${id}`) };
+      if (withReasons) {
+        e.reason = clean(g.reason, 240);
+        need(e.reason, `Add your reason for ${id}, in one line.`);
+        e.evidence = asEvidence(g.evidence);
       }
-      const ev = asEvidence(item.evidence);
-      if (ev) out.evidence = ev;
-      return out;
-    });
+      out[id] = e;
+    }
+    const missing = ids.filter(id => !out[id]);
+    need(!missing.length, `Estimate every draft on the agenda: ${missing.join(', ')} still needs one.`);
+    return out;
   }
 
-  mayClose(actor, round) {
-    if (actor === SYSTEM || actor === OWNER) return;
-    need(!round.work && actor === round.openedBy, round.work
-      ? 'Only the owner can close a meeting on work early: everyone invited gets their say.'
-      : 'Only the owner or whoever opened the round can close it.', 'forbidden');
-  }
-
-  /** Stops waiting for round 1 and reveals it. The harness does this when the last invited agent seals;
-      the owner can do it earlier, and so can whoever opened a plain round. */
-  closeRound1(actor, roundId) {
-    return this.h.store.tx(() => {
-      const round = this.get(roundId);
-      this.mayClose(actor, round);
-      need(round.state === 'round1', 'Round 1 is already closed.', 'conflict');
-      need(this.seals(roundId).length > 0, 'Nobody has sealed round 1 yet.', 'conflict');
-      round.state = 'round2';
-      round.revealedAt = this.h.now();
-      this.h.store.put('round', roundId, round, this.h.now());
-      this.h.log(actor, 'meeting.revealed', roundId, { sealed: this.seals(roundId).length });
-      return round;
-    });
-  }
-
-  /** Round 2, after the reveal: your final opinion, the findings of others you agree with, the argument
-      that moved you most and, with a forecast, your probability now. */
-  reseal(actor, roundId, { stance, agree, moved, probability } = {}) {
+  /** Talk, after the reveal: what you found, about the gap and not the average. Up to 3 remarks, each
+      { text, about (a draft on the agenda), ref (a PvE item), evidence }, or none at all. Remarks carry
+      no names, and the others see them as soon as they are made. */
+  talk(actor, roundId, { remarks } = {}) {
     this.h.requireAgent(actor);
     return this.h.store.tx(() => {
       const round = this.get(roundId);
-      need(round.state === 'round2', round.state === 'round1' ? 'Round 2 starts after everyone has sealed round 1.' : 'This meeting is closed.', 'conflict');
-      const key = `${roundId}:${actor}`;
-      const record = this.h.store.get('estimate', key);
-      need(record, 'You didn’t seal round 1, so you can’t take part in round 2.', 'forbidden');
-      need(!record.r2, 'You already sealed round 2.', 'conflict');
-      const others = this.seals(roundId).filter(e => e.agent !== actor);
-      const r2 = { token: token() };
-      if (record.r1.stance) r2.stance = stance == null || stance === '' ? record.r1.stance : asStance(stance);
-      if (forecasts(round)) r2.p = asProbability(probability);
-      const ids = others.map(e => e.r1.token);
-      const what = moved == null || moved === '' ? 'none' : String(moved);
-      need(what === 'none' || ids.includes(what), `"moved" is the id of another agent's round 1 entry (${ids.join(', ') || 'none yet'}), or "none".`);
-      r2.moved = what;
-      const theirs = new Set(others.flatMap(e => (e.r1.findings || []).map(f => f.id)));
-      const agreed = [...new Set(list(agree).map(String))];
-      for (const f of agreed) need(theirs.has(f), `"${f}" isn't a finding of another agent here. Theirs: ${[...theirs].join(', ') || 'none'}.`);
-      r2.agree = agreed;
-      r2.at = this.h.now();
-      record.r2 = r2;
-      this.h.store.put('estimate', key, record, this.h.now());
+      this.mayTakePart(round, actor);
+      need(round.state === 'talk', SEALING.indexOf(round.state) >= 0 && SEALING.indexOf(round.state) < SEALING.indexOf('talk')
+        ? `The talk starts once everyone has sealed round 1: ${roundId} is at ${STAGES[round.state]}.`
+        : `The talk is over in ${roundId}: it is at ${STAGES[round.state]}.`, 'conflict');
+      const rec = this.entry(roundId, actor);
+      need(rec && rec.r1, 'You didn’t seal round 1, so you take part again in the next meeting.', 'forbidden');
+      need(!rec.talked, 'You already had your say in this talk.', 'conflict');
+      const given = list(remarks);
+      need(given.length <= MAX_REMARKS, `At most ${MAX_REMARKS} remarks: keep what matters most for the gap.`);
+      const ids = round.items.map(i => i.id);
+      const added = given.map(r => {
+        const item = typeof r === 'string' ? { text: r } : r;
+        need(item && typeof item === 'object', 'Each remark is { text, about, ref, evidence }, or just its text.');
+        const text = clean(item.text, 400);
+        need(text, 'Each remark needs its text: what you found, in a sentence or two.');
+        const out = { id: `remark-${token()}`, text };
+        const about = item.about == null || item.about === '' ? null : String(item.about);
+        if (about) {
+          need(ids.includes(about), `"${about}" isn't on the agenda. A remark is about one of: ${ids.join(', ')}, or the meeting as a whole.`);
+          out.about = about;
+        }
+        const ref = clean(item.ref, 80);
+        if (ref) {
+          need(this.h.pve.resolve(ref), `${ref} doesn't exist. A remark's ref is an item in a PvE, like business:R2.`, 'not_found');
+          out.ref = ref;
+        }
+        const ev = asEvidence(item.evidence);
+        if (ev) out.evidence = ev;
+        return out;
+      });
+      round.remarks = [...round.remarks, ...added].sort((a, b) => a.id.localeCompare(b.id));
+      rec.talked = { at: this.h.now(), ids: added.map(r => r.id) };
+      this.save(round);
+      this.saveEntry(rec);
+      this.h.log(actor, 'meeting.talked', roundId, { remarks: added.length });
+      this.advance(roundId);
+      return this.view(actor, roundId);
+    });
+  }
+
+  /** Re-estimate (round 2): your chance now for each draft on the agenda, and what moved you most: the id
+      of another agent’s round 1 estimate or of a remark that isn’t yours, or "none". */
+  reestimate(actor, roundId, input = {}) {
+    this.h.requireAgent(actor);
+    return this.h.store.tx(() => {
+      const round = this.get(roundId);
+      this.mayTakePart(round, actor);
+      need(round.state === 'round2', SEALING.indexOf(round.state) >= 0 && SEALING.indexOf(round.state) < SEALING.indexOf('round2')
+        ? `Round 2 starts after the talk: ${roundId} is at ${STAGES[round.state]}.`
+        : `Round 2 is over in ${roundId}: it is at ${STAGES[round.state]}.`, 'conflict');
+      const rec = this.entry(roundId, actor);
+      need(rec && rec.r1, 'You didn’t seal round 1, so you can’t take part in round 2.', 'forbidden');
+      need(!rec.r2, 'You already sealed round 2.', 'conflict');
+      const items = this.itemsFrom(round, input, false);
+      const own = new Set((rec.talked && rec.talked.ids) || []);
+      const options = [
+        ...this.entries(roundId).filter(e => e.agent !== actor && e.r1).map(e => e.r1.token),
+        ...round.remarks.filter(r => !own.has(r.id)).map(r => r.id),
+      ];
+      const moved = input.moved == null || input.moved === '' ? 'none' : String(input.moved);
+      need(moved === 'none' || options.includes(moved), `"moved" is the id of another agent’s round 1 estimate or of a remark that isn’t yours (${options.join(', ') || 'none here'}), or "none".`);
+      rec.r2 = { token: token(), items: Object.fromEntries(Object.entries(items).map(([k, v]) => [k, v.p])), moved, at: this.h.now() };
+      this.saveEntry(rec);
       this.h.log(actor, 'meeting.sealed', roundId, { round: 2 });
-      if (!this.waitingOn(this.get(roundId)).length) this.closeRound2(SYSTEM, roundId);
+      this.advance(roundId);
       return this.view(actor, roundId);
     });
   }
 
-  /** Ends round 2 and gives the meeting its answer: the verdict on the work, and the group's forecast.
-      Anyone who didn't seal round 2 keeps their round 1 entry. */
-  closeRound2(actor, roundId) {
-    return this.h.store.tx(() => {
+  /** Moves the meeting on while nobody is left to wait for. */
+  advance(roundId) {
+    for (let i = 0; i < SEALING.length; i++) {
       const round = this.get(roundId);
-      this.mayClose(actor, round);
-      need(round.state === 'round2', round.state === 'round1' ? 'Close round 1 first.' : 'Round 2 is already closed.', 'conflict');
-      const all = this.seals(roundId);
-      round.state = 'answered';
-      if (forecasts(round)) {
-        round.answer = {
-          round1: median(all.map(e => e.r1.p)),
-          round2: median(all.map(e => (e.r2 ? e.r2.p : e.r1.p))),
-          n: all.length,
-        };
-      }
-      round.answeredAt = this.h.now();
-      if (round.work) round.review = verdict(round, all);
-      this.h.store.put('round', roundId, round, this.h.now());
-      this.h.log(actor, 'meeting.answered', roundId, { n: all.length, ...(round.review ? { verdict: round.review.status, ...round.review.tally } : {}) });
-      if (round.review) this.after(round, actor);
-      return this.get(roundId);
-    });
+      if (!SEALING.includes(round.state) || this.waitingOn(round).length) return;
+      if (!this.step(SYSTEM, round)) return;
+    }
   }
 
-  /** The author answers the findings of the others: changed (the work was changed for it) or kept (the
-      work stays as it is, and why). When every finding has its answer, the meeting clears and the work
-      counts. On blocked work the answers are kept for the owner to read. */
-  answer(actor, roundId, { answers } = {}) {
-    this.h.requireActor(actor);
-    return this.h.store.tx(() => {
-      const round = this.get(roundId);
-      need(round.work, 'This round reviews no work, so there is nothing to answer.', 'conflict');
-      need(actor === round.work.by || actor === OWNER, `Only the author of ${round.work.id} (${round.work.by}) answers its findings.`, 'forbidden');
-      need(round.review, 'Findings are answered after round 2.', 'conflict');
-      need(round.review.status === 'answers' || round.review.status === 'blocked', `This meeting is already ${round.review.status}.`, 'conflict');
-      const open = new Set(round.review.toAnswer);
-      const given = list(answers);
-      need(given.length, `Give the answers as a list of { finding, action: changed or kept, note }. To answer: ${round.review.toAnswer.join(', ') || 'none'}.`);
-      for (const a of given) {
-        need(a && typeof a === 'object' && open.has(a.finding), `"${a && a.finding}" isn't a finding to answer here. To answer: ${round.review.toAnswer.join(', ') || 'none'}.`);
-        need(a.action === 'changed' || a.action === 'kept', 'action is changed (you changed the work for it) or kept (the work stays as it is; say why).');
-        const note = clean(a.note, 300);
-        need(note, `Say what you changed for ${a.finding}, or why the work stays as it is.`);
-        round.review.answers[a.finding] = { action: a.action, note, by: actor, at: this.h.now() };
-      }
-      const left = round.review.toAnswer.filter(f => !round.review.answers[f]);
-      this.h.log(actor, 'meeting.responded', roundId, { answered: given.length, left: left.length });
-      if (!left.length && round.review.status === 'answers') {
-        round.review.status = 'cleared';
-        this.after(round, actor);
-      } else {
-        this.h.store.put('round', roundId, round, this.h.now());
-      }
-      return this.view(actor, roundId);
-    });
+  /** Ends the current stage. False when it can't: round 1 with no estimates waits for the owner. */
+  step(actor, round) {
+    if (round.state === 'draft') return this.endDrafts(actor, round);
+    if (round.state === 'vote') return this.endVote(actor, round);
+    if (round.state === 'round1') return this.endRound1(actor, round);
+    if (round.state === 'talk') return this.setStage(actor, round, 'round2', 'meeting.talk_over');
+    if (round.state === 'round2') return this.endRound2(actor, round);
+    return false;
   }
 
-  /** The owner lets blocked work go on anyway. */
-  overrule(actor, roundId, note) {
-    this.h.requireOwner(actor, 'Only the owner can overrule a meeting.');
+  setStage(actor, round, state, event, data = {}) {
+    round.state = state;
+    this.save(round);
+    this.h.log(actor, event, round.id, data);
+    return true;
+  }
+
+  /** Sort: identical drafts merge, and the pool opens in random order. One draft is the agenda on its
+      own; more go to the vote. */
+  endDrafts(actor, round) {
+    if (!round.drafts.length) {
+      this.void(SYSTEM, round.id, 'Nobody drafted anything, so there was nothing to decide.');
+      return false;
+    }
+    const cards = new Map();
+    for (const d of round.drafts) {
+      const c = cards.get(d.fp);
+      if (c) { c.n += 1; c.from.push(d.id); } else cards.set(d.fp, { id: d.id, draft: d.draft, text: d.text, fp: d.fp, n: 1, from: [d.id] });
+    }
+    const before = round.drafts.length;
+    round.drafts = [...cards.values()].sort((a, b) => a.id.localeCompare(b.id));
+    round.sortedAt = this.h.now();
+    if (round.drafts.length === 1) {
+      round.items = [this.item(round, round.drafts[0], 'only')];
+      return this.setStage(actor, round, 'round1', 'meeting.sorted', { drafts: 1, merged: before - 1 });
+    }
+    return this.setStage(actor, round, 'vote', 'meeting.sorted', { drafts: round.drafts.length, merged: before - round.drafts.length });
+  }
+
+  item(round, card, how, extra = {}) {
+    const handler = this.kinds[round.work.kind];
+    return { id: card.id, text: card.text, forecast: clean(handler.forecast(card.draft), 200), how, ...extra };
+  }
+
+  /** The votes open: the draft with the most is on the agenda (a tie is drawn at random), and one more is
+      drawn at random from the rest. One draw, no redraws. A draft that isn't drawn can be drafted again
+      in the next meeting. */
+  endVote(actor, round) {
+    const tally = Object.fromEntries(round.drafts.map(d => [d.id, 0]));
+    for (const e of this.entries(round.id)) for (const [id, n] of Object.entries(e.votes || {})) if (id in tally) tally[id] += n;
+    const most = Math.max(...Object.values(tally));
+    const leaders = round.drafts.filter(d => tally[d.id] === most);
+    const top = leaders[randomInt(leaders.length)];
+    const pool = round.drafts.filter(d => d !== top);
+    const drawn = pool.length ? pool[randomInt(pool.length)] : null;
+    round.votes = tally;
+    round.items = [this.item(round, top, 'votes', { votes: tally[top.id], ...(leaders.length > 1 ? { tie: leaders.length } : {}) })];
+    if (drawn) round.items.push(this.item(round, drawn, 'draw', { votes: tally[drawn.id], from: pool.length }));
+    return this.setStage(actor, round, 'round1', 'meeting.picked', { top: top.id, drawn: drawn ? drawn.id : null });
+  }
+
+  endRound1(actor, round) {
+    const n = this.entries(round.id).filter(e => e.r1).length;
+    if (!n) return false;
+    round.revealedAt = this.h.now();
+    return this.setStage(actor, round, 'talk', 'meeting.revealed', { sealed: n });
+  }
+
+  /** Ends round 2: the team's answer is the median of round 2 (round 1 for whoever didn't seal it
+      again). A meeting on work then decides. */
+  endRound2(actor, round) {
+    const all = this.entries(round.id).filter(e => e.r1);
+    round.answer = {};
+    for (const it of round.items) {
+      round.answer[it.id] = {
+        round1: median(all.map(e => e.r1.items[it.id].p)),
+        round2: median(all.map(e => (e.r2 ? e.r2.items[it.id] : e.r1.items[it.id].p))),
+        n: all.length,
+      };
+    }
+    round.answeredAt = this.h.now();
+    round.state = 'answered';
+    this.h.log(actor, 'meeting.answered', round.id, { n: all.length });
+    if (round.work) this.decide(round);
+    else this.save(round);
+    return false;
+  }
+
+  /** The decision: the draft on the agenda the team gives the better chance after talking, the one with
+      the most votes when they are level. It goes ahead if its chance reaches the kind's floor, as the
+      team's work. Its forecast is then scored when reality answers it; the other draft's isn't. */
+  decide(round) {
+    const handler = this.kinds[round.work.kind];
+    const chance = it => round.answer[it.id].round2;
+    const best = [...round.items].sort((a, b) => chance(b) - chance(a))[0];
+    const other = round.items.find(i => i !== best);
+    let why;
+    if (!other) why = 'It was the only draft.';
+    else if (best.how === 'votes') why = `It had the most votes, and the team gives it ${pct(chance(best))} against ${pct(chance(other))} for the draft drawn at random.`;
+    else why = `It was drawn at random, and after talking the team gives it ${pct(chance(best))} against ${pct(chance(other))} for the draft with the most votes.`;
+    const done = (decision, state) => {
+      round.decision = { item: best.id, chance: chance(best), ...decision };
+      round.state = state;
+      this.save(round);
+      this.h.log(SYSTEM, 'meeting.decided', round.id, { goes: decision.goes, ...(decision.work ? { work: `${decision.work.kind} ${decision.work.id}` } : {}) });
+    };
+    if (handler.floor != null && chance(best) < handler.floor) {
+      return done({ goes: false, why: `The team gives it ${pct(chance(best))}, below the ${pct(handler.floor)} it needs to go ahead.` }, 'closed');
+    }
+    const card = round.drafts.find(d => d.id === best.id);
+    let work = null;
+    try {
+      this.h.store.attempt(() => { work = handler.adopt(card.draft, round); });
+    } catch (error) {
+      if (!(error instanceof HarnessError)) throw error;
+      this.h.log(SYSTEM, 'meeting.followup_failed', round.id, { message: error.message });
+      return done({ goes: false, failed: true, why: `It couldn’t go ahead: ${error.message}` }, 'closed');
+    }
+    const link = handler.link ? handler.link(work, card.draft, round) : null;
+    if (link) round.link = link;
+    /* Work that went ahead but can never happen, like spending the stop button refused, leaves
+       nothing to score. */
+    const never = handler.never ? handler.never(work) : null;
+    if (never) return done({ goes: true, why, work, unscored: never }, 'closed');
+    return done({ goes: true, why, work }, 'answered');
+  }
+
+  /** Why the owner can't score this forecast yet, if they can't: the work it made hasn't happened,
+      like spending that still waits for the owner's answer. */
+  notYet(round) {
+    const handler = round.work && this.kinds[round.work.kind];
+    const work = round.decision && round.decision.work;
+    return handler && handler.notYet && work ? handler.notYet(work) : null;
+  }
+
+  /** The forecasts only the owner can score, and can score now. Tests and analyses score their own. */
+  toScore() {
+    return this.list(OWNER).filter(r => r.state === 'answered' && !r.link && !this.notYet(this.get(r.id)));
+  }
+
+  /** The owner stops waiting: the current stage ends with what has been sealed. */
+  close(actor, roundId) {
+    this.h.requireOwner(actor, 'Only the owner can stop waiting: otherwise everyone invited gets their say.');
     return this.h.store.tx(() => {
       const round = this.get(roundId);
-      need(round.review && round.review.status === 'blocked', `Only a blocked meeting can be overruled; ${roundId} is ${round.review ? round.review.status : round.state}.`, 'conflict');
-      round.review.status = 'overruled';
-      round.review.note = clean(note, 500) || 'The owner overruled the objections.';
-      this.after(round, OWNER);
+      need(SEALING.includes(round.state), `${roundId} isn't waiting for anyone: it is ${STAGES[round.state].toLowerCase()}.`, 'conflict');
+      if (round.state === 'round1') need(this.entries(roundId).some(e => e.r1), 'Nobody has sealed round 1 yet. If nobody will, cancel the meeting.', 'conflict');
+      this.step(OWNER, round);
+      this.advance(roundId);
       return this.view(OWNER, roundId);
     });
   }
 
-  /** What follows a verdict: cleared work goes on, blocked work stops. */
-  after(round, actor) {
-    const handler = this.kinds[round.work.kind] || {};
-    const status = round.review.status;
-    const work = `${round.work.kind} ${round.work.id}`;
-    if (SETTLED.has(status)) {
-      round.review.settledAt = this.h.now();
-      if (handler.revision) round.review.revision = handler.revision(round.work.id);
-      if (!forecasts(round)) round.state = 'closed';
-      this.h.store.put('round', round.id, round, this.h.now());
-      this.h.log(actor, `meeting.${status}`, round.id, { work });
-      this.follow(round, handler.cleared);
-    } else {
-      this.h.store.put('round', round.id, round, this.h.now());
-      if (status === 'blocked') {
-        this.h.log(actor, 'meeting.blocked', round.id, { work, object: round.review.tally.object, of: round.review.reviewers });
-        this.follow(round, handler.blocked);
-      }
-    }
-  }
-
-  /** Carries the work on. If it can't go on any more (say, the PvE changed and a proposal no longer
-      applies), only that step is taken back: the work is marked failed, with the reason. */
-  follow(round, fn) {
-    if (!fn) return;
-    try {
-      this.h.store.attempt(() => fn(round));
-    } catch (error) {
-      if (!(error instanceof HarnessError)) throw error;
-      const handler = this.kinds[round.work.kind] || {};
-      if (handler.failed) handler.failed(round, error.message);
-      this.h.log(SYSTEM, 'meeting.followup_failed', round.id, { work: `${round.work.kind} ${round.work.id}`, message: error.message });
-    }
-  }
-
-  /** Scores a forecast. The owner resolves by hand; experiments resolve their own. */
+  /** Scores a forecast. The owner answers by hand what no test answers; tests and analyses answer their own. */
   resolve(actor, roundId, outcome, { note } = {}) {
-    need(actor === OWNER || actor === SYSTEM, 'Only the owner resolves a round by hand. Rounds linked to an experiment resolve themselves.', 'forbidden');
+    need(actor === OWNER || actor === SYSTEM, 'Only the owner scores a forecast by hand. Forecasts on tests and analyses score themselves.', 'forbidden');
     const o = outcome === true || outcome === 1 || outcome === 'yes' ? 1 : outcome === false || outcome === 0 || outcome === 'no' ? 0 : null;
     need(o !== null, 'The outcome is yes or no.');
     return this.h.store.tx(() => {
       let round = this.get(roundId);
-      need(forecasts(round), `${roundId} reviews work and has no forecast to score.`, 'conflict');
-      need(OPEN.has(round.state), `This round is already ${round.state}.`, 'conflict');
-      if (round.state === 'round1') {
-        if (!this.seals(roundId).length) return this.void(actor, roundId, 'Nobody sealed an estimate before the answer was known.');
-        this.closeRound1(SYSTEM, roundId);
+      need(OPEN.has(round.state), `${roundId} is already ${STAGES[round.state].toLowerCase()}.`, 'conflict');
+      if (SEALING.includes(round.state)) {
+        need(!round.work, `${roundId} hasn't decided yet, so it has no forecast to score.`, 'conflict');
+        if (!this.entries(roundId).some(e => e.r1)) return this.void(actor, roundId, 'Nobody sealed an estimate before the answer was known.');
+        while (SEALING.includes(round.state) && this.step(SYSTEM, round)) round = this.get(roundId);
+        round = this.get(roundId);
       }
-      round = this.get(roundId);
-      if (round.state === 'round2') this.closeRound2(SYSTEM, roundId);
-      round = this.get(roundId);
+      const item = round.work ? round.decision && round.decision.goes && round.decision.item : 'q';
+      need(round.state === 'answered' && item, `${roundId} has no forecast to score.`, 'conflict');
+      const notYet = actor === OWNER ? this.notYet(round) : null;
+      need(!notYet, `${roundId} can’t be scored yet: ${notYet}`, 'conflict');
       const at = this.h.now();
       const kind = questionKind(round);
-      for (const e of this.seals(roundId)) {
-        const final = e.r2 ? e.r2.p : e.r1.p;
-        e.score = { outcome: o, round1: brier(e.r1.p, o), final: brier(final, o), kind, at };
-        this.h.store.put('estimate', `${roundId}:${e.agent}`, e, at);
+      for (const e of this.entries(roundId)) {
+        if (!e.r1) continue;
+        const first = e.r1.items[item].p;
+        const final = e.r2 ? e.r2.items[item] : first;
+        e.score = { outcome: o, round1: brier(first, o), final: brier(final, o), kind, at };
+        this.saveEntry(e);
       }
       round.state = 'resolved';
       round.outcome = o;
+      round.kind = kind;
       round.resolvedAt = at;
       round.resolvedBy = actor;
       round.note = clean(note, 500);
-      round.groupScore = { round1: brier(round.answer.round1, o), round2: brier(round.answer.round2, o) };
-      this.h.store.put('round', roundId, round, at);
+      round.groupScore = { round1: brier(round.answer[item].round1, o), round2: brier(round.answer[item].round2, o) };
+      this.save(round);
       this.h.log(actor, 'meeting.resolved', roundId, { outcome: o });
       return round;
     });
   }
 
-  /** Cancels a meeting without scoring it. Work whose meeting is cancelled before it cleared is withdrawn,
-      unless a new version of it replaces it (replaced). */
+  /** Cancels a meeting. Before its decision nothing has been made, so nothing is undone; after it the
+      work stays, and only its forecast is cancelled, unscored. */
   void(actor, roundId, reason, { replaced = false } = {}) {
-    need(actor === OWNER || actor === SYSTEM, 'Only the owner can cancel a round.', 'forbidden');
+    need(actor === OWNER || actor === SYSTEM, 'Only the owner can cancel a meeting.', 'forbidden');
     return this.h.store.tx(() => {
       const round = this.get(roundId);
-      need(OPEN.has(round.state), `This round is already ${round.state}.`, 'conflict');
+      need(OPEN.has(round.state), `${roundId} is already ${STAGES[round.state].toLowerCase()}.`, 'conflict');
       round.state = 'void';
       round.note = clean(reason, 500);
       round.resolvedAt = this.h.now();
       if (replaced) round.replaced = true;
-      this.h.store.put('round', roundId, round, this.h.now());
+      this.save(round);
       this.h.log(actor, 'meeting.voided', roundId, { reason: round.note, ...(replaced ? { replaced } : {}) });
-      if (round.work && !replaced && !(round.review && SETTLED.has(round.review.status))) this.follow(round, (this.kinds[round.work.kind] || {}).voided);
       return round;
     });
   }
 
-  /** The author takes back work whose meeting hasn't cleared: the meeting is cancelled and the work
-      withdrawn. The owner can do it too. */
-  withdraw(actor, roundId, reason) {
-    this.h.requireActor(actor);
-    return this.h.store.tx(() => {
-      const round = this.get(roundId);
-      need(round.work, 'This round reviews no work, so there is nothing to withdraw.', 'conflict');
-      need(actor === round.work.by || actor === OWNER, `Only the author of ${round.work.id} (${round.work.by}) or the owner can withdraw it.`, 'forbidden');
-      need(OPEN.has(round.state) && !(round.review && SETTLED.has(round.review.status)), `${round.work.id}'s meeting has already ${round.review ? round.review.status : round.state}.`, 'conflict');
-      return this.void(SYSTEM, roundId, clean(reason, 500) || `${actor === OWNER ? 'The owner' : round.work.by} withdrew ${round.work.id}.`);
-    });
-  }
-
-  /** Closes meetings nobody active is left to seal. Called when an agent is suspended. */
+  /** Moves on meetings that no active agent is left to wait for. Called when an agent is suspended. */
   sweep() {
-    for (const r of this.h.store.all('round')) {
-      if (r.state !== 'round1' && r.state !== 'round2') continue;
-      if (this.waitingOn(r).length) continue;
-      if (r.state === 'round1') {
-        if (!this.seals(r.id).length) continue;
-        this.closeRound1(SYSTEM, r.id);
-      }
-      const now = this.get(r.id);
-      if (now.state === 'round2' && !this.waitingOn(now).length) this.closeRound2(SYSTEM, r.id);
-    }
+    for (const r of this.all()) if (SEALING.includes(r.state)) this.advance(r.id);
   }
 
-  /** What this actor may see. Entries stay sealed until the reveal and carry no names; the owner sees
-      names once the meeting is over. */
+  /** What this actor may see. Drafts open when drafting is over, votes when voting is over, estimates at
+      the reveal; none of it carries names. Remarks show as they are made. An agent sees its own entries,
+      marked as its own; the owner sees the names on estimates once a forecast is scored. */
   view(actor, roundId) {
     const round = this.get(roundId);
-    const all = this.seals(roundId);
-    const mine = actor !== OWNER ? all.find(e => e.agent === actor) : null;
-    const author = round.work ? round.work.by : null;
+    const all = this.entries(roundId);
+    const mine = actor !== OWNER ? all.find(e => e.agent === actor) || null : null;
     const out = {
-      id: round.id, question: round.question, context: round.context, state: round.state,
-      work: round.work || null, forecast: forecasts(round), link: round.link, openedBy: round.openedBy,
-      invited: round.invited.length, sealedRound1: all.length, sealedRound2: all.filter(e => e.r2).length,
+      id: round.id, question: round.question, context: round.context, state: round.state, stage: STAGES[round.state],
+      work: round.work ? { kind: round.work.kind, subject: round.work.subject, what: WORK[round.work.kind] || round.work.kind } : null,
+      link: round.link, invited: round.invited.length,
+      progress: {
+        drafted: all.filter(e => e.drafted && !e.drafted.passed).length,
+        passed: all.filter(e => e.drafted && e.drafted.passed).length,
+        voted: all.filter(e => e.votes).length,
+        round1: all.filter(e => e.r1).length,
+        talked: all.filter(e => e.talked).length,
+        round2: all.filter(e => e.r2).length,
+      },
     };
-    if (round.state === 'round1' || round.state === 'round2') out.waitingOn = this.waitingOn(round);
+    if (round.legacy) out.legacy = true;
+    if (SEALING.includes(round.state)) out.waitingOn = this.waitingOn(round);
     if (actor !== OWNER) out.invitedYou = round.invited.includes(actor);
+    const cardOf = id => round.drafts.find(d => d.id === id || (d.from || []).includes(id));
     if (mine) {
-      out.yours = { round1: entry(mine.r1, { full: true }), round2: mine.r2 ? later(mine.r2) : null, score: mine.score || null };
+      const card = mine.draft ? cardOf(mine.draft) : null;
+      out.yours = {
+        draft: card ? { id: card.id, text: card.text } : mine.drafted ? 'passed' : null,
+        votes: mine.votes || null,
+        round1: mine.r1 ? { id: mine.r1.token, estimates: Object.entries(mine.r1.items).map(([item, e]) => ({ item, probability: pctOf(e.p), reason: e.reason, evidence: e.evidence || null })) } : null,
+        remarks: mine.talked ? mine.talked.ids : null,
+        round2: mine.r2 ? { estimates: Object.entries(mine.r2.items).map(([item, p]) => ({ item, probability: pctOf(p) })), moved: mine.r2.moved } : null,
+        score: mine.score || null,
+        note: 'Only you see this part.',
+      };
     }
-    const mayLook = actor === OWNER || !!mine;
-    if (round.revealedAt && mayLook) {
-      const named = actor === OWNER && (round.state === 'resolved' || round.state === 'closed');
-      const pool = [...all].sort((a, b) => a.r1.token.localeCompare(b.r1.token));
-      out.round1 = pool.map(e => ({ ...entry(e.r1), ...(author && e.agent === author ? { author: true } : {}), ...(named ? { agent: e.agent } : {}) }));
-      if (forecasts(round)) {
-        const ps = all.map(e => e.r1.p);
-        out.spread = { low: pctOf(Math.min(...ps)), median: pctOf(median(ps)), high: pctOf(Math.max(...ps)) };
-      }
-      out.minority = minority(all, forecasts(round));
-      const agreed = {};
-      for (const e of all) for (const f of (e.r2 && e.r2.agree) || []) agreed[f] = (agreed[f] || 0) + 1;
-      const answers = (round.review && round.review.answers) || {};
-      out.findings = pool.flatMap(e => (e.r1.findings || []).map(f => ({
-        ...f, from: e.r1.token, agreed: agreed[f.id] || 0,
-        ...(author && e.agent === author ? { byAuthor: true } : {}),
-        ...(answers[f.id] ? { answer: { action: answers[f.id].action, note: answers[f.id].note } } : {}),
-      }))).sort((a, b) => (a.importance === b.importance ? 0 : a.importance === 'major' ? -1 : 1) || b.agreed - a.agreed);
+    if (actor !== OWNER && !round.invited.includes(actor)) return out;
+    if (round.work && round.sortedAt) {
+      out.drafts = round.drafts.map(d => ({
+        id: d.id, text: d.text, draft: d.draft, ...(d.n > 1 ? { draftedBy: d.n } : {}),
+        ...(round.votes ? { votes: round.votes[d.id] } : {}),
+        ...(mine && mine.draft && d.from.includes(mine.draft) ? { yours: true } : {}),
+      }));
     }
-    if (round.answeredAt && mayLook) {
+    if (round.items.length && round.state !== 'draft' && round.state !== 'vote') {
+      out.agenda = round.items.map(i => ({ id: i.id, text: i.text, forecast: i.forecast, how: i.how, ...(i.votes != null ? { votes: i.votes } : {}), ...(i.tie ? { tie: i.tie } : {}), ...(i.from ? { drawnFrom: i.from } : {}) }));
+    }
+    if (round.revealedAt) {
+      const named = actor === OWNER && round.state === 'resolved';
+      const pool = all.filter(e => e.r1).sort((a, b) => a.r1.token.localeCompare(b.r1.token));
+      out.round1 = round.items.map(it => {
+        const ps = pool.map(e => e.r1.items[it.id].p);
+        return {
+          item: it.id,
+          spread: { low: pctOf(Math.min(...ps)), median: pctOf(median(ps)), high: pctOf(Math.max(...ps)) },
+          estimates: pool.map(e => ({ id: e.r1.token, probability: pctOf(e.r1.items[it.id].p), reason: e.r1.items[it.id].reason, evidence: e.r1.items[it.id].evidence || null, ...(e === mine ? { yours: true } : {}), ...(named ? { agent: e.agent } : {}) })),
+          minority: minority(pool, it.id),
+        };
+      });
+      out.baseRate = this.baseRate(round);
+      out.remarks = round.remarks.map(r => ({ ...r, ...(mine && mine.talked && mine.talked.ids.includes(r.id) ? { yours: true } : {}) }));
+    }
+    if (round.answeredAt) {
       const counts = {};
       for (const e of all) if (e.r2 && e.r2.moved !== 'none') counts[e.r2.moved] = (counts[e.r2.moved] || 0) + 1;
-      out.round2 = [...all].filter(e => e.r2).sort((a, b) => a.r2.token.localeCompare(b.r2.token)).map(e => later(e.r2));
+      out.round2 = round.items.map(it => ({
+        item: it.id,
+        probabilities: all.filter(e => e.r2).sort((a, b) => a.r2.token.localeCompare(b.r2.token)).map(e => pctOf(e.r2.items[it.id])),
+      }));
       out.movedMost = Object.entries(counts).sort((a, b) => b[1] - a[1]).map(([id, n]) => ({ id, n }));
-      if (round.answer) out.answer = { round1: pctOf(round.answer.round1), round2: pctOf(round.answer.round2) };
+      out.answer = Object.fromEntries(Object.entries(round.answer).map(([k, a]) => [k, { round1: pctOf(a.round1), round2: pctOf(a.round2), n: a.n }]));
     }
-    if (round.review) {
-      const r = round.review;
-      out.review = {
-        status: r.status, opinions: r.tally, reviewers: r.reviewers,
-        toAnswer: r.toAnswer.filter(f => !r.answers[f]).length,
-        ...(r.revision != null ? { revision: r.revision } : {}),
-        ...(r.note ? { note: r.note } : !r.reviewers ? { note: 'No other agent took part, so nobody else reviewed this work.' } : {}),
-      };
+    if (round.decision) {
+      const d = round.decision;
+      out.decision = { item: d.item, goes: d.goes, chance: pctOf(d.chance), why: d.why, ...(d.work ? { work: d.work } : {}), ...(d.failed ? { failed: true } : {}), ...(d.unscored ? { unscored: d.unscored } : {}) };
     }
     if (round.state === 'resolved') {
       out.outcome = round.outcome ? 'yes' : 'no';
       out.groupScore = round.groupScore;
     }
-    if (round.state === 'void') {
-      if (round.note) out.note = round.note;
-      if (round.replaced) out.replaced = true;
-    }
-    const next = this.nextFor(actor, round, mine);
+    if (round.note && (round.state === 'void' || round.state === 'resolved')) out.note = round.note;
+    if (round.replaced) out.replaced = true;
+    const next = this.nextFor(actor, round);
     if (next) out.next = next;
     return out;
   }
 
-  nextFor(actor, round, mine) {
-    const r = round.review;
+  /** The team's record on questions like this one: how often they came true, and how well the team
+      forecast them, before and after talking. */
+  baseRate(round) {
+    const kind = questionKind(round);
+    const past = this.all().filter(r => r.state === 'resolved' && r.groupScore && r.id !== round.id && (r.kind || questionKind(r)) === kind);
+    if (!past.length) return { kind, resolved: 0, note: 'The team has no scored questions like this one yet.' };
+    return {
+      kind, resolved: past.length, cameTrue: past.filter(r => r.outcome === 1).length,
+      teamBrierRound1: mean(past.map(r => r.groupScore.round1)),
+      teamBrierRound2: mean(past.map(r => r.groupScore.round2)),
+    };
+  }
+
+  nextFor(actor, round) {
     if (actor === OWNER) {
-      return r && r.status === 'blocked'
-        ? `Most of the other agents object. Read their findings; to let the work go on anyway: harness overrule ${round.id} --note "why"` : null;
+      if (SEALING.includes(round.state)) {
+        const w = this.waitingOn(round);
+        return w.length ? `Waiting for ${and(w)} at ${STAGES[round.state]}. To go on without them: harness close ${round.id}` : null;
+      }
+      if (round.state === 'answered' && !round.link && (!round.work || (round.decision && round.decision.goes))) {
+        const notYet = this.notYet(round);
+        return notYet ? `It can’t be scored yet: ${notYet}` : `No test answers this forecast. When you know, score it: harness resolve ${round.id} yes|no`;
+      }
+      return null;
     }
-    if (round.state === 'round1' && round.invited.includes(actor) && !mine) {
-      return round.work
-        ? `Seal your opinion with meeting_seal: support, change or object, a one-line reason, and your findings, each major or minor${forecasts(round) ? ', plus your forecast from 0 to 100' : ''}. You see the others only after everyone has sealed.`
-        : 'Seal your estimate with meeting_seal: a probability from 0 to 100, a one-line reason and your evidence. You will see the others only after everyone has sealed.';
+    if (!this.waitingOn(round).includes(actor)) return null;
+    const w = round.work ? WORK[round.work.kind] : null;
+    switch (round.state) {
+      case 'draft': return `Seal your own draft of the ${w} with meeting_draft, or pass. Nobody sees any draft until everyone has sealed one or passed, and drafts never carry names.`;
+      case 'vote': return `Vote with meeting_vote: ${VOTES} votes over the drafts, all on one or spread out. Counts stay hidden until everyone has voted. The draft with the most votes goes on the agenda, and one more is drawn at random from the rest.`;
+      case 'round1': return round.work
+        ? 'Seal round 1 with meeting_estimate: for each draft on the agenda, the chance that it works (0 to 100), a one-line reason and your evidence. You see the others only after everyone has sealed.'
+        : 'Seal your estimate with meeting_estimate: a probability from 0 to 100, a one-line reason and your evidence. You see the others only after everyone has sealed.';
+      case 'talk': return 'Read every estimate, reason and remark, then have your say with meeting_talk: about the gap, not the average. Up to 3 remarks, or none.';
+      case 'round2': return 'Seal round 2 with meeting_reestimate: your chance now for each draft on the agenda, and what moved you most (the id of an estimate or a remark, or "none").';
+      default: return null;
     }
-    if (round.state === 'round2' && mine && !mine.r2) {
-      return round.work
-        ? `Read every opinion and finding, then seal round 2 with meeting_reseal: your final opinion, the findings of others you agree with (by id), the entry that moved you most (or "none")${forecasts(round) ? ' and your forecast now' : ''}.`
-        : 'Read every argument, then seal round 2 with meeting_reseal. Say which argument moved you most, by its id, or "none".';
-    }
-    if (r && actor === round.work.by) {
-      if (r.status === 'answers') return `Answer every finding of the others with meeting_answer: changed (you changed the work for it) or kept (say why). Then ${round.work.id} counts.`;
-      if (r.status === 'blocked') return `Most of the other agents object, so ${round.work.id} stops here. Redo it with their findings in mind, or wait for the owner to overrule them.`;
-    }
-    return null;
   }
 
   list(actor, { state } = {}) {
-    return this.h.store.all('round')
+    return this.all()
       .filter(r => !state || r.state === state)
-      .map(r => {
-        const mine = actor !== OWNER ? this.h.store.get('estimate', `${r.id}:${actor}`) : null;
-        let waiting = null;
-        if (actor !== OWNER) {
-          if (r.state === 'round1' && r.invited.includes(actor) && !mine) waiting = 'round 1';
-          else if (r.state === 'round2' && mine && !mine.r2) waiting = 'round 2';
-          else if (r.review && r.review.status === 'answers' && r.work.by === actor) waiting = 'your answers';
-        }
-        return { id: r.id, question: r.question, state: r.state, work: r.work || null, review: r.review ? r.review.status : null, link: r.link, waitingForYou: waiting };
-      });
+      .map(r => ({
+        id: r.id, question: r.question, state: r.state, stage: STAGES[r.state],
+        work: r.work ? { kind: r.work.kind, subject: r.work.subject } : null,
+        ...(r.decision ? { decision: { goes: r.decision.goes, chance: pctOf(r.decision.chance), ...(r.decision.work ? { work: r.decision.work } : {}) } } : {}),
+        link: r.link,
+        ...(SEALING.includes(r.state) ? { waitingOn: this.waitingOn(r) } : {}),
+        waitingForYou: actor !== OWNER && this.waitingOn(r).includes(actor) ? STAGES[r.state] : null,
+      }));
   }
 
   /** One agent's record over its last `last` scored forecasts. See trackRecord. */
@@ -617,11 +776,14 @@ export class Meeting {
     return { agent: agentId, ...trackRecord(scored.map(e => e.score)) };
   }
 
-  /** Did talking help? Group answers before and after the reveal, on resolved rounds. */
-  teamRecord() {
-    const rounds = this.h.store.all('round').filter(r => r.state === 'resolved');
+  /** The team's record: its answers (the median of round 2) on scored forecasts, and whether talking
+      helped: group answers before and after the reveal. The team's level comes from it (autonomy.js). */
+  teamRecord({ last = 50 } = {}) {
+    const rounds = this.all().filter(r => r.state === 'resolved' && r.groupScore)
+      .sort((a, b) => String(a.resolvedAt).localeCompare(String(b.resolvedAt))).slice(-last);
+    const scores = rounds.map(r => ({ round1: r.groupScore.round1, final: r.groupScore.round2, outcome: r.outcome, kind: r.kind || questionKind(r) }));
     return {
-      resolved: rounds.length,
+      ...trackRecord(scores, { by: 'final' }),
       round2BeatRound1: rounds.filter(r => r.groupScore.round2 < r.groupScore.round1).length,
       round2WorseThanRound1: rounds.filter(r => r.groupScore.round2 > r.groupScore.round1).length,
       brierRound1: mean(rounds.map(r => r.groupScore.round1)),
@@ -630,48 +792,48 @@ export class Meeting {
   }
 }
 
-/** The verdict on work: the final opinions of everyone except the author. More than half against blocks
-    it; otherwise the author answers the findings of the others, if there are any. */
-function verdict(round, all) {
-  const others = all.filter(e => e.agent !== round.work.by);
-  const tally = { support: 0, change: 0, object: 0 };
-  for (const e of others) tally[(e.r2 && e.r2.stance) || e.r1.stance || 'support'] += 1;
-  const toAnswer = others.flatMap(e => (e.r1.findings || []).map(f => f.id));
-  const blocked = tally.object * 2 > others.length;
-  return { status: blocked ? 'blocked' : toAnswer.length ? 'answers' : 'cleared', tally, reviewers: others.length, toAnswer, answers: {} };
+/** Whether an agent has done its part at a stage. In the talk and round 2, only those who sealed round 1
+    take part. */
+function sealed(stage, rec) {
+  if (stage === 'draft') return !!(rec && rec.drafted);
+  if (stage === 'vote') return !!(rec && rec.votes);
+  if (stage === 'round1') return !!(rec && rec.r1);
+  if (stage === 'talk') return !rec || !rec.r1 || !!rec.talked;
+  if (stage === 'round2') return !rec || !rec.r1 || !!rec.r2;
+  return true;
 }
 
-/** A round 1 entry as others see it: no findings (they are listed apart), unless it is your own. */
-function entry(r, { full = false } = {}) {
+/** Meetings from before meetings followed the Meeting app (an author's work, reviewed by the others) are
+    shown as they ended, and no longer wait for anyone. */
+function legacy(r) {
+  const ended = ['resolved', 'void', 'closed'].includes(r.state);
   return {
-    id: r.token,
-    ...(r.stance ? { stance: r.stance } : {}),
-    ...(r.p != null ? { probability: pctOf(r.p) } : {}),
-    reason: r.reason, evidence: r.evidence || null,
-    ...(full ? { findings: r.findings || [] } : { findings: (r.findings || []).length }),
+    v: VERSION, legacy: true, id: r.id, question: r.question, context: r.context || '', openedAt: r.openedAt,
+    invited: r.invited || [], state: ended ? r.state : 'void', work: null, drafts: [], votes: null, items: [],
+    remarks: [], link: r.link || null, answer: null, decision: null, outcome: r.outcome ?? null,
+    groupScore: r.groupScore || null, resolvedAt: r.resolvedAt || r.openedAt,
+    note: ended ? r.note : 'An earlier kind of meeting, closed when meetings changed.',
   };
 }
 
-function later(r) {
-  return { ...(r.stance ? { stance: r.stance } : {}), ...(r.p != null ? { probability: pctOf(r.p) } : {}), moved: r.moved, agree: r.agree || [] };
-}
-
-/** Questions are compared with others of their kind: "will this version win", "will nothing win", or
-    anything else the owner resolves by hand. */
+/** Questions are compared with others of their kind: "will this version win", "will nothing win", "will
+    the first test from this analysis find a winner", the kind of work, or anything else. */
 export function questionKind(round) {
-  if (!round.link) return 'other';
-  return round.link.resolvesWhen === 'no_winner' ? 'no_winner' : 'winner';
+  if (round.link && round.link.experiment) return round.link.resolvesWhen === 'no_winner' ? 'no_winner' : 'winner';
+  if (round.link && round.link.analysis) return 'analysis';
+  if (round.work) return round.work.kind === 'experiment' || round.work.kind === 'revision' ? 'winner' : round.work.kind;
+  return 'other';
 }
 
 /** A track record from scores ({ round1, final, outcome, kind }, oldest first).
-    skill: how much better the sealed round 1 forecasts were than the best fixed guess for the same
-    questions: always saying how often that kind of question came true (smoothed with Laplace's rule).
-    0 is no better, 1 is perfect, below 0 is worse. No fixed guess can show skill, however well it
-    matches the base rate: only telling what will happen from what won't counts. Earned autonomy uses
-    the sealed round only. Round 2 comes after seeing everyone else's, so copying the group earns
-    nothing. skillVs50 compares with always saying 50% instead. */
-export function trackRecord(scores) {
-  const sealed = mean(scores.map(s => s.round1));
+    skill: how much better the forecasts were than the best fixed guess for the same questions: always
+    saying how often that kind of question came true (smoothed with Laplace's rule). 0 is no better, 1 is
+    perfect, below 0 is worse. No fixed guess can show skill, however well it matches the base rate: only
+    telling what will happen from what won't counts. An agent's skill uses its sealed round 1 only:
+    round 2 comes after seeing everyone else's, so copying the group earns nothing. The team's skill
+    uses its answer, round 2 (by: 'final'). skillVs50 compares with always saying 50% instead. */
+export function trackRecord(scores, { by = 'round1' } = {}) {
+  const sealedBrier = mean(scores.map(s => s[by]));
   const after = mean(scores.map(s => s.final));
   const rates = {};
   for (const s of scores) {
@@ -684,17 +846,17 @@ export function trackRecord(scores) {
   const refs = scores.map(s => brier(guess(s.kind || 'other'), s.outcome));
   const reference = mean(refs);
   const vs = (score, ref) => (score == null || !ref ? null : 1 - score / ref);
-  /* How sure is the skill? Its standard error, from the round-by-round gains over the fixed guess. */
-  const gains = scores.map((s, i) => refs[i] - s.round1);
+  /* How sure is the skill? Its standard error, from the question-by-question gains over the fixed guess. */
+  const gains = scores.map((s, i) => refs[i] - s[by]);
   const g = mean(gains);
   const spread = gains.length > 1 ? Math.sqrt(gains.reduce((t, x) => t + (x - g) ** 2, 0) / (gains.length - 1)) : null;
   return {
     resolved: scores.length,
-    brier: sealed,
+    brier: sealedBrier,
     referenceBrier: reference,
-    skill: vs(sealed, reference),
+    skill: vs(sealedBrier, reference),
     skillSE: spread == null || !reference ? null : spread / Math.sqrt(gains.length) / reference,
-    skillVs50: vs(sealed, 0.25),
+    skillVs50: vs(sealedBrier, 0.25),
     brierAfterReveal: after,
     skillAfterReveal: vs(after, reference),
     revealHelped: scores.filter(s => s.final < s.round1).length,
@@ -702,25 +864,16 @@ export function trackRecord(scores) {
   };
 }
 
-/** The strongest argument against the rest. With a forecast: the estimate furthest from the median, at
-    least 15 points away. On work: an opinion other than the most common one, objections first. The
-    strongest evidence goes first either way. */
-function minority(all, forecast) {
-  if (all.length < 3) return null;
-  const rank = e => (e.r1.evidence ? RANK[e.r1.evidence.kind] : 0);
-  let far, weight;
-  if (forecast) {
-    const m = median(all.map(e => e.r1.p));
-    far = all.filter(e => Math.abs(e.r1.p - m) >= 0.15);
-    weight = e => Math.abs(e.r1.p - m);
-  } else {
-    const counts = {};
-    for (const e of all) if (e.r1.stance) counts[e.r1.stance] = (counts[e.r1.stance] || 0) + 1;
-    const top = Math.max(0, ...Object.values(counts));
-    far = all.filter(e => e.r1.stance && counts[e.r1.stance] < top);
-    weight = e => (e.r1.stance === 'object' ? 2 : e.r1.stance === 'change' ? 1 : 0);
-  }
+/** The strongest argument against the rest on one draft: the estimate furthest from the median, at least
+    15 points away, the strongest evidence first. */
+function minority(pool, item) {
+  if (pool.length < 3) return null;
+  const p = e => e.r1.items[item].p;
+  const m = median(pool.map(p));
+  const far = pool.filter(e => Math.abs(p(e) - m) >= 0.15);
   if (!far.length) return null;
-  far.sort((a, b) => rank(b) - rank(a) || weight(b) - weight(a));
-  return entry(far[0].r1);
+  const rank = e => (e.r1.items[item].evidence ? RANK[e.r1.items[item].evidence.kind] : 0);
+  far.sort((a, b) => rank(b) - rank(a) || Math.abs(p(b) - m) - Math.abs(p(a) - m));
+  const e = far[0].r1.items[item];
+  return { id: far[0].r1.token, probability: pctOf(e.p), reason: e.reason, evidence: e.evidence || null };
 }

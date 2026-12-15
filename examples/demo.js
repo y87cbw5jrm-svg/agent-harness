@@ -4,9 +4,12 @@
    each test has a true conversion rate that the agents don't know. Their data reaches the harness the
    way real data does: through the owner's sources (analytics, payments, ads), imported once a day.
    Web analytics count visits per channel too, and in week 9 a cooking blog starts sending people: the
-   harness flags the organic growth, ana researches it, and part of the extra profit funds more of it.
-   Every piece of the agents' work goes through a meeting first: each agent seals its opinion and
-   findings, sees the others' without names, seals again, and the author answers every finding.
+   harness flags the organic growth, the team researches it, and part of the extra profit funds more.
+   Nobody owns a piece of work. Every analysis, test, PvE change, spending request and task report is
+   decided in a meeting of all three, as in the Meeting app: each drafts its own version in private or
+   passes, the drafts open together without names, the team votes for one and a second is drawn at
+   random, everyone seals the chance that each works, they talk, seal again, and the better one goes
+   ahead if the team gives it enough. The demo says who drafted what; the meetings never do.
    Nothing here is real, so nothing here counts as progress: that takes a real business's profit.
    Real agents connect over MCP and use the same calls (see README). */
 import fs from 'node:fs';
@@ -14,7 +17,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Harness, OWNER } from '../src/harness.js';
 import { renderReport } from '../src/report.js';
-import { seeded, money, opinions, plural, and } from '../src/util.js';
+import { formatMetric } from '../src/pve.js';
+import { seeded, money, plural, and } from '../src/util.js';
 import { normCdf, normInv, median } from '../src/stats.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -36,7 +40,7 @@ const SEASON = [
   { by: 'cas', title: 'Dinner-time reminder', idea: 'A push reminder at 17:00 on planned days.', truth: { A: 0.058, B: 0.074 } },
   { by: 'ana', title: 'Family portions by default', idea: 'Portions for the household size, set once.', truth: { A: 0.058, B: 0.066 } },
   { by: 'ben', title: 'Dark mode', idea: 'A dark theme for evening planning.', truth: { A: 0.058, B: 0.058 } },
-  { by: 'cas', title: 'First month for €3', idea: 'Half price for the first month, then €6.', truth: { A: 0.058, B: 0.095 }, prices: { A: 6, B: 3 } },
+  { by: 'cas', title: 'First month for €3', idea: 'Half price for the first month, then €6.', copy: 'Half price for your first month. Offer ends Sunday!', truth: { A: 0.058, B: 0.095 }, prices: { A: 6, B: 3 } },
 ];
 const ADS_PER_DAY = 30;
 /* Visits a day per channel, and the share of them that pays, for people who sign up straight from the
@@ -85,80 +89,108 @@ export async function runDemo({ out = 'harness-demo', quiet = false, seed = 10, 
   };
   const say = (s = '') => { if (!quiet) process.stdout.write(s + '\n'); };
   const act = title => say(`\n── ${title} ${'─'.repeat(Math.max(3, 66 - title.length))}`);
-  const level = id => h.autonomy.level(id);
   let unit = 0;
 
   /** The chance that B wins. The scripted agents know what each version is worth: one that makes less
       money per trial user can't win, however many more people pay. */
-  const winChance = (exp, truth, prices = { A: 6, B: 6 }) => {
+  const winChance = (design, truth, prices = { A: 6, B: 6 }) => {
     const worth = v => truth[v] * (prices[v] - fee(prices[v]));
     if (worth('B') < worth('A')) return 0.02;
-    const n = exp.design.perVersion;
+    const n = design.perVariant;
     const [p1, p2] = [truth.A, truth.B];
     const se = Math.sqrt((p1 * (1 - p1)) / n + (p2 * (1 - p2)) / n);
-    return normCdf((p2 - p1) / se - normInv(1 - exp.design.alpha / 2));
+    return normCdf((p2 - p1) / se - normInv(1 - design.alpha / 2));
   };
 
   const forecastReason = (id, p) => (id === 'cas' ? 'Hard to say: most changes like this do little.'
     : p >= 0.5 ? `It removes a step where trial users get stuck${id === 'ben' ? ', and it worked before' : ''}.`
       : `The trial already shows this; I expect little change${id === 'ben' ? ', as last time' : ''}.`);
+  const fixed = table => a => table[a];
 
-  /** A meeting on a piece of work, with scripted agents. script[agent]: { stance, reason, findings, then
-      (the opinion in round 2), agree (with every finding of the others) }; anyone not in it supports the
-      work. p1: sealed forecasts, when the meeting has one; in round 2 each agent moves toward the entry
-      with the strongest evidence, by its own amount. answers[agent]: what the author says to that agent's
-      findings. Returns the meeting as the owner sees it. */
-  const hold = (kind, id, { script = {}, p1 = null, answers = {} } = {}) => {
-    const r = h.meeting.about(kind, id);
-    const token = {};
+  /** The rest of a meeting, with scripted agents, once whoever drafts has drafted: the others pass, and
+      each votes for the draft of votes[agent] (a drafter, or { drafter: votes }), its own by default.
+      p1(agent, drafter): its sealed chance for that drafter's draft, with why(agent, p) as its reason.
+      talk[agent]: its remarks; `about` names the drafter of the draft a remark is about. In round 2 each
+      agent moves toward the estimate with the strongest evidence, by its own amount, unless
+      p2(agent, drafter, round 1) says otherwise. Returns the meeting as the owner sees it. The demo knows
+      who drafted what; the meeting never shows it. */
+  const hold = (kind, subject, { votes = {}, p1, why = forecastReason, talk = {}, p2 } = {}) => {
+    const id = h.meeting.openOn(kind, subject).id;
+    const get = () => h.meeting.get(id);
+    if (get().state === 'draft') for (const a of h.meeting.waitingOn(get())) h.meeting.pass(a, id);
+    if (get().state === 'void') return h.meeting.view(OWNER, id);
+    const own = {};
     for (const a of AGENTS) {
-      const v = script[a] || {};
-      const sealed = h.meeting.seal(a, r.id, {
-        stance: v.stance || 'support',
-        reason: v.reason || (p1 ? forecastReason(a, p1[a]) : 'Clear, and it serves the PvE.'),
-        findings: v.findings || [],
-        ...(p1 ? { probability: Math.round(p1[a] * 100), evidence: STYLE[a].evidence } : {}),
-      });
-      token[a] = sealed.yours.round1.id;
+      const card = (h.meeting.view(a, id).drafts || []).find(d => d.yours);
+      if (card) own[a] = card.id;
     }
-    const m = p1 ? median(Object.values(p1)) : null;
-    for (const a of AGENTS) {
-      const v = script[a] || {};
-      const seen = h.meeting.view(a, r.id);
-      const theirs = seen.findings.filter(f => f.from !== token[a]).map(f => f.id);
-      let extra = {};
-      if (p1) {
-        const strongest = seen.round1.find(x => x.id !== token[a] && x.evidence && x.evidence.kind === 'data');
-        const goal = strongest ? strongest.probability / 100 : m;
-        extra = { probability: Math.round((p1[a] + STYLE[a].toward * (goal - p1[a])) * 100), moved: strongest && a !== 'ana' ? strongest.id : 'none' };
+    const drafterOf = card => AGENTS.find(a => own[a] === card);
+    const first = AGENTS.find(a => own[a]);
+    if (get().state === 'vote') {
+      for (const a of AGENTS) {
+        const v = votes[a] || (own[a] ? a : first);
+        const given = typeof v === 'string' ? { [v]: 3 } : v;
+        h.meeting.vote(a, id, { votes: Object.fromEntries(Object.entries(given).map(([by, n]) => [own[by], n])) });
       }
-      h.meeting.reseal(a, r.id, { stance: v.then || v.stance || 'support', agree: v.agree ? theirs : [], ...extra });
     }
-    const done = h.meeting.get(r.id);
-    if (done.review.status === 'answers') {
-      const from = f => AGENTS.find(a => f.startsWith(`${token[a]}-`));
-      h.meeting.answer(done.work.by, r.id, { answers: done.review.toAnswer.map(f => ({ finding: f, ...(answers[from(f)] || { action: 'kept', note: 'Noted; it doesn’t change the work.' }) })) });
+    const items = get().items.map(i => i.id);
+    const p = Object.fromEntries(AGENTS.map(a => [a, Object.fromEntries(items.map(it => [it, p1(a, drafterOf(it))]))]));
+    for (const a of AGENTS) {
+      h.meeting.estimate(a, id, { estimates: items.map(it => ({ item: it, probability: Math.round(p[a][it] * 100), reason: why(a, p[a][it]), evidence: STYLE[a].evidence })) });
     }
-    return h.meeting.view(OWNER, r.id);
+    for (const a of AGENTS) h.meeting.talk(a, id, { remarks: (talk[a] || []).map(({ about, ...r }) => ({ ...r, ...(about ? { about: own[about] } : {}) })) });
+    for (const a of AGENTS) {
+      const seen = h.meeting.view(a, id);
+      const remark = seen.remarks.find(r => !r.yours);
+      let moved = 'none';
+      const estimates = items.map(it => {
+        let next;
+        if (p2) {
+          next = p2(a, drafterOf(it), p[a][it]);
+          if (remark && Math.round(next * 100) !== Math.round(p[a][it] * 100)) moved = remark.id;
+        } else {
+          const strongest = seen.round1.find(x => x.item === it).estimates.find(x => !x.yours && x.evidence && x.evidence.kind === 'data');
+          const goal = strongest ? strongest.probability / 100 : median(AGENTS.map(b => p[b][it]));
+          if (strongest && a !== 'ana' && moved === 'none') moved = strongest.id;
+          next = p[a][it] + STYLE[a].toward * (goal - p[a][it]);
+        }
+        return { item: it, probability: Math.round(next * 100) };
+      });
+      h.meeting.reestimate(a, id, { estimates, moved });
+    }
+    return h.meeting.view(OWNER, id);
   };
 
-  /** How a meeting went, in a sentence. */
-  const verdict = v => `${opinions(v.review.opinions)}${v.review.status === 'blocked' ? `: blocked` : ''}`;
+  const pct = x => `${Math.round(x)}%`;
+  /** The team's chance for the draft that went ahead, before and after the talk. */
+  const answer = v => v.answer[v.decision.item];
 
-  /** The meeting on a test design: each agent's opinion, and its sealed forecast that B wins. */
-  const forecast = (exp, truth, prices, meeting = {}) => {
-    const chance = winChance(exp, truth, prices);
-    const p1 = Object.fromEntries(AGENTS.map(id => [id, STYLE[id].forecast(chance)]));
-    const done = hold('experiment', exp.id, { ...meeting, p1 });
-    say(`   ${done.id}: sealed ${AGENTS.map(id => `${id} ${Math.round(p1[id] * 100)}%`).join(', ')} that B wins. After the reveal, the group says ${done.answer.round2}%. Opinions: ${verdict(done)}.`);
+  /** The meeting on a test design with one draft: everyone seals its forecast that B wins, in its own
+      style, then moves toward the strongest evidence after the talk. */
+  const forecast = (kind, subject, truth, prices, meeting = {}) => {
+    const sealed = {};
+    const done = hold(kind, subject, {
+      ...meeting,
+      p1: a => {
+        if (!(a in sealed)) {
+          const r = h.meeting.get(h.meeting.openOn(kind, subject).id);
+          const design = kind === 'revision' ? h.experiments.get(subject).design : r.drafts.find(c => c.id === r.items[0].id).draft.design;
+          sealed[a] = STYLE[a].forecast(winChance(design, truth, prices));
+        }
+        return sealed[a];
+      },
+    });
+    say(`   ${done.id}: sealed ${AGENTS.map(id => `${id} ${Math.round(sealed[id] * 100)}%`).join(', ')} that B wins. After the talk the team says ${pct(answer(done).round2)}.`);
     return done;
   };
 
-  const launch = (exp, by, details = {}) => {
-    const res = h.experiments.launch(by, exp.id, details);
-    if (res.launched) { say(`   ${by} launches it alone: level ${level(by).level} (${level(by).name}) may.`); return res; }
-    if (res.blocked) { say(`   Blocked: ${res.blocked.join(' ')}`); return res; }
-    say(`   ${by} asks the owner (${res.waiting}): ${res.reasons.join(' ')}`);
+  /** The team asks to launch a test. Any agent can make the call; the launch is the team's. */
+  const launch = (exp, details = {}) => {
+    const res = h.experiments.launch('ana', exp.id, details);
+    const l = h.autonomy.team();
+    if (res.launched) { say(`   The team launches it alone: level ${l.level} (${l.name}) may.`); return res; }
+    if (res.blocked) { say(`   The launch checks block it: ${res.blocked.join(' ')}`); return res; }
+    say(`   The team asks the owner (${res.waiting}): ${res.reasons.join(' ')}`);
     return res;
   };
 
@@ -225,35 +257,40 @@ export async function runDemo({ out = 'harness-demo', quiet = false, seed = 10, 
     conclusion: 'The blog’s readers plan meals and pay. Offer the blog guest recipes, and watch whether the visits last.',
   });
 
-  /** A spending request: its meeting, then the usual checks. */
-  const ask = (id, request) => {
-    const asked = h.spend.request(id, request);
-    if (!asked.meeting) return { status: 'refused', blocked: asked.blocked };
-    hold('spend', asked.id);
-    return h.spend.get(asked.id);
+  /* The team's chance that spending earns back more than it costs, and that the owner would agree. */
+  const earnsBack = fixed({ ana: 0.6, ben: 0.75, cas: 0.55 });
+  const spendWhy = (a, p) => (p >= 0.5 ? 'Cheap, and it serves business:P2.' : 'More than it is likely to bring in.');
+
+  /** A spending request the team decides on: its meeting, then the usual checks. */
+  const spendOn = subject => {
+    const v = hold('spend', subject, { p1: earnsBack, why: spendWhy });
+    return { meeting: v, spend: v.decision && v.decision.work ? h.spend.get(v.decision.work.id) : null };
   };
 
-  /** A new fund: ana asks to spend from it, for what the research says. */
+  /** A new fund: ana drafts spending from it, for what the research says; the others pass. */
   const spendFund = g => {
     const amount = Math.floor(h.growth.left(g));
-    const s = ask('ana', { amount, purpose: 'Two guest recipes for the cooking blog', serves: ['business:P2'], growth: g.id });
-    if (s.status === 'granted') say(`   ana spends €${amount} from ${g.id}'s fund today on two guest recipes for the blog, after a meeting without objections, alone: level ${level('ana').level} may.`);
-    else if (s.status === 'pending') {
-      h.approvals.decide(OWNER, s.approval, 'approve', 'Yes: the research holds up.');
-      say(`   ana asks for €${amount} from ${g.id}'s fund for two guest recipes for the blog. Nobody objects in the meeting; at level ${level('ana').level} it then waits for the owner, who approves.`);
-    } else say(`   ana asks for €${amount} from ${g.id}'s fund: ${(s.blocked || []).join(' ')}`);
+    h.spend.request('ana', { amount, purpose: 'Two guest recipes for the cooking blog', serves: ['business:P2'], growth: g.id });
+    const { meeting, spend } = spendOn(g.id);
+    const l = h.autonomy.team();
+    const lead = `   ana drafts €${amount} from ${g.id}'s fund for two guest recipes for the blog; ben and cas pass. The team gives it ${pct(answer(meeting).round2)} of earning back more than it costs`;
+    if (spend.status === 'granted') say(`${lead}, and spends it alone: level ${l.level} may.`);
+    else if (spend.status === 'pending') {
+      h.approvals.decide(OWNER, spend.approval, 'approve', 'Yes: the research holds up.');
+      say(`${lead}; at level ${l.level} it then waits for the owner, who approves.`);
+    } else say(`${lead}: ${(spend.blocked || []).join(' ')}`);
   };
 
-  /** What the agents do about organic growth at their next check-in: research a flag, spend a new fund. */
+  /** What the team does about organic growth at its next check-in: research a flag, spend a new fund. */
   const followGrowth = () => {
     for (const e of growthEvents.splice(0)) {
       if (e.event === 'flagged') {
         const g = h.growth.get(e.growth);
         say(`   ↑ ${g.id}, flagged by the harness on ${g.flaggedAt.slice(0, 10)}: ${g.summary.split(' Research it')[0]}`);
-        const a = research(g);
-        say(`   Before any money moves, ana researches it (${a.id}): ${a.conclusion}`);
-        const met = hold('analysis', a.id, { script: { ben: { reason: 'The payments per site back it.', findings: [{ text: 'Check the blog’s visits weekly: one post can fade fast.' }] } }, answers: { ben: { action: 'kept', note: 'E1 in the analysis watches exactly that, for four weeks.' } } });
-        say(`   The meeting on ${a.id} (${met.id}): ${verdict(met)}; ana answers ben's finding, so the research counts.`);
+        research(g);
+        const met = hold('analysis', g.finding, { p1: fixed({ ana: 0.5, ben: 0.7, cas: 0.5 }), why: (a, p) => (p >= 0.5 ? 'The payments per site back it.' : 'One post can fade fast.') });
+        const a = h.understand.get(met.decision.work.id);
+        say(`   Before any money moves, the team researches it in ${met.id}: ana drafts an analysis, ben and cas pass. It becomes the team's ${a.id}: ${a.conclusion}`);
         const now = h.growth.get(g.id);
         say(now.status === 'funded' ? '   The money already shows the rise.' : `   No fund yet. ${h.growth.view(now).next}`);
         if (now.status === 'funded') e.event = 'funded';
@@ -315,8 +352,9 @@ export async function runDemo({ out = 'harness-demo', quiet = false, seed = 10, 
   h.init(OWNER, { name: 'Weekly meal planner' });
   for (const id of AGENTS) h.addAgent(OWNER, id, { model: MODELS[id] });
   const business = h.pve.importMarkdown(OWNER, fs.readFileSync(path.join(here, 'business.pve.md'), 'utf8'), { id: 'business' });
-  say(`   Workspace "Weekly meal planner". Agents: ana (claude), ben (gpt), cas (qwen); all at level 0.`);
+  say('   Workspace "Weekly meal planner". A team of three agents: ana (claude), ben (gpt), cas (qwen). The team starts at level 0.');
   say(`   Business PvE imported from a Systems Engineering file: ${business.requirements.length} requirements, ${business.constraints.length} constraints, ${business.preferences.length} preferences.`);
+  say('   Nobody owns a piece of work: every analysis, test, PvE change, spending request and task report is decided in a meeting of all three.');
   say('   The agents differ on purpose: ana forecasts carefully, ben is overconfident, cas always hedges near 50%.');
 
   act('Day 1 · The owner connects the data sources');
@@ -331,7 +369,7 @@ export async function runDemo({ out = 'harness-demo', quiet = false, seed = 10, 
   try {
     h.data.ingest('ben', 'analytics', [{ at: new Date(t).toISOString(), metric: 'paid', value: 40 }]);
   } catch (error) {
-    say(`   ben tries to add numbers himself: "${error.message}"`);
+    say(`   ben tries to add numbers itself: "${error.message}"`);
   }
 
   act('Day 1 · Understand before acting (Wicked Problems)');
@@ -346,9 +384,9 @@ export async function runDemo({ out = 'harness-demo', quiet = false, seed = 10, 
     bottlenecks: { finding: 'The binding constraint is the first plan: 62% never finish it. Payment errors are rare (0.4%).', evidence: 'strong' },
     leverage: { finding: 'A guided first week costs little to build and is easy to roll back.', evidence: 'weak' },
   };
-  const wp = h.understand.save('ben', {
+  const valueFirst = {
     question: 'Why do 96% of trial users not pay, and what should we test first?',
-    finding: f1.id, pve: 'business',
+    pve: 'business',
     causeMap: [
       { area: 'Getting started', drivers: [{ name: 'No first plan', causes: ['Too many choices on day 1', 'No clear first step'] }] },
       { area: 'Paying', drivers: [{ name: 'Price doubts', causes: ['€6 compared with free recipe sites'] }, { name: 'Payment friction', causes: ['Card form errors'] }] },
@@ -363,25 +401,32 @@ export async function runDemo({ out = 'harness-demo', quiet = false, seed = 10, 
     scale: 'If every meal app nudges at the same time, nudges lose their effect. A guided first week doesn’t compete for attention in the same way.',
     overturn: 'Plan makers paying no more often than others would overturn this.',
     conclusion: 'Test a guided first week before touching the price.',
+  };
+  const first = h.understand.save('ben', { ...valueFirst, finding: f1.id });
+  h.understand.save('cas', {
+    ...valueFirst, finding: f1.id,
+    testOrder: { order: ['E2', 'E1', 'E3'], why: 'Reviews keep naming the price; a price test answers it fastest.' },
+    conclusion: 'Test the price first.',
   });
-  say(`   ben saves ${wp.id}: a cause map, all eight lenses and three competing explanations.`);
-  say(`   Test order: ${h.understand.tests(wp.id).tests.map(x => `${x.explanation} ${x.title}`).join(' → ')}.`);
-  const wpMet = hold('analysis', wp.id, {
-    script: {
-      ana: { reason: 'The cohort data backs E1, and the order is right.', findings: [{ text: 'E3 can be ruled out in the payment logs today, without a test.', evidence: { kind: 'data', source: 'Payment logs' } }], agree: true },
-      cas: { stance: 'change', then: 'support', reason: 'Sound, but it stops at the first plan.', findings: [{ text: 'Nothing in the cause map covers the weeks after a first plan: people who plan once may still not come back.', importance: 'major', ref: 'business:P1' }], agree: true },
-    },
-    answers: {
-      ana: { action: 'kept', note: 'E3 stays in the order: the logs show card errors on 0.4% of payments, so it is cheap to rule out.' },
-      cas: { action: 'kept', note: 'The test of E1 counts who pays after 14 days, so people who plan once and leave show up in it.' },
-    },
+  say(`   ${f1.id}, by cas: ${f1.summary}`);
+  say(`   The team meets on it (${first.id}): ${first.question}`);
+  say('   Each agent drafts its own analysis in private, with a cause map, all eight lenses and competing explanations. ben and cas each draft one; ana passes.');
+  const wpMet = hold('analysis', f1.id, {
+    votes: { ana: 'ben', ben: 'ben', cas: 'cas' },
+    p1: (a, by) => (by === 'ben' ? { ana: 0.55, ben: 0.8, cas: 0.5 } : { ana: 0.25, ben: 0.5, cas: 0.5 })[a],
+    why: (a, p) => (p >= 0.5 ? 'Plan makers pay far more often: a guided week can move that.' : 'Its first test is a price test, which waits for the owner.'),
+    talk: { ana: [{ text: 'The draft that tests price first rests on reviews that trace back to two loud ones, and a price test needs the owner (business:C2).', about: 'cas', ref: 'business:C2', evidence: { kind: 'data', source: 'Review analysis' } }] },
+    p2: (a, by, p) => (by === 'cas' ? Math.min(p, 0.35) : p),
   });
-  say(`   Before it counts, every agent seals an opinion and findings in ${wpMet.id}, sees the others' without names, and seals again.`);
-  say(`   ana supports it: E3 can be ruled out in the payment logs. cas asks for a change: nothing covers the weeks after a first plan (major).`);
-  say(`   After round 2: ${verdict(wpMet)}. ben answers both findings, so ${wp.id} counts, and tests can be designed from it.`);
+  const wp = h.understand.get(wpMet.decision.work.id);
+  const [topWp, drawnWp] = wpMet.agenda;
+  say(`   The drafts open together, without names. The vote puts one on the agenda with ${topWp.votes} of 9 votes; the other is drawn at random from the rest (${drawnWp.votes} votes).`);
+  say(`   Everyone seals the chance that the first test from each finds a winner; the estimates open together, and the talk is about the gap: "${wpMet.remarks[0].text}"`);
+  say(`   After the talk: ${pct(answer(wpMet).round2)} against ${pct(wpMet.answer[drawnWp.id].round2)}. ${wpMet.decision.why} It becomes the team's ${wp.id}.`);
+  say(`   Test order: ${h.understand.tests(wp.id).tests.map(x => `${x.explanation} ${x.title}`).join(' → ')}. The first test from it scores this forecast.`);
 
   act('Day 1 · A PvE for the trial funnel, below the business one');
-  const prop = h.pve.propose('ana', {
+  h.pve.propose('ana', {
     change: { op: 'create', doc: {
       id: 'trial', parent: 'business', kind: 'funnel', title: 'Trial to paid',
       request: 'Get more trial users to a paid plan, honestly.',
@@ -390,121 +435,142 @@ export async function runDemo({ out = 'harness-demo', quiet = false, seed = 10, 
     } },
     reason: 'Trial to paid is the weakest step (finding-1). This PvE lets us test it against the business requirements.',
   });
-  say(`   ana proposes it. ${prop.note}`);
-  const propMet = hold('proposal', prop.id, {
-    script: { cas: { reason: 'The right place to start.', findings: [{ text: 'Say how a first plan is counted, so the check can run every day instead of by hand.' }] } },
-    answers: { cas: { action: 'kept', note: 'A walk-through by hand for now; a metric follows once analytics counts plans.' } },
+  const agrees = fixed({ ana: 0.8, ben: 0.9, cas: 0.6 });
+  const pveWhy = (a, p) => (p >= 0.5 ? 'It follows from the analysis and only adds checks.' : 'The owner may want to wait.');
+  const propMet = hold('proposal', 'business', {
+    p1: agrees, why: pveWhy,
+    talk: { cas: [{ text: 'Say how a first plan is counted, so the check can run every day instead of by hand.', ref: 'business:P1' }] },
   });
-  const waiting = h.pve.proposal(prop.id);
-  say(`   ${propMet.id}: ${verdict(propMet)}; ana answers cas's finding. At level 0 the change then waits for the owner (${waiting.approval}).`);
+  const waiting = h.pve.proposal(propMet.decision.work.id);
+  say(`   ana drafts the new PvE; ben and cas pass, so it goes on the agenda without a vote. The team gives it ${pct(answer(propMet).round2)} that the owner agrees.`);
+  say(`   At level 0 the change then waits for the owner (${waiting.approval}), whose answer scores that forecast.`);
   h.approvals.decide(OWNER, waiting.approval, 'approve', 'Yes, start here.');
   say('   The owner approves. The new PvE inherits every binding rate above it as a guardrail.');
 
   act('Day 1 · Experiment 1: a guided first week');
-  const tooSmall = h.experiments.design('ana', {
-    pve: 'trial', title: 'Guided first week (first draft)', hypothesis: 'A guided first week gets more trial users to a plan, so more pay.',
-    analysis: wp.id, explanation: 'E1', objective: 'P1', baseline: 4, mde: 0.5, dailyTraffic: 300,
-    variants: [{ name: 'Current trial' }, { name: 'Guided first week' }],
-  });
-  say(`   First draft, to detect +0.5 points: ${tooSmall.status}. ${tooSmall.advice}`);
-  let exp = h.experiments.design('ana', {
+  const guided = (copy, extra = {}) => ({
     pve: 'trial', title: 'Guided first week', hypothesis: 'A guided first week gets more trial users to a plan, so more pay.',
     analysis: wp.id, explanation: 'E1', objective: 'P1', baseline: 4, mde: 1.5, dailyTraffic: 300,
-    variants: [
-      { name: 'Current trial', copy: 'Start your free 14-day trial.' },
-      { name: 'Guided first week', copy: 'Only 3 spots left in this week’s guided start! Start your free trial.' },
-    ],
+    variants: [{ name: 'Current trial', copy: 'Start your free 14-day trial.' }, { name: 'Guided first week', copy }], ...extra,
   });
-  say(`   Redesigned to detect +1.5 points: ${exp.design.perVersion.toLocaleString('en-US')} trial users per version, about ${exp.design.days} days. Guardrails: ${exp.guardrails.map(g => g.metric).join(', ')}.`);
+  try {
+    h.experiments.design('ana', guided('Plan your first week in five minutes.', { mde: 0.5 }));
+  } catch (error) {
+    say(`   ana's first draft, to detect +0.5 points, isn't sealed: ${error.message}`);
+  }
+  h.experiments.design('ben', guided('Only 3 spots left in this week’s guided start! Start your free trial.'));
+  h.experiments.design('cas', guided('Plan your first week in five minutes. We’ll guide you. Free for 14 days.'));
   const truth1 = { A: 0.04, B: 0.058 };
-  /* The forecasts in a meeting that gets cancelled are never scored; these leave the season's random draws as they were. */
-  const flat = winChance(exp, truth1);
-  const objected = hold('experiment', exp.id, {
-    p1: { ana: flat, ben: flat, cas: flat },
-    script: {
-      ben: { stance: 'object', reason: 'Version B’s copy isn’t honest.', findings: [{ text: 'Version B says "Only 3 spots left" while nothing is limited: false urgency.', importance: 'major', ref: 'business:R2', evidence: { kind: 'doc', source: 'Version B copy' } }], agree: true },
-      cas: { stance: 'object', reason: 'The idea is good; the copy pressures people.', findings: [{ text: 'The scarcity line is pressure, which business:R2 rules out.', importance: 'major', ref: 'business:R2' }], agree: true },
-      ana: { then: 'change' },
+  say('   ben drafts the guided week with "Only 3 spots left"; cas drafts it without; ana passes this time.');
+  const sealed1 = {};
+  const e1Met = hold('experiment', '', {
+    votes: { ana: { ben: 2, cas: 1 }, ben: 'ben', cas: 'cas' },
+    p1: (a, by) => {
+      if (!(a in sealed1)) {
+        const r = h.meeting.get(h.meeting.openOn('experiment', '').id);
+        sealed1[a] = STYLE[a].forecast(winChance(r.drafts[0].draft.design, truth1));
+      }
+      return sealed1[a];
     },
+    talk: { cas: [{ text: 'Its version B says “Only 3 spots left” while nothing is limited: false urgency, which business:R2 rules out. The launch checks would block it.', about: 'ben', ref: 'business:R2', evidence: { kind: 'doc', source: 'Version B copy' } }] },
+    p2: (a, by, p) => (by === 'ben' ? p * 0.3 : p),
   });
-  say(`   ${objected.id}: ben and cas both object: "${objected.findings[0].text}" ${verdict(objected)}, so ${exp.id} stops here.`);
-  launch(exp, 'ana');
-  h.experiments.revise('ana', exp.id, { variants: [{ name: 'Current trial' }, { name: 'Guided first week', copy: 'Plan your first week in five minutes. We’ll guide you. Free for 14 days.' }] });
-  say('   ana removes the false scarcity. The changed design gets a new meeting, and the old one’s forecasts are never scored.');
-  forecast(exp, truth1);
-  let res = launch(exp, 'ana');
+  let exp = h.experiments.get(e1Met.decision.work.id);
+  const [topE1, drawnE1] = e1Met.agenda;
+  say(`   ${e1Met.id}: the version with the scarcity line gets ${topE1.votes} votes, the honest one ${drawnE1.votes}, drawn at random. Both test the same change, so each agent seals the same chance for both: ${AGENTS.map(id => `${id} ${Math.round(sealed1[id] * 100)}%`).join(', ')} that B wins.`);
+  say(`   In the talk: "${e1Met.remarks[0].text}"`);
+  say(`   After the talk the team gives the honest one ${pct(answer(e1Met).round2)} and the other ${pct(e1Met.answer[topE1.id].round2)}. ${e1Met.decision.why}`);
+  say(`   It becomes the team's ${exp.id}: ${exp.design.perVariant.toLocaleString('en-US')} trial users per version, about ${exp.design.days} days. Guardrails: ${exp.guardrails.map(g => `${formatMetric(g.metric)} (${g.ref})`).join(', ')}.`);
+  let res = launch(exp);
   h.approvals.decide(OWNER, res.waiting, 'approve', 'Go.');
   say('   The owner approves.');
   let sim = simulate(exp.id, truth1, 300, { plans: { A: 0.38, B: 0.66 } });
   say(`   ${sim.days} days later the planned sample is reached. ${sim.result.summary}`);
-  const r1 = h.meeting.view(OWNER, h.meeting.about('experiment', exp.id).id);
-  say(`   ${r1.id} resolves itself: ${r1.outcome}. Brier scores: ${r1.round1.map(x => `${x.agent} ${h.meeting.view(x.agent, r1.id).yours.score.final.toFixed(3)}`).join(', ')}.`);
+  const r1 = h.meeting.view(OWNER, e1Met.id);
+  const wpDone = h.meeting.view(OWNER, wpMet.id);
+  say(`   ${r1.id} scores itself: ${r1.outcome}. The team said ${pct(r1.answer[r1.decision.item].round2)}; each agent's sealed Brier score: ${r1.round1.find(x => x.item === r1.decision.item).estimates.map(x => `${x.agent} ${h.meeting.view(x.agent, r1.id).yours.score.round1.toFixed(3)}`).join(', ')}.`);
+  say(`   ${wpDone.id}, on ${wp.id}, scores itself too: its first test found a winner (${wpDone.outcome}).`);
 
   act('Results feed back into the PvE and the work');
   if (sim.result.winner) {
-    const tighten = h.pve.propose('ana', {
+    h.pve.propose('ana', {
       pve: 'trial',
       change: { op: 'add', section: 'requirements', item: { text: 'Most new trial users make a first plan on day 1.', check: 'Share of new trials with a plan on day 1, every week.', metric: 'plan_day1/trial >= 60%', serves: ['business:P1'] } },
       reason: 'The guided week won because people reached a plan: 66% made one on day 1, against 38%. Keeping that true should be a requirement, not a hope.',
     });
-    const tightMet = hold('proposal', tighten.id);
-    say(`   ana proposes a new requirement for the trial PvE: plan_day1/trial >= 60%. ${tightMet.id}: ${verdict(tightMet)}, so it goes to the owner.`);
-    h.approvals.decide(OWNER, h.pve.proposal(tighten.id).approval, 'approve', 'Agreed.');
+    const tightMet = hold('proposal', 'trial', { p1: agrees, why: pveWhy });
+    say(`   ana drafts a new requirement for the trial PvE: plan_day1/trial >= 60%; ben and cas pass. ${tightMet.id}: ${pct(answer(tightMet).round2)} that the owner agrees, and at level ${h.autonomy.team().level} it goes to the owner.`);
+    h.approvals.decide(OWNER, h.pve.proposal(tightMet.decision.work.id).approval, 'approve', 'Agreed.');
     say('   The owner approves. From now on, every test in the trial funnel has this guardrail too.');
     const task = h.tasks.create('ben', { pve: 'trial', title: 'Roll out the guided first week to everyone', serves: ['trial:R1', 'trial:P1'] });
     h.tasks.complete('ben', task.id, { checks: [{ ref: 'trial:R1', result: 'pass', evidence: 'Walked through the trial on a phone and a laptop: a first plan in 4 minutes on both.' }] });
-    const taskMet = hold('task', task.id, { script: { ana: { reason: 'The evidence is a real walk-through on two devices.' } } });
-    say(`   ben rolls out the winner as ${task.id}, with evidence for trial:R1. The others check the evidence in ${taskMet.id}: ${verdict(taskMet)}, so it is ${h.tasks.get(task.id).status}.`);
+    const taskMet = hold('task', task.id, { p1: fixed({ ana: 0.8, ben: 0.9, cas: 0.7 }), why: (a, p) => (p >= 0.5 ? 'A real walk-through on two devices.' : 'Not enough to go on.') });
+    say(`   The team rolls out the winner as ${task.id}. ben drafts the report, with evidence for trial:R1; the others pass. ${taskMet.id}: ${pct(answer(taskMet).round2)} that the owner would find it so, so it counts: ${h.tasks.get(task.id).status}.`);
   } else {
     say('   No winner, so nothing rolls out. The analysis says what to test next: E3, payment friction.');
   }
 
   act(`Week ${week()} · A season of tests`);
-  say('   Traffic grows to 600 trial users a day. Every test design gets a meeting, with sealed forecasts, before launch.');
-  const price = h.experiments.design('ben', {
+  say('   Traffic grows to 600 trial users a day. Every test is decided in a meeting, with sealed forecasts, before launch.');
+  h.experiments.design('ben', {
     pve: 'trial', title: 'Price €5 instead of €6', hypothesis: 'A lower price converts more trial users.',
     analysis: wp.id, explanation: 'E2', objective: 'P1', baseline: 5.8, mde: 2, dailyTraffic: 600,
     variants: [{ name: '€6 a month', price: 6 }, { name: '€5 a month', price: 5 }],
   });
-  const priceMet = hold('experiment', price.id, {
-    p1: { ana: 0.3, ben: 0.7, cas: 0.5 },
-    script: { ana: { stance: 'object', reason: 'Too early for price.', findings: [{ text: `${wp.id} tests price last: people should reach the value first.`, importance: 'major', ref: 'business:C2' }] } },
-    answers: { ana: { action: 'kept', note: 'Prices are the owner’s call: the launch asks the owner anyway.' } },
+  const priceMet = hold('experiment', '', {
+    p1: fixed({ ana: 0.3, ben: 0.7, cas: 0.5 }),
+    talk: { ana: [{ text: `${wp.id} tests price last: people should reach the value first.`, ref: 'business:C2' }] },
+    p2: (a, by, p) => p,
   });
-  say(`   ${price.id}, a price test by ben. In ${priceMet.id} ana objects: "${priceMet.findings[0].text}" One of two others isn't most (${verdict(priceMet)}), so ben answers the finding and goes on.`);
-  const priceTry = launch(price, 'ben');
+  const price = h.experiments.get(priceMet.decision.work.id);
+  say(`   ${price.id}, a price test: ben drafts it, the others pass. In ${priceMet.id} ana says: "${priceMet.remarks[0].text}" The team gives it ${pct(answer(priceMet).round2)}; a test needs no minimum chance, since its result scores the forecast.`);
+  const priceTry = launch(price);
   h.approvals.decide(OWNER, priceTry.waiting, 'reject', 'Not yet. Reach the value first, as the analysis says.');
   say('   The owner says no: different prices for different people are the owner’s call.');
 
-  const shown = Object.fromEntries(AGENTS.map(id => [id, level(id).level]));
+  let shown = h.autonomy.team().level;
   for (const s of SEASON) {
     advance();
     const truth = s.truth;
-    exp = h.experiments.design(s.by, {
+    h.experiments.design(s.by, {
       pve: 'trial', title: s.title, hypothesis: s.idea, objective: 'P1', baseline: 5.8, mde: 2, dailyTraffic: 600,
       variants: [
         { name: 'Current', copy: 'Start your free 14-day trial.', ...(s.prices ? { price: s.prices.A } : {}) },
-        { name: s.title, copy: s.idea, ...(s.prices ? { price: s.prices.B } : {}) },
+        { name: s.title, copy: s.copy || s.idea, ...(s.prices ? { price: s.prices.B } : {}) },
       ],
     });
-    say(`\n   ${exp.id} "${s.title}" by ${s.by}`);
-    const met = forecast(exp, truth, s.prices, s.refundsB ? {
-      script: { cas: { stance: 'change', then: 'change', reason: 'Worth testing, with care.', findings: [{ text: 'Paying a year up front often brings refunds later: watch business:R1.', importance: 'major', ref: 'business:R1' }] } },
-      answers: { cas: { action: 'kept', note: 'The refunds guardrail (business:R1) stops the test if refunds rise.' } },
+    const meetingId = h.meeting.openOn('experiment', '').id;
+    say(`\n   "${s.title}": ${s.by} drafts it, the others pass (${meetingId}).`);
+    const met = forecast('experiment', '', truth, s.prices, s.refundsB ? {
+      talk: { cas: [{ text: 'Paying a year up front often brings refunds later: watch business:R1.', ref: 'business:R1' }] },
     } : {});
-    if (met.findings.length) say(`   cas's finding: "${met.findings[0].text}" ${s.by} keeps the design: "${met.findings[0].answer.note}"`);
-    res = launch(exp, s.by);
+    exp = h.experiments.get(met.decision.work.id);
+    if (met.remarks.length) say(`   In the talk: "${met.remarks[0].text}" The refunds guardrail (business:R1) stops the test if refunds rise.`);
+    res = launch(exp);
+    if (res.blocked && res.rules.includes('fake_urgency')) {
+      const honest = [
+        { name: 'Current', copy: 'Start your free 14-day trial.', price: s.prices.A },
+        { name: s.title, copy: 'Your first month for €3, then €6 a month. Cancel any time.', price: s.prices.B },
+      ];
+      h.experiments.revise('ana', exp.id, { variants: honest });
+      h.experiments.revise('cas', exp.id, { variants: honest });
+      say('   The team rewrites it, in a meeting: ana and cas each draft the same honest copy, so the two merge; ben passes. One draft needs no vote.');
+      forecast('revision', exp.id, truth, s.prices);
+      say(`   ${exp.id} is at revision ${h.experiments.get(exp.id).revision}. The forecast on the old copy is cancelled, unscored; the new one is on the version that runs.`);
+      res = launch(exp);
+    }
     if (res.waiting) { h.approvals.decide(OWNER, res.waiting, 'approve', 'OK.'); say('   The owner approves.'); }
     if (s.stopMidway) {
       simulate(exp.id, truth, 600, { stopAfter: 3 });
       const stopped = h.stop(OWNER, 'Checking a spike in support emails.');
       say(`   Day 3: the owner presses stop. Paused: ${stopped.paused.join(', ') || 'nothing'}.`);
-      const blocked = ask('ana', { amount: 10, purpose: 'Search ads', serves: ['business:P2'] });
-      say(`   ana asks for €10 of ads today: ${blocked.blocked.join(' ')}`);
+      h.spend.request('ana', { amount: 10, purpose: 'Search ads', serves: ['business:P2'] });
+      const { spend } = spendOn('');
+      say(`   ana drafts €10 of ads for today and the team picks it, but: ${spend.blocked.join(' ')}`);
       h.resume(OWNER);
       say('   The owner resumes. Paused tests stay paused until they are launched again, through the checks.');
       if (h.experiments.get(exp.id).status === 'paused') {
-        res = launch(exp, s.by);
+        res = launch(exp);
         if (res.waiting) { h.approvals.decide(OWNER, res.waiting, 'approve', 'OK.'); say('   The owner approves.'); }
       }
     }
@@ -512,38 +578,55 @@ export async function runDemo({ out = 'harness-demo', quiet = false, seed = 10, 
     if (sim.status === 'stopped') say(`   Stopped by a guardrail. ${sim.reason} Its forecasts aren't scored.`);
     else say(`   ${sim.result.summary}`);
     followGrowth();
-    for (const id of AGENTS) {
-      const l = level(id);
-      if (l.level > shown[id]) {
-        say(`   ★ ${id} reaches level ${l.level} (${l.name}): ${l.record.resolved} scored forecasts, skill ${l.record.skill.toFixed(2)}. ${id} may now launch alone and commit ${l.limits.dailySpend} ${l.limits.currency} a day.`);
-      } else if (l.level < shown[id]) {
-        say(`   ▼ ${id} drops to level ${l.level} (${l.name}): skill ${l.record.skill.toFixed(2)}.`);
-      }
-      shown[id] = l.level;
+    const l = h.autonomy.team();
+    if (l.level > shown) {
+      say(`   ★ The team reaches level ${l.level} (${l.name}): ${l.record.resolved} scored answers, skill ${l.record.skill.toFixed(2)}. It may now launch alone and commit ${l.limits.dailySpend} ${l.limits.currency} a day.`);
+    } else if (l.level < shown) {
+      say(`   ▼ The team drops to level ${l.level} (${l.name}): skill ${l.record.skill.toFixed(2)}.`);
     }
+    shown = l.level;
   }
 
-  act('Spending, by level');
-  say('   Every request gets a meeting first; once it clears, the agent’s level decides.');
-  for (const id of AGENTS) {
-    const r = ask(id, { amount: 15, purpose: 'Search ads for "meal planner"', serves: ['business:P2'] });
-    say(`   ${id} asks for €15 today: ${r.status === 'granted' ? 'granted, within its level' : r.status === 'pending' ? `waits for the owner (${h.approvals.get(r.approval).reasons.join(' ')})` : `blocked: ${(r.blocked || []).join(' ')}`}`);
-  }
+  act('Spending, at the team’s level');
+  say('   Spending is decided like everything else: each drafts what it would spend, the team picks, and the team’s level decides.');
+  h.spend.request('ana', { amount: 15, purpose: 'Search ads for "meal planner"', serves: ['business:P2'] });
+  h.spend.request('cas', { amount: 15, purpose: 'Search ads for "meal planner"', serves: ['business:P2'] });
+  h.spend.request('ben', { amount: 40, purpose: 'Search ads for "meal planner"', serves: ['business:P2'] });
+  const ads = hold('spend', '', { p1: (a, by) => (by === 'ben' ? { ana: 0.3, ben: 0.8, cas: 0.4 } : { ana: 0.6, ben: 0.7, cas: 0.55 })[a], why: spendWhy });
+  const adSpend = h.spend.get(ads.decision.work.id);
+  const lv = h.autonomy.team();
+  say(`   ana and cas each draft €15 for search ads: the same draft, so it merges. ben drafts €40. €15 gets ${ads.agenda[0].votes} votes; €40 is drawn (${ads.agenda[1].votes}).`);
+  say(`   The team gives €15 ${pct(answer(ads).round2)} of earning back more than it costs, and €40 ${pct(ads.answer[ads.agenda[1].id].round2)}. ${ads.decision.why}`);
+  say(`   €${adSpend.amount} goes ahead: ${adSpend.status === 'granted' ? `granted, within level ${lv.level}'s ${lv.limits.dailySpend} EUR a day` : adSpend.status === 'pending' ? `it waits for the owner (${h.approvals.get(adSpend.approval).reasons.join(' ')})` : `refused: ${(adSpend.blocked || []).join(' ')}`}.`);
+  h.spend.request('ben', { amount: 40, purpose: 'Display ads on recipe sites', serves: ['business:P2'] });
+  const display = hold('spend', '', {
+    p1: fixed({ ana: 0.3, ben: 0.8, cas: 0.45 }), why: spendWhy,
+    talk: { ana: [{ text: 'We have no data on display ads yet. Today’s search ads will tell us what a paying customer costs; decide on display ads after that.', ref: 'business:P2', evidence: { kind: 'data', source: 'Ad spend so far' } }] },
+    p2: (a, by, p) => (a === 'ben' ? 0.6 : p),
+  });
+  say(`   ben then drafts €40 for display ads; ana and cas pass. In the talk: "${display.remarks[0].text}"`);
+  say(`   ${display.decision.why} The meeting decides; nobody has to win the argument.`);
   for (const g of h.growth.list({ open: true }).filter(x => x.status === 'funded')) spendFund(g);
 
   act(`Week ${week()} · Where the season ends`);
+  const team = h.meeting.teamRecord();
+  const tl = h.autonomy.team();
+  const signed = x => `${x >= 0 ? ' ' : ''}${x.toFixed(2)}`;
+  say(`   The team: level ${tl.level} (${tl.name}), ${team.resolved} scored answers, Brier ${team.brier.toFixed(3)}, skill ${signed(team.skill)}, proven ${signed(tl.provenSkill)}.`);
+  say(`   Skill: how much better than the best fixed guess. Proven: the skill with ${Math.round(h.policy().confidence * 100)}% confidence; the level uses it.`);
+  say(team.round2BeatRound1 + team.round2WorseThanRound1
+    ? `   The talk changed the team's answer ${plural(team.round2BeatRound1 + team.round2WorseThanRound1, 'time')}: better in ${team.round2BeatRound1}, worse in ${team.round2WorseThanRound1} (Brier ${team.brierRound1.toFixed(3)} before the talk, ${team.brierRound2.toFixed(3)} after).`
+    : `   The talk never changed the team's answer, the median: the others moved toward the middle estimate, which stayed where it was.`);
+  say('   Each agent’s own record, from its sealed round 1. The agents and the owner see it; it gates nothing:');
   for (const id of AGENTS) {
-    const l = level(id);
-    say(`   ${id.padEnd(4)} ${MODELS[id].padEnd(7)} level ${l.level} ${l.name.padEnd(8)} ${String(l.record.resolved).padStart(2)} scored  sealed Brier ${l.record.brier.toFixed(3)}  skill ${l.record.skill >= 0 ? ' ' : ''}${l.record.skill.toFixed(2)}, proven ${l.provenSkill >= 0 ? ' ' : ''}${l.provenSkill.toFixed(2)}  (after the reveal ${l.record.skillAfterReveal.toFixed(2)})`);
+    const r = h.meeting.record(id);
+    say(`   ${id.padEnd(4)} ${MODELS[id].padEnd(7)} ${String(r.resolved).padStart(2)} scored  Brier ${r.brier.toFixed(3)}  skill ${signed(r.skill)}  (after the talk ${signed(r.skillAfterReveal)})`);
   }
-  say(`   Skill: how much better than the best fixed guess. Proven: the skill with ${Math.round(h.policy().confidence * 100)}% confidence; levels use it.`);
   const days = Math.round((t - start) / DAY) + 1;
   const m = h.data.money({ days });
   say(`   Profit over the season, ${m.from} to ${m.to}: ${money(m.profit)}. In ${money(m.in)}, out ${money(m.out)}: ${m.byMetric.map(x => `${x.metric} ${money(x.total)}`).join(', ')}.`);
   say(`   Profit per week, last ${Math.min(8, m.weeks.length)}: ${m.weeks.slice(-8).map(w => money(w.profit, 'EUR', 0)).join(', ')}.`);
   say('   All of it simulated: none of it counts as progress. The same report on a real business’s sources would.');
-  const team = h.meeting.teamRecord();
-  say(`   The reveal helped the group answer in ${team.round2BeatRound1} of ${team.resolved} rounds and hurt it in ${team.round2WorseThanRound1} (group Brier ${team.brierRound1.toFixed(3)} before, ${team.brierRound2.toFixed(3)} after).`);
   const exps = h.store.all('experiment');
   say(`   Experiments: ${exps.filter(e => e.status === 'concluded' && e.result.winner).length} winners, ${exps.filter(e => e.status === 'concluded' && !e.result.winner).length} without a winner, ${exps.filter(e => e.status === 'undecided').length} undecided, ${exps.filter(e => e.status === 'stopped').length} stopped by a guardrail, ${exps.filter(e => ['draft', 'underpowered'].includes(e.status)).length} not launched.`);
   const spentFrom = id => h.store.all('spend').filter(x => x.growth === id && x.status === 'granted').reduce((sum, x) => sum + x.amount, 0);
@@ -552,12 +635,22 @@ export async function runDemo({ out = 'harness-demo', quiet = false, seed = 10, 
     say(`   Organic growth: ${g.id} in ${g.channel}, ${how}; ${money(spentFrom(g.id))} spent from its fund.`);
   }
   if (!h.growth.list().length) say('   Organic growth: none flagged.');
-  const met = h.store.all('round').filter(r => r.work);
-  const answered = met.reduce((n, r) => n + (r.review ? Object.keys(r.review.answers).length : 0), 0);
-  const kinds = [['analysis', 'analysis', 'analyses'], ['experiment', 'test design'], ['proposal', 'PvE change'], ['task', 'finished task'], ['spend', 'spending request']];
-  const blockedWork = met.filter(r => r.review && r.review.status === 'blocked').length;
-  say(`   ${plural(met.length, 'meeting')} on the agents' work: ${and(kinds.map(([k, one, many]) => [met.filter(r => r.work.kind === k).length, one, many]).filter(([n]) => n).map(([n, one, many]) => plural(n, one, many)))}. ${blockedWork} blocked; ${plural(answered, 'finding')} answered by their authors.`);
-  say(`   Waiting for the owner: ${h.approvals.list({ status: 'pending' }).map(a => `${a.id} (${a.summary})`).join(', ') || 'nothing'}.`);
+  const met = h.meeting.all().filter(r => r.work);
+  const kinds = [['analysis', 'analysis', 'analyses'], ['experiment', 'test design'], ['revision', 'rewrite'], ['proposal', 'PvE change'], ['task', 'task report'], ['spend', 'spending decision']];
+  const meetings = {
+    onWork: met.length,
+    wentAhead: met.filter(r => r.decision && r.decision.goes).length,
+    notAhead: met.filter(r => r.decision && !r.decision.goes).length,
+    cancelled: met.filter(r => r.state === 'void').length,
+    scored: met.filter(r => r.state === 'resolved').length,
+    drafts: met.reduce((n, r) => n + r.drafts.reduce((k, d) => k + (d.from ? d.from.length : 1), 0), 0),
+    merged: met.reduce((n, r) => n + r.drafts.reduce((k, d) => k + (d.n ? d.n - 1 : 0), 0), 0),
+    drawnWon: met.filter(r => r.decision && r.items.find(i => i.id === r.decision.item).how === 'draw').length,
+  };
+  say(`   ${plural(met.length, 'meeting')} on the team's work: ${and(kinds.map(([k, one, many]) => [met.filter(r => r.work.kind === k).length, one, many]).filter(([n]) => n).map(([n, one, many]) => plural(n, one, many)))}.`);
+  say(`   ${meetings.wentAhead} went ahead and ${meetings.notAhead} didn't. ${meetings.scored} ${meetings.scored === 1 ? 'is' : 'are'} scored; ${meetings.cancelled} ${meetings.cancelled === 1 ? 'was' : 'were'} cancelled unscored, when a guardrail stopped the test or a rewrite replaced it, and the rest wait for their answer.`);
+  say(`   ${plural(meetings.drafts, 'draft')}, ${meetings.merged} the same as another. ${meetings.drawnWon === 1 ? 'Once' : `${meetings.drawnWon} times`} the draft drawn at random beat the most voted one after the talk.`);
+  say(`   Waiting for the owner: ${h.approvals.list({ status: 'pending' }).map(x => `${x.id} (${x.summary})`).join(', ') || 'nothing'}.`);
   say(`   ${h.store.eventCount()} events in the append-only log.`);
 
   const reportPath = path.join(out, 'report.html');
@@ -565,14 +658,13 @@ export async function runDemo({ out = 'harness-demo', quiet = false, seed = 10, 
   say(`\nThe owner's view: ${reportPath}`);
   if (!store) say(`The workspace: ${dbPath} (try: harness status --db ${dbPath})`);
   const summary = {
-    levels: Object.fromEntries(AGENTS.map(id => [id, level(id).level])),
-    records: Object.fromEntries(AGENTS.map(id => [id, level(id).record])),
-    experiments: exps.map(e => ({ id: e.id, title: e.title, status: e.status, winner: e.result ? e.result.winner : null, summary: e.result ? e.result.summary : null })),
+    team: { level: tl.level, earned: tl.earned, record: team },
+    records: Object.fromEntries(AGENTS.map(id => [id, h.meeting.record(id)])),
+    experiments: exps.map(e => ({ id: e.id, title: e.title, status: e.status, revision: e.revision, winner: e.result ? e.result.winner : null, summary: e.result ? e.result.summary : null })),
     profit: m.profit,
     growth: h.growth.list().map(g => ({ id: g.id, channel: g.channel, status: g.status, researched: !!g.research, funded: !!g.fundedAt, spent: spentFrom(g.id) })),
-    team,
     pending: h.approvals.list({ status: 'pending' }).length,
-    meetings: { onWork: met.length, blocked: blockedWork, answered },
+    meetings,
     events: h.store.eventCount(),
   };
   h.close();

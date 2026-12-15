@@ -1,8 +1,10 @@
 # Agent harness
 
 A harness for AI agents that run a business together. The owner writes the programme of requirements
-(PvE). The agents do the work: they analyse problems, review each other's work in meetings, run A/B tests
-in the marketing and sales funnel, and earn more room to act alone as their forecasts prove right.
+(PvE). The agents do the work as a team: they analyse problems, run A/B tests in the marketing and sales
+funnel, and earn the team more room to act alone as its forecasts prove right. No agent owns a piece of
+work. Every analysis, test, PvE change, spending request and task report is decided by all of them in a
+meeting, run the way the Meeting app runs one.
 
 **Only real-world data counts as progress, and profit is the gold standard.** Results come from the
 owner's data sources (payments, analytics, ads), never from the agents. Profit is money in minus money
@@ -15,7 +17,7 @@ It combines three methods:
 | --- | --- |
 | **Systems Engineering** | The PvE is the backbone. Requirements and constraints (eisen) are binding; preferences (wensen) say what to improve among results that meet every requirement. Every task, experiment and euro must serve an item in it. The owner owns the business PvE; agents propose changes, and relaxing a requirement is always the owner's call. A `…-pve.md` downloaded from Systems Engineering imports as it is. |
 | **Wicked Problems** | Understand before acting. An analysis needs a three-level cause map, all eight lenses, at least two competing explanations that each predict something the others don't, and a test order. The explanations, in that order, become the next experiments. |
-| **Meeting** | Feedback between agents, on everything they hand in. Every agent seals its opinion and findings before seeing anyone else's; the reveal shows them without names, then everyone seals again. If most of the others object, the work stops until it is redone or the owner overrules them; otherwise the author answers every finding. On a test design every agent also seals a forecast, and each forecast gets a Brier score when the result is in. See [Meetings](#meetings). |
+| **Meeting** | How the team decides every piece of work. Each agent drafts its own version in private, or passes. The drafts open together without names and everyone votes; the draft with the most votes and one drawn at random go on the agenda. Each agent seals the chance that each works, they talk about the gap, seal again, and the team goes ahead with the one it gives the better chance. Every forecast gets a Brier score when reality answers it. See [Meetings](#meetings). |
 
 Around these sit the parts a business needs:
 
@@ -31,11 +33,11 @@ Around these sit the parts a business needs:
   tracking without consent, and an AI that doesn't say it is one are blocked. Different prices for
   different people, and anything that may reach minors, go to the owner.
 - **Organic growth.** Rows can say which channel people came from. When an organic channel rises
-  clearly, the harness flags it, an agent researches it, and then part of the extra profit it brings in
+  clearly, the harness flags it, the team researches it, and then part of the extra profit it brings in
   is set aside to make it grow more.
-- **Earned autonomy.** An agent's level comes from its sealed forecasts: how many were scored, and how
-  surely they beat the best fixed guess. The level decides what it may launch, spend and change without
-  asking.
+- **Earned autonomy.** The team's level comes from its answers in meetings: how many were scored, and
+  how surely they beat the best fixed guess. The level decides what the team may launch, spend and change
+  without asking.
 - **The owner's controls.** A queue of approvals, a stop button, a budget that holds even for the owner,
   and one report page that works on a phone.
 
@@ -53,13 +55,15 @@ npm run bench     # simulations that measure the harness's rules, about six minu
 The demo runs a simulated meal-planning business for about four months, with three scripted agents: ana forecasts
 carefully, ben is overconfident and cas always hedges near 50%. The owner connects four sources
 (analytics, payments, ads, web) and the simulated customers reach the harness through them, one import a
-day. It shows an agent refused when it tries to add numbers itself, a Wicked Problems analysis and its
-meeting, a PvE for the trial funnel, an underpowered test redesigned, a design with false scarcity that
-the other agents block in its meeting (and the launch checks block too), a price test the owner refuses, a guardrail stopping a test that caused refunds, the stop button, a half-price offer that
-gets more people to pay but makes less money and so doesn't win, a cooking blog that starts sending
-people (flagged as organic growth, researched, then funded from its extra profit), and the agents' levels
-changing as their forecasts are scored. It ends with the season's profit and the owner's report,
-`harness-demo/report.html`.
+day. It shows an agent refused when it tries to add numbers itself, two competing Wicked Problems
+analyses and the meeting that picks one, a PvE for the trial funnel, an underpowered draft refused, a
+draft with false scarcity that loses its meeting to the draft drawn at random, a price test the owner
+refuses, a guardrail stopping a test that caused refunds, the stop button, a half-price offer whose copy
+the launch checks block and the team rewrites, and which gets more people to pay but makes less money and
+so doesn't win, a cooking blog that starts sending people (flagged as organic growth, researched, then
+funded from its extra profit), a spending draft the team turns down, and the team's level rising as its
+forecasts are scored. The demo says who drafted what; the meetings never do. It ends with the season's
+profit, each agent's own record and the owner's report, `harness-demo/report.html`.
 
 The demo agents are scripts, not language models, and its customers and money are simulated: by the
 harness's own rule, none of it is progress. Real agents connect over MCP and make the same calls.
@@ -71,17 +75,18 @@ An app in Claude, for an owner who starts with nothing but an idea:
 1. **You describe the business.** Claude asks one question at a time and drafts the PvE beside the
    conversation. The harness checks each draft and says what still stands in the way; you agree when it
    says what you want. Changing it later makes a new version.
-2. **Three agents run on Claude.** ana analyses with the Wicked Problems method, ben designs the A/B test
-   and asks to launch it, and cas looks for what could go wrong and plans the work for you.
-3. **Every analysis and test design goes to a meeting of all three.** Each seals its opinion and findings
-   (on a test design, a forecast too) before seeing the others', reads them without names, and seals
-   again. The author answers every finding, and the design that follows reads the answers. If most of
-   the others object, the author redoes the work, twice at most; then you decide: overrule them, with a
-   reason, or let the author try once more. The page shows every meeting.
+2. **Three agents run on Claude, as a team.** ana, ben and cas have no roles, and none of them owns a
+   piece of work.
+3. **Every decision is a meeting of all three**, run like the Meeting app: the Wicked Problems analysis,
+   the A/B test design with its tasks, and a rewrite of copy the launch checks block. Each drafts its own
+   version in private, or passes. The drafts open together without names and everyone votes; the draft
+   with the most votes and one drawn at random go on the agenda. Each estimates the chance that each
+   works, they talk about the gap, estimate again, and the team goes ahead with the one it gives the
+   better chance. The page shows every meeting.
 4. **They go on by themselves** until they need you: a data source to connect, a launch to approve, a task
-   to do, work the others keep blocking. Every answer goes through the harness's own rules. An answer the
-   harness refuses goes back to Claude once, with the reason. Copy the launch checks block goes back to
-   ben to rewrite, and the new version meets again before it can launch.
+   to do, or a decision the team met on twice without going ahead (you say whether it tries again). Every
+   answer goes through the harness's own rules. An answer the harness refuses goes back to Claude once,
+   with the reason.
 5. **You bring in real data**, pasted or as a file. The tests decide on it, and profit counts.
 
 The harness's own code runs in the page, on an in-memory store that gives the same results as SQLite
@@ -177,7 +182,7 @@ came in. Money that did come in still bars a version that made less of it.
 
 People who come on their own, through search, a link on someone's blog, word of mouth or a post nobody
 paid for, are the cheapest customers a business gets. When more of them start coming, the harness flags
-it, an agent researches it, and part of the extra profit goes back into it.
+it, the team researches it, and part of the extra profit goes back into it.
 
 Tag rows with the channel people came from, and where you can with `via`: the site, campaign or search
 term within it. Web analytics can export visits per channel and referrer:
@@ -200,19 +205,19 @@ fund can open: its extra profit can't be measured.
    assumed. Each week is judged once, so checking more often doesn't flag more. Every metric with a
    channel is judged on its own (payments by their number); a later rise in another metric joins the
    channel's open growth. The flag names the `via` that rose most.
-2. **Research.** A flag opens a finding, and no money moves until an agent answers it with an analysis
-   (the Wicked Problems method): where the people come from, who they are, why now, what would make it
-   grow, and whether they pay.
+2. **Research.** A flag opens a finding, and no money moves until the team has picked an analysis that
+   answers it (the Wicked Problems method): where the people come from, who they are, why now, what would
+   make it grow, and whether they pay.
 3. **Fund.** After the research, the channel's money is compared with its usual level every week. When
    each of the last two weeks brought in more than usual, by more than the channel's usual swing, half of
    the smaller week's extra profit (`reinvest`, 0.5) is set aside as a daily fund. Agents spend it with
-   `spend_request` and the growth's id. All funds together get at most half of the business budget
+   `spend_request` and the growth's id, decided in a meeting like all spending. All funds together get at most half of the business budget
    (`growthShare`, 0.5), and what is left of them each day is reserved: other spending can't use it. The
    fund follows the money every week and closes when the extra profit stops. The growth fades when the
    channel is back within 10% of its old level.
 
-Spending from a fund needs an agent whose level may spend at all; at level 0 the owner approves it. The
-agent's own daily limit doesn't apply: the fund is the limit, within the business budget. The owner sets
+Spending from a fund needs a team whose level may spend at all; at level 0 the owner approves it. The
+team's daily limit doesn't apply: the fund is the limit, within the business budget. The owner sets
 both shares, for example `harness policy set reinvest 0.3` or `harness policy set growthShare 0.2`.
 
 **Only the owner says which channels are organic.** Common names count as organic (`organic_search`,
@@ -227,31 +232,45 @@ ad spend into a growth fund.
 
 ## Meetings
 
-An agent's work counts only after a meeting of all the active agents: an analysis before a test is
-designed from it, a test design before it launches, a PvE change before it applies (or goes to the owner),
-a spending request before the agent's level decides, and a finished task before it is done. The owner's
-own work needs no meeting.
+Nobody owns a piece of work. Every analysis, test design, rewrite of a test, PvE change, spending request
+and task report is decided in a meeting of all the active agents, run the way the Meeting app runs one,
+and what the team picks belongs to the team. The owner's own work needs no meeting.
 
-1. **Round 1.** Every agent, the author too, seals its opinion: support (go ahead as it is), change (go
-   ahead after the changes its findings name) or object (don't go ahead), with a one-line reason and its
-   evidence. Findings are what the author should answer, each major or minor, with the PvE item it
-   concerns. On a test design, each agent also seals its forecast that the new version wins. Nobody sees
-   anything until everyone has sealed.
-2. **The reveal** shows every opinion and finding without names, in random order, with the strongest
-   minority view.
-3. **Round 2.** Everyone seals a final opinion, names the findings of others it agrees with, and says
-   which entry moved it most. A forecast is sealed again too.
-4. **The verdict** counts the final opinions of everyone but the author. If more than half of them
-   object, the work is blocked: it stops until the author redoes it or the owner overrules them, with a
-   reason the agents read. Otherwise the author answers every finding of the others: changed (and what) or
-   kept (and why). Then the work counts.
+1. **Draft.** Every agent seals its own draft of the work in private, or passes. The tool for that kind of
+   work seals the draft in the meeting on it, and calls the meeting if none is open. A draft that can't
+   be valid, like a test that can't reach a decision in time, is refused before it is sealed.
+2. **Pick.** The drafts open together, in random order and without names; identical drafts merge. Each
+   agent has 3 votes, all on one draft or spread out, its own too, sealed until everyone has voted. The
+   draft with the most votes goes on the agenda (a tie is drawn by lot), and one more is drawn at random
+   from the rest, so an awkward draft can't simply be outvoted. With one draft there is no vote.
+3. **Estimate (round 1).** For each draft on the agenda, every agent seals the chance that it works, with
+   a one-line reason and its evidence: data or a result, a past outcome, a document, or experience only.
+   What "works" means depends on the work: that a test's new version beats the control, that the first
+   test from an analysis finds a winner, that the owner agrees with a PvE change or a task report, that
+   spending earns back more than it costs.
+4. **Reveal and talk.** Every estimate opens at once, without names: the spread, every reason with its
+   evidence, the strongest minority argument, and the team's record on questions like it. Each agent
+   says what it found in up to three remarks, about the gap and not the average. Remarks carry no names
+   either.
+5. **Re-estimate (round 2).** Everyone seals again and names what moved it most: another agent's estimate
+   or a remark, or nothing. The team's answer is the median of round 2.
+6. **Decide.** The team goes ahead with the draft it gives the better chance (the one with the most
+   votes when they are level), if that chance reaches the floor for the kind of work: 50% for PvE
+   changes, spending and task reports. Tests and analyses have no floor: their results score the
+   forecast. The draft becomes the team's analysis, test, PvE change (or a request to the owner),
+   spending (within the team's level) or task result. If it can't go ahead after all, because something
+   changed meanwhile, the meeting says why.
+7. **Score.** The forecast is scored when reality answers it: a test's result, the first test from an
+   analysis, the owner's answer to a PvE change, or the owner by hand for spending and task reports.
+   Every agent's round 1 gets a Brier score, and so does the team's answer. Spending the owner turns
+   down, or that the stop button refuses, is never spent, so its forecast isn't scored.
 
-A test design changed after its meeting gets a new meeting, on the new version; changed while its author
-answers the findings, it keeps the meeting. The author can withdraw work that hasn't cleared. A suspended
-agent doesn't hold a meeting up, and the owner can close a round early or cancel a meeting.
-`harness meetings` lists them, `harness meeting <id>` shows one as the owner sees it, and the report has
-them all. Agents use `meeting_seal`, `meeting_reseal` and `meeting_answer`; `status` tells each agent
-which meetings wait for it.
+Rewriting a test that hasn't launched is a meeting too: the rewrite the team picks cancels the forecast
+on the old versions, unscored, and its own meeting forecasts the new ones. A suspended agent doesn't hold
+a meeting up; the owner can stop waiting at any stage (`harness close`) or cancel a meeting (`harness
+cancel`). `harness meetings` lists them, `harness meeting <id>` shows one as the owner sees it, and the
+report has them all. Agents use `meeting_draft`, `meeting_vote`, `meeting_estimate`, `meeting_talk` and
+`meeting_reestimate`; `status` tells each agent which meetings wait for it, and at which stage.
 
 ## Connect an agent
 
@@ -277,16 +296,16 @@ With any other MCP client:
 }
 ```
 
-The server tells the agent how to work. The agent starts with `status`, which shows its level, what it
-may do alone, and what waits for it. Its tools:
+The server tells the agent how to work. The agent starts with `status`, which shows the team's level,
+what the team may do alone, and what waits for it. Its tools:
 
 | Area | Tools |
 | --- | --- |
 | Start | `status` |
 | The PvE | `pve_list`, `pve_get`, `pve_trace` (gaps), `pve_propose` |
-| Work | `task_create`, `task_complete`, `tasks` |
+| Work | `task_create`, `task_complete` (drafts the report), `tasks` |
 | Understanding | `understand_guide`, `understand_save`, `understand_get`, `findings`, `finding_add` |
-| Meetings | `meeting_seal`, `meeting_reseal`, `meeting_answer`, `meeting_withdraw`, `meeting_get`, `meeting_open` (a forecast question of its own), `meeting_close`, `track_record` |
+| Meetings | `meeting_get`, `meeting_draft` (or pass), `meeting_vote`, `meeting_estimate`, `meeting_talk`, `meeting_reestimate`, `meeting_open` (a forecast question of its own), `track_record` |
 | A/B tests | `experiment_design`, `experiment_revise`, `experiment_launch`, `experiment_assign`, `experiment_get`, `launch_check` |
 | Real-world data, read only | `money`, `sources` |
 | Organic growth, read only | `growth` |
@@ -295,7 +314,7 @@ may do alone, and what waits for it. Its tools:
 ## The owner's commands
 
 ```
-harness status                          what waits for you, profit, agents, experiments, gaps
+harness status                          what waits for you, profit, the team, experiments, gaps
 harness source add <id> --kind <kind> --provides a,b
 harness source list | on <id> | off <id>
 harness import <file> --source <id>     rows from a source: CSV, JSON or JSON Lines
@@ -304,22 +323,22 @@ harness growth [<id>]                   organic growth: what was flagged, the re
 harness channel list | <name> organic|paid   which channels count as organic: only these are watched
 harness approvals                       the queue
 harness approve <id> [--note "…"]       or: harness reject <id> --note "…"
-harness meetings | meeting <id>         every opinion and finding on the agents' work, and the answers
-harness overrule <meeting-id> --note "…"   let work go on that most of the other agents objected to
-harness close <meeting-id>              stop waiting for agents who haven't sealed
-harness cancel <meeting-id> --note "…"  cancel a meeting; the work in it is withdrawn
+harness meetings | meeting <id>         the team's meetings: drafts, votes, estimates, talk, decisions
+harness close <meeting-id>              stop waiting: the stage ends with what has been sealed
+harness cancel <meeting-id> --note "…"  cancel a meeting; work it already made stays, unscored
 harness stop "reason"                   pause every experiment, block launches and spending
 harness resume
-harness resolve <meeting-id> yes|no     score a forecast that isn't linked to an experiment
+harness resolve <meeting-id> yes|no     score a forecast no test answers, like spending or a task report
 harness abort <experiment> --note "…"   end an experiment without a decision
-harness agent suspend|activate <id>     or: harness agent cap <id> <level|none>
+harness cap <level|none>                cap the level the team may act at without you
+harness agent suspend|activate <id>
 harness pve show|export|history <id>    and: harness pve trace
 harness policy [set <key> <json>]
 harness report --out report.html        the owner's view, one page
 harness log                             the append-only event log
 ```
 
-## What agents may do alone
+## What the team may do alone
 
 | Level | Earned with | Launch alone | Spend alone, per day | Change PvEs below the business one |
 | --- | --- | --- | --- | --- |
@@ -328,13 +347,14 @@ harness log                             the append-only event log
 | 2 Trusted | 20 scored forecasts, proven skill above 0.05 | yes | €100 | add or tighten requirements, create PvEs |
 | 3 Autonomous | 40 scored forecasts, proven skill above 0.10 | yes | €500 | add or tighten requirements, create PvEs |
 
-Skill is how much better an agent's sealed forecasts were than the best fixed guess: always saying how
-often that kind of question came true, like how often a test finds a winner. 1 is perfect, 0 is no
+The level belongs to the team, and so does the record that earns it: the team's answers, the median of
+everyone's round 2. Skill is how much better those answers were than the best fixed guess: always saying
+how often that kind of question came true, like how often a test finds a winner. 1 is perfect, 0 is no
 better, below 0 is worse. Saying the same number every time shows no skill, however well it is chosen.
 Proven skill is the skill with 80% confidence, so a lucky streak doesn't count. The record covers the
-last 50 scored forecasts, and only the sealed round counts, so copying the group after the reveal earns
-nothing. The owner can change these numbers with `harness policy set` (`levels`, `confidence`), and cap
-any agent's level.
+last 50 scored answers. Each agent also has a record of its own, from its sealed round 1, for the agents
+and the owner to see; it gates nothing. The owner can change these numbers with `harness policy set`
+(`levels`, `confidence`), and cap the team's level with `harness cap`.
 
 Always the owner's, at every level: changing the business PvE; relaxing, removing or rewording a
 requirement or constraint; changing what counts as success or the scope; different prices for different
@@ -347,11 +367,11 @@ above the business budget.
 model is involved, so the numbers measure the harness's rules. In short, from
 [BENCHMARKS.md](BENCHMARKS.md):
 
-- When two versions are the same, a test declares a winner 2.5% of the time. An agent that checks every
-  day and stops at the first "significant" result does so 10.8% of the time.
+- When two versions are the same, a test declares a winner 1.8% of the time (the design allows 2.5%). An
+  agent that checks every day and stops at the first "significant" result does so 10.8% of the time.
 - A difference of the designed size is found 79% to 80% of the time; the design promises 80%.
-- A better-converting version with 12% refunds never wins, and 93% are stopped early. Judged by
-  conversion alone, with daily checks, it would have won 63% of the time.
+- A better-converting version with 12% refunds never wins, and 93.5% are stopped early. Judged by
+  conversion alone, with daily checks, it would have won 88% of the time.
 - Profit decides. A version that gets 30% more people to pay, at a price that makes 9% less profit, wins
   14% of tests; judged by conversion alone, 80%. One that makes 10% more profit lost 0.4% of its wins to
   the profit rule.
@@ -388,19 +408,22 @@ model is involved, so the numbers measure the harness's rules. In short, from
   paying customers, about 250 per version in a test of 3,780 trial users each. At that size, a version
   with 4.5% refunds is blocked by a 5% limit in 3 of 10 tests it should win, and one with 8% gets
   through in about 3 in 100 (see [BENCHMARKS.md](BENCHMARKS.md)). The safety stop, at 99%
-  confidence, catches clear harm: 12% refunds were stopped in 93% of tests, around day 6.
-- **Agents on one model think alike.** Sealing before the reveal stops agents from copying each other,
-  not from sharing the same blind spots. A meeting is worth more with agents on different models, or with
-  different instructions, like the demo's three.
-- **Earning a level takes a while.** A simulated forecaster who knows each test's chance within a few
-  points reaches level 1 within 20 forecasts in about half the runs, and level 3 within 60 in about a
-  third. That is the price of not promoting lucky guessers: no fixed guess reached any level in 2,000
+  confidence, catches clear harm: 12% refunds were stopped in 93.5% of tests, around day 6.
+- **Agents on one model think alike.** Drafting and estimating in private stops agents from copying
+  each other, not from sharing the same blind spots. A meeting is worth more with agents on different
+  models, or with different instructions, like the demo's three.
+- **Whether the team decides better than its best agent is not measured yet.** The random draw keeps an
+  awkward draft on the agenda and the talk is about the gap, as in the Meeting app, but how much that
+  helps real models takes benchmarks with real models. Each agent's own record and the team's are both
+  kept, so it can be measured on real work.
+- **Earning a level takes a while.** A team whose answers know each test's chance within a few points
+  reaches level 1 within 20 forecasts in about half the runs, and level 3 within 60 in about a third. That is the price of not promoting lucky guessers: no fixed guess reached any level in 2,000
   runs. The owner can lower the bar.
-- **Spending is permission, not payment.** The harness decides what an agent may spend and keeps the
+- **Spending is permission, not payment.** The harness decides what the team may spend and keeps the
   record. It doesn't connect to ad platforms or bank accounts. A grant covers one day, and so does a
   growth fund's daily amount.
 - **Organic growth is judged against the channel's own recent past.** Seasons look like growth: a
-  December rise is flagged as one, and the research is where an agent should catch that. Slow growth is
+  December rise is flagged as one, and the research is where the team should catch that. Slow growth is
   flagged late: 5% a week took a median of seven weeks in the benchmark. The channels are only as good
   as the tags: `direct` often hides word of mouth and lost referrers. And with few payments a week, a
   rise is hard to tell from chance in money: a 30% rise with about 14 payments a week was funded in 64%
@@ -408,16 +431,17 @@ model is involved, so the numbers measure the harness's rules. In short, from
 
 ### Limits of the app
 
-- **It works while the page is open.** A run takes up to twenty steps, one after another, and stops when
-  you close the page. Each step is one to three calls to Claude on your account (in a meeting, the three
-  agents answer at once), so a run takes minutes and uses your Claude usage. Agents that work around the clock need a server: the MCP server here, or a
+- **It works while the page is open.** A run takes up to thirty steps, one after another, and stops when
+  you close the page. A meeting is five steps (four when there is one draft): draft, vote, estimate, talk
+  and estimate again. In each, the three agents answer at once: three calls to Claude on your account.
+  From an agreed PvE to a launch request takes about a dozen steps, so a run takes minutes and uses your
+  Claude usage. Agents that work around the clock need a server: the MCP server here, or a
   script with an API key (not built yet).
-- **The agents can't act outside the harness.** They analyse, review each other's work, forecast and
-  plan; you build the versions, show them to your customers, and bring in the numbers.
+- **The agents can't act outside the harness.** They analyse, draft, vote, forecast and plan; you build the versions, show them to your customers, and bring in the numbers.
 - **One device at a time.** A save from another tab or device is never overwritten: the page asks you to
   open the business again.
-- **Three agents of one model.** In the app, ana, ben and cas all run on Claude, with different roles. They
-  review each other honestly, but they share blind spots (see above).
+- **Three agents of one model.** In the app, ana, ben and cas all run on Claude, with no roles. They
+  draft and estimate in private, but they share blind spots (see above).
 - **Not in the app yet:** the owner's growth funds and spending requests, policy settings, and the owner's
   report. The command line has them all.
 
@@ -427,7 +451,7 @@ model is involved, so the numbers measure the harness's rules. In short, from
 bin/harness.js        the command line
 src/harness.js        the workspace and its parts
 src/pve.js            programmes of requirements: metrics, changes, Markdown, trace
-src/meeting.js        meetings: sealed opinions, findings and forecasts, the reveal, the verdict, answers, scores
+src/meeting.js        meetings: drafts, the vote, sealed estimates, the reveal, talk, the team's decision, scores
 src/understand.js     Wicked Problems analyses and findings
 src/lenses.js         the eight lenses and their questions
 src/data.js           real-world data: sources, imports, money

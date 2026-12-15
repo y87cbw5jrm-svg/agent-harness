@@ -185,26 +185,27 @@ test('the app page: a prompt, the PvE interview, the agents at work, data, and a
     await page.locator('#log', { hasText: 'Three agents joined' }).waitFor();
     await page.click('button[data-act=stop]');
     await page.locator('button[data-act=run]').waitFor();
-    assert.match(await text('#runbar'), /Next: ana works out what to test first/);
+    assert.match(await text('#runbar'), /Next: (A meeting|Drafting): What is going on in the business, and what should the team test first\?/);
     await page.evaluate(() => { window.__delay = 10; });
     await page.click('button[data-act=run]');
     await page.locator('#runbar', { hasText: 'waiting for you' }).waitFor({ timeout: 20000 });
     const log = await page.locator('#log').textContent();
-    for (const line of ['Three agents joined', 'ana analysed', 'Round 1 on the analysis wp-1: opinions and findings sealed', 'Round 2 on the analysis wp-1, after the reveal',
-      'ana answered the findings on the analysis wp-1', 'ben designed exp-1', 'Round 1 on the test design exp-1', 'Round 2 on the test design exp-1, after the reveal',
-      'ben answered the findings on the test design exp-1', 'cas planned the work for exp-1']) assert.ok(log.includes(line), line);
-    assert.match(await text('#tests'), /A guided first week[\s\S]*Meeting round-2: Cleared\.[\s\S]*Forecast that B wins: 30% before the reveal, 28% after/);
+    const analysis = 'What is going on in the business, and what should the team test first?';
+    const design = 'Which test does the team run next?';
+    for (const line of ['Three agents joined', ...['Everyone drafted', 'The team voted', 'Round 1 sealed', 'The talk', 'The team decided'].flatMap(x => [`${x}: ${analysis}`, `${x}: ${design}`])]) assert.ok(log.includes(line), line);
+    assert.doesNotMatch(log, /\b(ana|ben|cas) (analysed|designed|planned|answered)/, 'nobody owns a piece of work');
+    assert.match(await text('#tests'), /A guided first week[\s\S]*The team picked it in round-2\.[\s\S]*The team’s forecast that B wins: 35% before the talk, 33% after/);
     const meetings = await page.locator('#meetings').textContent();
-    assert.match(meetings, /Cleared\s*Test design exp-1\s*round-2 · by ben/, 'the newest meeting first');
-    assert.match(meetings, /Say the price in the guided version[\s\S]*Changed: The guided version now shows the price/, 'a finding and its answer');
-    assert.match(meetings, /Final opinions of the 2 other agents: 2 for\. It counts\./);
-    assert.match(meetings, /Analysis wp-1\s*round-1 · by ana/);
-    const opinions = await page.locator('#meet-round-2 .item').allTextContents();
-    assert.ok(opinions.length >= 3 && opinions.every(o => !/\b(ana|ben|cas)\b/.test(o)), 'opinions and findings carry no names');
+    assert.match(meetings, /Went ahead\s*Test design\s*round-2[\s\S]*Went ahead\s*Analysis\s*round-1/, 'the newest meeting first');
+    assert.match(meetings, /The team goes ahead with draft-\w+\. It had the most votes/);
+    assert.match(meetings, /2 drafted the same/, 'identical drafts merge');
+    assert.match(meetings, /Refunds must stay under 5%/, 'what was said in the talk');
+    const said = await page.locator('#meet-round-2 .item').allTextContents();
+    assert.ok(said.length >= 4 && said.every(o => !/\b(ana|ben|cas)\b/.test(o)), 'drafts, estimates and the talk carry no names');
     assert.match(await text('#todo'), /Connect your data for exp-1[\s\S]*Build the guided first week/);
     await shoot('agents');
 
-    /* The owner connects real data; ben asks to launch; the owner approves. */
+    /* The owner connects real data; the team asks to launch; the owner approves. */
     await page.click('button[data-act=prefill][data-kind=analytics]');
     assert.equal(await page.inputValue('#src-provides'), 'paid, trial, refunds');
     await page.click('#source-form button[type=submit]');
@@ -212,7 +213,7 @@ test('the app page: a prompt, the PvE interview, the agents at work, data, and a
     await page.click('button[data-act=prefill][data-kind=payments]');
     await page.click('#source-form button[type=submit]');
     await page.locator('#source-result', { hasText: 'Connected payments' }).waitFor();
-    assert.match(await text('#runbar'), /Next: ben asks to launch exp-1/);
+    assert.match(await text('#runbar'), /Next: The team asks to launch exp-1/);
     await page.click('button[data-act=run]');
     await page.locator('#todo button[data-act=approve]').waitFor();
     assert.match(await text('#todo'), /Launch "A guided first week"/);
@@ -260,8 +261,8 @@ test('the app page: a prompt, the PvE interview, the agents at work, data, and a
   }
 });
 
-test('the app page: work the agents keep blocking waits for the owner, who overrules them with a reason', { skip: !chromium && 'Playwright isn’t installed' }, async () => {
-  const { page, url, problems, close } = await open({ blockDesign: 1000 });
+test('the app page: a decision the team can’t settle waits for the owner, who lets the team meet on it again', { skip: !chromium && 'Playwright isn’t installed' }, async () => {
+  const { page, url, problems, close } = await open({ passAnalysis: 2 });
   try {
     const text = sel => page.locator(sel).innerText();
     await agreedBusiness(page, url);
@@ -269,25 +270,20 @@ test('the app page: work the agents keep blocking waits for the owner, who overr
     await page.click('button[data-act=run]');
     await page.locator('#runbar', { hasText: 'You decide' }).waitFor({ timeout: 30000 });
     const todo = await text('#todo');
-    assert.match(todo, /The agents blocked the test design exp-1: 2 of the 2 other agents object/);
-    assert.match(todo, /The copy pushes people to start before they know the price/);
-    assert.match(todo, /ben has tried 3 times/);
-    assert.doesNotMatch(todo, /Connect your data/, 'no data is asked for a design the team blocked');
-    await shooter(page)('blocked');
+    assert.match(todo, /The team couldn't settle "What is going on in the business, and what should the team test first\?"/);
+    assert.match(todo, /Nobody drafted anything, so there was nothing to decide/);
+    assert.match(todo, /The team met on it 2 times without going ahead/);
+    await shooter(page)('stuck');
     const log = await page.locator('#log').textContent();
-    assert.equal((log.match(/ben revised exp-1 after its meeting blocked it/g) || []).length, 2);
-    assert.match(await text('#meetings'), /Blocked\s*Test design exp-1\s*round-4 · by ben[\s\S]*you decide, under Waiting for you/);
-    assert.match(await page.locator('#meetings').textContent(), /Replaced\s*Test design exp-1\s*round-3/);
+    assert.equal((log.match(/Everyone passed, so there was nothing to decide/g) || []).length, 2);
+    assert.match(await page.locator('#meetings').textContent(), /Cancelled\s*Analysis\s*round-2[\s\S]*Nobody drafted anything[\s\S]*Cancelled\s*Analysis\s*round-1/);
 
-    /* Overruling needs a reason, for the agents to read. */
-    const id = await page.locator('#todo button[data-act=overrule]').getAttribute('data-id');
-    await page.click('#todo button[data-act=overrule]');
-    await page.locator(`#why-msg-${id}`, { hasText: 'Say why it may go on anyway' }).waitFor();
-    await page.fill(`#why-${id}`, 'The price is on the next screen, and I accept the risk.');
-    await page.click('#todo button[data-act=overrule]');
-    await page.locator('#runbar', { hasText: 'Next: cas plans the real-world work' }).waitFor();
-    assert.match(await text('#meetings'), /Overruled by you\s*Test design exp-1[\s\S]*You let it go on: The price is on the next screen/);
-    assert.match(await text('#tests'), /Meeting round-4: Overruled by you/);
+    await page.click('#todo button[data-act=retry-work]');
+    await page.locator('#runbar', { hasText: 'Next: A meeting: What is going on in the business' }).waitFor();
+    await page.click('button[data-act=run]');
+    await page.locator('#runbar', { hasText: 'waiting for you' }).waitFor({ timeout: 30000 });
+    assert.match(await text('#todo'), /Connect your data for exp-1/);
+    assert.match(await page.locator('#meetings').textContent(), /Went ahead\s*Test design\s*round-4[\s\S]*Went ahead\s*Analysis\s*round-3/);
     assert.deepEqual(problems, [], 'no errors in the console');
   } finally {
     await close();

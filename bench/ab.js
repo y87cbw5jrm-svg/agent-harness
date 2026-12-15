@@ -37,15 +37,17 @@ function count(n, p, rnd) {
     if refunded) in the payments source. */
 export function runTest(truth, rnd, { baseline = 5, mde = 1.5, traffic = 600, prices } = {}) {
   const { h, tick } = workspace({ requireProfit: !!prices });
-  const e = h.experiments.design('ana', {
+  /* The design is decided in a meeting before it exists. ana is the only agent here, so hers is the only
+     draft: no vote, and the meeting decides once she has estimated, talked and estimated again. It
+     doesn't touch the statistics. */
+  const round = h.experiments.design('ana', {
     pve: 'business', title: 'Test', hypothesis: 'B converts more trial users.',
     variants: [{ name: 'A' }, { name: 'B' }], objective: 'P1', baseline, mde, dailyTraffic: traffic,
-  });
-  /* The design goes to its meeting before it launches. ana is the only agent here, so nobody else reviews
-     it: the meeting clears once ana has sealed twice. It doesn't touch the statistics. */
-  const round = h.meeting.about('experiment', e.id).id;
-  h.meeting.seal('ana', round, { stance: 'support', reason: 'The benchmark’s design.', probability: 50 });
-  h.meeting.reseal('ana', round, { probability: 50 });
+  }).id;
+  h.meeting.estimate('ana', round, { probability: 50, reason: 'The benchmark’s design.' });
+  h.meeting.talk('ana', round, { remarks: [] });
+  h.meeting.reestimate('ana', round, { probability: 50, moved: 'none' });
+  const e = h.experiments.get(h.meeting.get(round).decision.work.id);
   h.experiments.launch('ana', e.id);
   const sum = { A: { n: 0, x: 0 }, B: { n: 0, x: 0 } };
   let out = null, peek = null, day = 0;

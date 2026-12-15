@@ -9,19 +9,22 @@ test('the demo runs a season and tells the intended story', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-demo-'));
   try {
     const s = await runDemo({ out: dir, quiet: true });
-    assert.deepEqual(s.levels, { ana: 1, ben: 0, cas: 0 }, 'the careful forecaster earns autonomy; overconfidence and hedging don’t');
-    assert.equal(s.experiments[1].winner, 'B', 'the guided first week wins');
+    assert.equal(s.team.level, 1, 'the team earns level 1 from its scored forecasts');
+    const guided = s.experiments.find(e => e.title === 'Guided first week');
+    assert.equal(guided.winner, 'B', 'the guided first week, as the team drafted it without false urgency, wins');
     assert.equal(s.experiments.filter(e => e.status === 'stopped').length, 1, 'one test stopped by a guardrail');
     const discount = s.experiments.find(e => e.title === 'First month for €3');
+    assert.equal(discount.revision, 2, 'the team rewrote the discount after the launch checks blocked it');
     assert.equal(discount.winner, null);
     assert.match(discount.summary, /^No version wins\. B beat the control on paid\/trial but made less profit per unit/, 'more people pay, less money comes in');
     assert.ok(s.profit > 0);
     assert.deepEqual(s.growth.map(g => g.channel), ['referral'], 'the cooking blog’s referrals are flagged; paid search never is');
     const blog = s.growth[0];
     assert.ok(blog.researched && blog.funded && blog.spent > 0, 'researched first, then funded from its extra profit and spent from');
-    assert.ok(s.records.ben.skill < 0, 'overconfidence scores worse than the best fixed guess');
-    assert.ok(s.records.cas.skillAfterReveal > s.records.cas.skill, 'hedging, then copying the group, only helps after the reveal');
-    assert.deepEqual(s.meetings, { onWork: 25, blocked: 1, answered: 6 }, 'every piece of agent work had a meeting; the false-urgency design was blocked');
+    assert.ok(s.records.cas.skill < 0, 'hedging near 50% scores worse than the best fixed guess');
+    assert.ok(s.records.cas.skillAfterReveal > s.records.cas.skill, 'hedging, then moving toward the evidence, only helps after the talk');
+    assert.deepEqual(s.meetings, { onWork: 25, wentAhead: 24, notAhead: 1, cancelled: 2, scored: 15, drafts: 30, merged: 2, drawnWon: 1 },
+      'every piece of work had a meeting: one draft turned down, two drafts merged, and once the draft drawn at random won');
     assert.ok(s.events > 150);
     assert.ok(fs.existsSync(path.join(dir, 'report.html')));
   } finally {

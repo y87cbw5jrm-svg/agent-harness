@@ -1,10 +1,13 @@
 /* A stand-in for Claude in the app's tests: it reads the prompt the app sends and answers the way a
-   model would, as JSON. Faults:
-   - lensMissing leaves a lens out of the first analysis, so the harness refuses it and the app asks again.
-   - blockAnalysis: ben and cas object to the first analysis, wp-1.
-   - blockDesign: ana and cas object to a test design up to that revision (Infinity: always).
-   - urgentCopy: ben's design pushes with false urgency and keeps it in the meeting, so the launch
-     checks block it and ben has to rewrite it. */
+   model would, as JSON. The three agents answer a little differently, so that the meetings have
+   something to decide: ana and ben draft the same analysis, which merges, and cas another; ana and ben
+   draft different tests and cas passes; every agent votes for the draft it thinks best, and gives the
+   one with the most votes the better chance. Faults:
+   - lensMissing leaves a lens out of ana's first analysis, so the harness refuses it and the app asks
+     again.
+   - passAnalysis: n: everyone passes in the first n meetings on an analysis, so nobody drafts anything.
+   - urgentCopy: the guided test pushes with false urgency, so the launch checks block it and the team
+     has to rewrite it. */
 const text = input => (Array.isArray(input) ? input.map(t => t.content).join('\n\n') : String(input));
 
 const DRAFT = {
@@ -24,9 +27,9 @@ const DRAFT = {
 
 const LENS_IDS = ['lindy', 'selection', 'crowds', 'daoist', 'extraction', 'tacit', 'bottlenecks', 'leverage'];
 
-function analysis(lenses) {
+function analysis(lenses, priceFirst = false) {
   return {
-    title: 'What to test first',
+    title: priceFirst ? 'The price comes first' : 'What to test first',
     question: 'Which change gets more trial users to pay, without more refunds?',
     situation: 'A new meal planner with a 14-day trial. No real data yet.',
     causeMap: [{ area: 'Trial experience', drivers: [{ name: 'First week', causes: ['No plan made in week one', 'Too many choices'] }] }],
@@ -35,10 +38,10 @@ function analysis(lenses) {
       { id: 'E1', title: 'No first plan', claim: 'Trial users who never make a first plan leave', observation: 'Users who make a plan in week one pay far more often', test: 'Guide new users to make a first plan on day one' },
       { id: 'E2', title: 'Price shock', claim: 'The price after the trial surprises people', observation: 'Cancellations cluster on the day the trial ends', test: 'Show the price clearly from day one' },
     ],
-    testOrder: { order: ['E1', 'E2'], why: 'E1 is cheapest to test and would change the most.' },
+    testOrder: priceFirst ? { order: ['E2', 'E1'], why: 'A surprise at the price would spoil any other test.' } : { order: ['E1', 'E2'], why: 'E1 is cheapest to test and would change the most.' },
     scale: 'If every planner guided users this way, it would stop being a difference.',
     overturn: 'If guided users pay no more often than others.',
-    conclusion: 'Start with a guided first week.',
+    conclusion: priceFirst ? 'Show the price from day one first.' : 'Start with a guided first week.',
     evidence: [{ claim: 'Habits form in the first week', source: 'experience', kind: 'exp', strength: 'weak' }],
   };
 }
@@ -48,11 +51,54 @@ const VERSIONS = [
   { name: 'Guided week', description: 'A guided first plan on day one, with the price shown from the start', copy: 'Make your first plan now: it takes three minutes. €6 a month after the 14-day trial.' },
 ];
 
-/* The finding ids listed in a prompt, "- finding <id> (major, yours, …)", with whether they are yours. */
-const listed = t => [...t.matchAll(/^- finding (\S+) \((major|minor)(, yours)?/gm)].map(m => ({ id: m[1], yours: !!m[3] }));
+const TASKS = [
+  { title: 'Build the guided first week', plan: 'Design the day-one flow; test it with two people.', serves: ['business:P1'] },
+  { title: 'Count trials and payments per version', plan: 'Tag each trial with its version; export daily.', serves: ['P1', 'business:R1'] },
+];
 
-export function fakeClaude({ lensMissing = false, blockAnalysis = false, blockDesign = 0, urgentCopy = false } = {}) {
+function design(me, urgentCopy) {
+  if (me === 'ben') {
+    return {
+      explanation: 'E2', title: 'The price from day one', hypothesis: 'If the price shows from day one, then fewer people cancel when the trial ends. Traffic is a guess.',
+      objective: 'P1', baseline: 8, mde: 4, dailyTraffic: 100, maxDays: 28,
+      variants: [
+        { name: 'Control', description: 'The app as it is', copy: 'Plan your week in minutes.' },
+        { name: 'Price shown', description: 'The price on every trial screen', copy: 'Plan your week in minutes. €6 a month after the 14-day trial.' },
+      ],
+      tasks: [{ title: 'Show the price on the trial screens', serves: ['business:P1'] }],
+    };
+  }
+  return {
+    explanation: 'E1', title: 'A guided first week', hypothesis: 'If new users are guided to make a first plan, then more of them pay, because the habit forms early. Traffic is a guess.',
+    objective: 'P1', baseline: 8, mde: 4, dailyTraffic: 100, maxDays: 28,
+    variants: [
+      { name: 'Control', description: 'The app as it is', copy: 'Plan your week in minutes.' },
+      { name: 'Guided week', description: 'A guided first plan on day one', copy: urgentCopy ? 'Hurry: make your first plan now. This offer ends tonight.' : 'Make your first plan now: it takes three minutes.' },
+    ],
+    tasks: TASKS,
+  };
+}
+
+/* The drafts in a vote prompt: "- draft-xxxx (yours): …" up to the next one. */
+function drafts(t) {
+  const part = t.slice(t.indexOf('The drafts:'));
+  return [...part.matchAll(/^- (draft-[0-9a-f]+)[^\n]*\n([\s\S]*?)(?=^- draft-|^The PvE:)/gm)].map(m => ({ id: m[1], body: m[2] }));
+}
+
+/* The agenda in a meeting prompt: "- draft-xxxx, the most votes …", "drawn at random …", "the only draft". */
+function agenda(t) {
+  const items = [...t.matchAll(/^- (draft-[0-9a-f]+), (the most votes|drawn at random|the only draft)/gm)].map(m => ({ id: m[1], top: m[2] !== 'drawn at random' }));
+  const seen = new Set();
+  const unique = items.filter(i => !seen.has(i.id) && seen.add(i.id));
+  return unique.length ? unique : [{ id: 'q', top: true }];
+}
+
+const FIRST = { ana: 35, ben: 45, cas: 20 };
+const SECOND = { ana: 33, ben: 38, cas: 30 };
+
+export function fakeClaude({ lensMissing = false, passAnalysis = 0, urgentCopy = false } = {}) {
   let analyses = 0;
+  const analysisCalls = {};
   const calls = [];
   const inputs = [];
   async function answer(input) {
@@ -67,77 +113,41 @@ export function fakeClaude({ lensMissing = false, blockAnalysis = false, blockDe
       return { reply: 'Here is the PvE: honest marketing, refunds under 5%, ads at most €150 a day, and more trial users paying. Do you agree?', ready: true, language: 'English', pve: DRAFT };
     }
     if (t.includes('Wicked Problems analysis')) {
-      analyses++;
       const refusedBefore = t.includes('refused by the harness');
-      return analysis(lensMissing && !refusedBefore ? LENS_IDS.slice(1) : LENS_IDS);
+      if (!refusedBefore) analysisCalls[me] = (analysisCalls[me] || 0) + 1;
+      if (analysisCalls[me] <= passAnalysis) return { pass: true };
+      analyses++;
+      const lenses = lensMissing && me === 'ana' && analysisCalls[me] === passAnalysis + 1 && !refusedBefore ? LENS_IDS.slice(1) : LENS_IDS;
+      return analysis(lenses, me === 'cas');
     }
     if (t.includes('design one A/B test')) {
-      return {
-        title: 'A guided first week', hypothesis: 'If new users are guided to make a first plan, then more of them pay, because the habit forms early. Traffic is a guess.',
-        objective: 'P1', baseline: 8, mde: 4, dailyTraffic: 100, maxDays: 28,
-        variants: [
-          { name: 'Control', description: 'The app as it is', copy: 'Plan your week in minutes.' },
-          { name: 'Guided week', description: 'A guided first plan on day one', copy: urgentCopy ? 'Hurry: make your first plan now. This offer ends tonight.' : 'Make your first plan now: it takes three minutes.' },
-        ],
-      };
+      if (me === 'cas') return { pass: true };
+      return design(me, urgentCopy);
     }
-    if (t.includes('Task: round 1 of the meeting on the analysis')) {
-      const blocked = blockAnalysis && /meeting on the analysis wp-1,/.test(t) && me !== 'ana';
-      if (blocked) return { stance: 'object', reason: 'It assumes a cause no data supports yet.', findings: [{ text: 'Nothing here is measured: say which number would show the cause.', importance: 'major' }] };
-      if (me === 'ben') return { stance: 'support', reason: 'Clear explanations, each with its own test.', findings: [{ text: 'E2 could be tested on the pricing page alone.', importance: 'minor' }] };
-      if (me === 'cas') return { stance: 'change', reason: 'Fine, if refunds are watched as well.', findings: [{ text: 'A guided week could push people to pay who later ask for refunds.', importance: 'major', ref: 'R1' }] };
-      return { stance: 'support', reason: 'It is my analysis; the evidence is weak, as it says.', findings: [] };
-    }
-    if (t.includes('Task: round 1 of the meeting on the test design')) {
-      const p = me === 'ana' ? 30 : me === 'ben' ? 45 : 20;
-      const revision = Number((t.match(/", revision (\d+)\./) || [])[1] || 1);
-      if (revision <= blockDesign && me !== 'ben') {
-        return { stance: 'object', reason: 'The copy pushes people to start before they know the price.', findings: [{ text: 'Show the price in the guided version too.', importance: 'major', ref: 'business:R2' }], probability: p, evidence: { kind: 'exp', source: 'experience' } };
-      }
-      return {
-        stance: 'support', reason: 'Guided onboarding often helps, but most tests end without a winner.',
-        findings: me === 'cas' ? [{ text: 'Say the price in the guided version, so nobody is surprised later.', importance: 'minor', ref: 'R2' }] : [],
-        probability: p, evidence: { kind: 'exp', source: 'experience' },
-      };
-    }
-    if (t.includes('Task: seal your forecast in a meeting round')) {
-      return { probability: me === 'ben' ? 45 : 30, reason: 'Most tests end without a winner.', evidence: { kind: 'exp', source: 'experience' } };
-    }
-    if (t.includes('Task: round 2 of the meeting on the')) {
-      const against = /^Yours: entry \S+: against/m.test(t);
-      const theirs = listed(t).find(f => !f.yours);
-      return {
-        stance: against ? 'object' : 'support', agree: theirs ? [theirs.id] : [], moved: 'none',
-        ...(t.includes('Seal your forecast again too') ? { probability: me === 'ben' ? 38 : 28 } : {}),
-      };
-    }
-    if (t.includes('Task: round 2 of the meeting round')) {
-      return { probability: me === 'ben' ? 38 : 28, moved: 'none' };
-    }
-    if (t.includes('Task: answer the findings of the others on your')) {
-      const ids = listed(t).map(f => f.id);
-      if (t.includes('on your test design') && urgentCopy) {
-        return { answers: ids.map(id => ({ finding: id, action: 'kept', note: 'The price shows on the next screen.' })) };
-      }
-      if (t.includes('on your test design')) {
-        return { answers: ids.map(id => ({ finding: id, action: 'changed', note: 'The guided version now shows the price from the start.' })), revise: { hypothesis: 'If new users are guided to make a first plan, with the price shown from the start, then more of them pay. Traffic is a guess.', variants: VERSIONS } };
-      }
-      return { answers: ids.map((id, i) => ({ finding: id, action: i ? 'changed' : 'kept', note: i ? 'The test that follows counts refunds as a guardrail.' : 'Refunds are a guardrail of every test already.' })) };
-    }
-    if (t.includes('Task: revise your test design')) {
+    if (t.includes('draft your own rewrite of the test')) {
       return { hypothesis: 'If new users are guided to make a first plan, with the price shown from the start, then more of them pay. Traffic is a guess.', variants: VERSIONS };
     }
-    if (t.includes('plan the real-world work')) {
-      return { tasks: [
-        { title: 'Build the guided first week', plan: 'Design the day-one flow; test it with two people.', serves: ['business:P1'] },
-        { title: 'Count trials and payments per version', plan: 'Tag each trial with its version; export daily.', serves: ['P1', 'business:R1'] },
-      ] };
+    if (t.includes('Task: vote.')) {
+      const list = drafts(t);
+      const best = list.find(d => /Start with a guided first week|Guided week/.test(d.body)) || list[0];
+      return { votes: { [best.id]: 3 } };
     }
-    if (t.includes('Rewrite the versions so they pass')) {
-      return { variants: VERSIONS };
+    if (t.includes('Task: round 1.')) {
+      return { estimates: agenda(t).map(i => ({ item: i.id, probability: i.top ? FIRST[me] : 10, reason: i.top ? 'Guided onboarding often helps, but most tests end without a winner.' : 'It may matter, but it is the weaker bet.', evidence: { kind: 'exp', source: 'experience' } })) };
     }
-    if (t.includes('ask to launch')) {
-      return { dailySpend: 0, tracking: { cookies: false, consent: false, marketingEmail: false, emailOptIn: false }, audience: { minorsPossible: false }, ai: { customerFacing: false, disclosure: '' }, cancellation: 'same_way', fees: { shown: true } };
+    if (t.includes('Task: the talk.')) {
+      const first = agenda(t)[0].id;
+      if (me === 'ben') return { remarks: [{ text: 'The other draft tests the price, which matters for refunds too.', ...(first !== 'q' ? { about: first } : {}) }] };
+      if (me === 'cas') return { remarks: [{ text: 'Refunds must stay under 5% whichever version wins.', ref: 'R1' }] };
+      return { remarks: [] };
+    }
+    if (t.includes('Task: round 2.')) {
+      const talk = t.slice(t.indexOf('What was said in the talk'));
+      const theirs = [...talk.matchAll(/^- (remark-[0-9a-f]+)\b(?! \(yours\))/gm)].map(m => m[1]);
+      return { estimates: agenda(t).map(i => ({ item: i.id, probability: i.top ? SECOND[me] : 10 })), moved: theirs[0] || 'none' };
+    }
+    if (t.includes('the team asks to launch')) {
+      return { dailySpend: me === 'ben' ? 10 : 0, tracking: { cookies: false, consent: false, marketingEmail: false, emailOptIn: false }, audience: { minorsPossible: false }, ai: { customerFacing: false, disclosure: '' }, cancellation: 'same_way', fees: { shown: true } };
     }
     throw { code: 'invalid_json', message: 'The fake doesn’t know this prompt.', text: t.slice(0, 200) };
   }
