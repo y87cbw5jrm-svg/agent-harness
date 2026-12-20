@@ -13,6 +13,7 @@ import { need, clean, list, OWNER, SYSTEM, TEAM, percent, points, plural, perUni
 import { sampleSize, minDetectable, twoProportion, wilson, normInv, normCdf } from './stats.js';
 import { isRate, meets, formatMetric, parseMetric, REF } from './pve.js';
 import { checkLaunch } from './rules.js';
+import { parseUse } from './ui.js';
 import { STAGES } from './meeting.js';
 
 const IDS = ['A', 'B', 'C', 'D'];
@@ -121,6 +122,7 @@ export class Experiments {
       const out = { id: IDS[i], name, description: clean(v.description, 2000), copy: clean(v.copy, 4000) };
       if (v.price != null) { need(typeof v.price === 'number' && v.price >= 0, 'A price is a number.'); out.price = v.price; out.currency = clean(v.currency, 8) || this.h.policy().currency; }
       if (v.elements && typeof v.elements === 'object') out.elements = v.elements;
+      if (v.ui != null) out.ui = parseUse(v.ui);
       return out;
     });
 
@@ -231,6 +233,8 @@ export class Experiments {
       if (price != null) { need(typeof price === 'number' && price >= 0, 'A price is a number.'); out.price = price; out.currency = clean(v.currency, 8) || old.currency || this.h.policy().currency; }
       const elements = v.elements !== undefined ? v.elements : old.elements;
       if (elements && typeof elements === 'object') out.elements = elements;
+      const ui = v.ui !== undefined ? v.ui : old.ui;
+      if (ui != null) out.ui = parseUse(ui);
       return out;
     });
   }
@@ -302,7 +306,7 @@ export class Experiments {
       const dailySpend = details.dailySpend != null ? Number(details.dailySpend) : 0;
       need(Number.isFinite(dailySpend) && dailySpend >= 0, 'dailySpend is a number of euros a day, 0 or more.');
       const request = this.launchRequest(exp, details);
-      const rules = checkLaunch(request, { stopped: this.h.stopped(), policy: this.h.policy() });
+      const rules = checkLaunch(request, { stopped: this.h.stopped(), policy: this.h.policy(), kits: this.h.pve.uiKits(exp.pve) });
       const gate = this.h.autonomy.gateLaunch(actor, { dailySpend, ruleApprovals: rules.approvals });
       const rewriting = this.h.meeting.openOn('revision', id);
       const blocks = [...new Set([
@@ -351,7 +355,7 @@ export class Experiments {
 
   launchRequest(exp, details) {
     return {
-      variants: exp.variants.map(v => ({ id: v.id, copy: v.copy, price: v.price, currency: v.currency, elements: v.elements })),
+      variants: exp.variants.map(v => ({ id: v.id, copy: v.copy, price: v.price, currency: v.currency, elements: v.elements, ui: v.ui })),
       tracking: details.tracking || {}, audience: details.audience || {}, ai: details.ai || {},
       cancellation: details.cancellation, fees: details.fees,
     };
@@ -375,7 +379,7 @@ export class Experiments {
   approveLaunch(approval) {
     const exp = this.get(approval.subject);
     need(exp.status === 'awaiting_approval', `${exp.id} is ${exp.status}.`, 'conflict');
-    const rules = checkLaunch(approval.payload.details, { stopped: this.h.stopped(), policy: this.h.policy() });
+    const rules = checkLaunch(approval.payload.details, { stopped: this.h.stopped(), policy: this.h.policy(), kits: this.h.pve.uiKits(exp.pve) });
     const spend = this.h.autonomy.gateSpend(OWNER, approval.payload.dailySpend || 0);
     const blocks = [...rules.blocks.map(b => b.message), ...spend.blocks, ...this.dataBlocks(exp)];
     need(!blocks.length, `It can’t launch now: ${blocks.join(' ')}`, 'blocked');

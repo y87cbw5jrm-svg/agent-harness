@@ -10,6 +10,8 @@
    passes, the drafts open together without names, the team votes for one and a second is drawn at
    random, everyone seals the chance that each works, they talk, seal again, and the better one goes
    ahead if the team gives it enough. The demo says who drafted what; the meetings never do.
+   Before anyone designs a page, the team agrees on a UI kit: the libraries every page is built from.
+   From then on every version says what it is built from, and the launch checks hold it to the kit.
    Nothing here is real, so nothing here counts as progress: that takes a real business's profit.
    Real agents connect over MCP and use the same calls (see README). */
 import fs from 'node:fs';
@@ -18,6 +20,7 @@ import { fileURLToPath } from 'node:url';
 import { Harness, OWNER } from '../src/harness.js';
 import { renderReport } from '../src/report.js';
 import { formatMetric } from '../src/pve.js';
+import { checkLaunch } from '../src/rules.js';
 import { seeded, money, plural, and } from '../src/util.js';
 import { normCdf, normInv, median } from '../src/stats.js';
 
@@ -42,6 +45,8 @@ const SEASON = [
   { by: 'ben', title: 'Dark mode', idea: 'A dark theme for evening planning.', truth: { A: 0.058, B: 0.058 } },
   { by: 'cas', title: 'First month for €3', idea: 'Half price for the first month, then €6.', copy: 'Half price for your first month. Offer ends Sunday!', truth: { A: 0.058, B: 0.095 }, prices: { A: 6, B: 3 } },
 ];
+/* What every version in the demo is built from, once the team has agreed on the UI kit. */
+const BUILT = { libraries: ['shadcn/ui', 'Sonner', 'Lucide'], effects: 0 };
 const ADS_PER_DAY = 30;
 /* Visits a day per channel, and the share of them that pays, for people who sign up straight from the
    site, outside the tests. From week 9 a cooking blog links to the planner, and the link stays. */
@@ -447,11 +452,38 @@ export async function runDemo({ out = 'harness-demo', quiet = false, seed = 10, 
   h.approvals.decide(OWNER, waiting.approval, 'approve', 'Yes, start here.');
   say('   The owner approves. The new PvE inherits every binding rate above it as a guardrail.');
 
+  act('Day 1 · Before anyone designs a page: the UI kit');
+  const kitChange = ui => ({ op: 'add', section: 'constraints', item: {
+    text: 'Pages are built from one UI kit, so they look like this business and not like a default design.',
+    check: 'Every version declares what it is built from; the launch checks compare it with the kit.', ui,
+  } });
+  const plainKit = 'shadcn/ui, Sonner, Lucide; effects: Magic UI, at most 1 a page';
+  const plainWhy = 'Left to itself, a model designs every page in the same default look. One accessible foundation, a few specialists and at most one effect a page, named in every prompt, make the pages look like ours.';
+  h.pve.propose('ana', { pve: 'business', change: kitChange(plainKit), reason: plainWhy });
+  h.pve.propose('ben', { pve: 'business', change: kitChange('shadcn/ui, Sonner, Lucide; effects: Magic UI, Aceternity UI, at most 3 a page'), reason: 'Eye-catching pages convert better: leave room for effects.' });
+  h.pve.propose('cas', { pve: 'business', change: kitChange(plainKit), reason: plainWhy });
+  const kitMet = hold('proposal', 'business', {
+    p1: (a, by) => ({ ana: { ana: 0.8, ben: 0.3 }, ben: { ana: 0.6, ben: 0.85 }, cas: { ana: 0.65, ben: 0.35 } })[a][by],
+    why: (a, p) => (p >= 0.5 ? 'A short kit with few effects: the owner is likely to agree.' : 'Three effects a page: the owner is unlikely to agree.'),
+    talk: { cas: [{ text: 'Three effects a page is how pages get a generic look of their own again. One is enough to draw the eye.', about: 'ben' }] },
+    p2: (a, by, p) => (a === 'ben' && by === 'ben' ? 0.6 : p),
+  });
+  const [topKit, drawnKit] = kitMet.agenda;
+  const kitProposal = h.pve.proposal(kitMet.decision.work.id);
+  say('   Before anyone designs a page, the team agrees on the UI kit every page is built from: a constraint in the business PvE.');
+  say(`   ana and cas draft the same kit, so the two merge: ${plainKit}. ben drafts one with room for flash: Magic UI and Aceternity UI, three effects a page.`);
+  say(`   ${kitMet.id}: the shared draft gets ${topKit.votes} votes; ben's, with ${drawnKit.votes}, is drawn at random. In the talk: "${kitMet.remarks[0].text}"`);
+  say(`   ${kitMet.decision.why} A change to the business PvE waits for the owner (${kitProposal.approval}), whose answer scores the forecast.`);
+  h.approvals.decide(OWNER, kitProposal.approval, 'approve', 'Yes: one look for everything.');
+  say(`   The owner approves: ${h.ui().kits.map(k => `${k.ref} ${k.kit}`).join('; ')}. From now on every version says what it is built from, and the launch checks hold it to the kit.`);
+  const shiny = checkLaunch({ variants: [{ id: 'B', ui: { libraries: ['shadcn/ui', 'Aceternity UI'], effects: 3 } }] }, { kits: h.pve.uiKits('trial') });
+  say(`   ben checks a page with three Aceternity effects before anyone builds it: ${shiny.blocks.map(b => b.message).join(' ')}`);
+
   act('Day 1 · Experiment 1: a guided first week');
   const guided = (copy, extra = {}) => ({
     pve: 'trial', title: 'Guided first week', hypothesis: 'A guided first week gets more trial users to a plan, so more pay.',
     analysis: wp.id, explanation: 'E1', objective: 'P1', baseline: 4, mde: 1.5, dailyTraffic: 300,
-    variants: [{ name: 'Current trial', copy: 'Start your free 14-day trial.' }, { name: 'Guided first week', copy }], ...extra,
+    variants: [{ name: 'Current trial', copy: 'Start your free 14-day trial.', ui: BUILT }, { name: 'Guided first week', copy, ui: BUILT }], ...extra,
   });
   try {
     h.experiments.design('ana', guided('Plan your first week in five minutes.', { mde: 0.5 }));
@@ -515,7 +547,7 @@ export async function runDemo({ out = 'harness-demo', quiet = false, seed = 10, 
   h.experiments.design('ben', {
     pve: 'trial', title: 'Price €5 instead of €6', hypothesis: 'A lower price converts more trial users.',
     analysis: wp.id, explanation: 'E2', objective: 'P1', baseline: 5.8, mde: 2, dailyTraffic: 600,
-    variants: [{ name: '€6 a month', price: 6 }, { name: '€5 a month', price: 5 }],
+    variants: [{ name: '€6 a month', price: 6, ui: BUILT }, { name: '€5 a month', price: 5, ui: BUILT }],
   });
   const priceMet = hold('experiment', '', {
     p1: fixed({ ana: 0.3, ben: 0.7, cas: 0.5 }),
@@ -535,8 +567,8 @@ export async function runDemo({ out = 'harness-demo', quiet = false, seed = 10, 
     h.experiments.design(s.by, {
       pve: 'trial', title: s.title, hypothesis: s.idea, objective: 'P1', baseline: 5.8, mde: 2, dailyTraffic: 600,
       variants: [
-        { name: 'Current', copy: 'Start your free 14-day trial.', ...(s.prices ? { price: s.prices.A } : {}) },
-        { name: s.title, copy: s.copy || s.idea, ...(s.prices ? { price: s.prices.B } : {}) },
+        { name: 'Current', copy: 'Start your free 14-day trial.', ui: BUILT, ...(s.prices ? { price: s.prices.A } : {}) },
+        { name: s.title, copy: s.copy || s.idea, ui: BUILT, ...(s.prices ? { price: s.prices.B } : {}) },
       ],
     });
     const meetingId = h.meeting.openOn('experiment', '').id;
@@ -664,6 +696,7 @@ export async function runDemo({ out = 'harness-demo', quiet = false, seed = 10, 
     profit: m.profit,
     growth: h.growth.list().map(g => ({ id: g.id, channel: g.channel, status: g.status, researched: !!g.research, funded: !!g.fundedAt, spent: spentFrom(g.id) })),
     pending: h.approvals.list({ status: 'pending' }).length,
+    ui: h.ui().kits.map(k => `${k.ref} ${k.kit}`),
     meetings,
     events: h.store.eventCount(),
   };

@@ -7,7 +7,10 @@
      again.
    - passAnalysis: n: everyone passes in the first n meetings on an analysis, so nobody drafts anything.
    - urgentCopy: the guided test pushes with false urgency, so the launch checks block it and the team
-     has to rewrite it. */
+     has to rewrite it.
+   - uiKit: the PvE names a UI kit, and every version says what it is built from.
+   - offKit (with uiKit): the guided week is built with an effects library outside the kit, so the
+     launch checks block it and the team rewrites it from the kit. */
 const text = input => (Array.isArray(input) ? input.map(t => t.content).join('\n\n') : String(input));
 
 const DRAFT = {
@@ -24,6 +27,12 @@ const DRAFT = {
   howToCheck: 'Look at the weekly numbers: visits, trials, payments and refunds.',
   currency: 'EUR',
 };
+
+const KIT = { text: 'Pages are built from one UI kit, so they look like this business.', ui: 'shadcn/ui, Sonner, Lucide; effects: Magic UI, at most 1 a page' };
+const IN_KIT = { libraries: ['shadcn/ui', 'Sonner'], effects: 0 };
+const OFF_KIT = { libraries: ['shadcn/ui', 'Aceternity UI'], effects: 2 };
+/* Versions as they are drafted: with what they are built from when the PvE has a UI kit. */
+const built = (versions, ui) => versions.map((v, i) => (ui ? { ...v, ui: i && ui.off ? OFF_KIT : IN_KIT } : v));
 
 const LENS_IDS = ['lindy', 'selection', 'crowds', 'daoist', 'extraction', 'tacit', 'bottlenecks', 'leverage'];
 
@@ -56,25 +65,25 @@ const TASKS = [
   { title: 'Count trials and payments per version', plan: 'Tag each trial with its version; export daily.', serves: ['P1', 'business:R1'] },
 ];
 
-function design(me, urgentCopy) {
+function design(me, urgentCopy, ui) {
   if (me === 'ben') {
     return {
       explanation: 'E2', title: 'The price from day one', hypothesis: 'If the price shows from day one, then fewer people cancel when the trial ends. Traffic is a guess.',
       objective: 'P1', baseline: 8, mde: 4, dailyTraffic: 100, maxDays: 28,
-      variants: [
+      variants: built([
         { name: 'Control', description: 'The app as it is', copy: 'Plan your week in minutes.' },
         { name: 'Price shown', description: 'The price on every trial screen', copy: 'Plan your week in minutes. €6 a month after the 14-day trial.' },
-      ],
+      ], ui && { off: false }),
       tasks: [{ title: 'Show the price on the trial screens', serves: ['business:P1'] }],
     };
   }
   return {
     explanation: 'E1', title: 'A guided first week', hypothesis: 'If new users are guided to make a first plan, then more of them pay, because the habit forms early. Traffic is a guess.',
     objective: 'P1', baseline: 8, mde: 4, dailyTraffic: 100, maxDays: 28,
-    variants: [
+    variants: built([
       { name: 'Control', description: 'The app as it is', copy: 'Plan your week in minutes.' },
       { name: 'Guided week', description: 'A guided first plan on day one', copy: urgentCopy ? 'Hurry: make your first plan now. This offer ends tonight.' : 'Make your first plan now: it takes three minutes.' },
-    ],
+    ], ui),
     tasks: TASKS,
   };
 }
@@ -96,7 +105,8 @@ function agenda(t) {
 const FIRST = { ana: 35, ben: 45, cas: 20 };
 const SECOND = { ana: 33, ben: 38, cas: 30 };
 
-export function fakeClaude({ lensMissing = false, passAnalysis = 0, urgentCopy = false } = {}) {
+export function fakeClaude({ lensMissing = false, passAnalysis = 0, urgentCopy = false, uiKit = false, offKit = false } = {}) {
+  const ui = uiKit ? { off: offKit } : null;
   let analyses = 0;
   const analysisCalls = {};
   const calls = [];
@@ -110,7 +120,7 @@ export function fakeClaude({ lensMissing = false, passAnalysis = 0, urgentCopy =
       /* Turns alternate and end with the owner's, so the owner has spoken once more than Claude. */
       const owner = Array.isArray(input) ? input.filter(x => x.role === 'assistant').length + 1 : 1;
       if (owner <= 1) return { reply: 'Who is it for, and how do people pay?', ready: false, language: 'English', pve: { title: 'Weekly meal planner', deliver: { deliverable: 'A meal-planning app' } } };
-      return { reply: 'Here is the PvE: honest marketing, refunds under 5%, ads at most €150 a day, and more trial users paying. Do you agree?', ready: true, language: 'English', pve: DRAFT };
+      return { reply: 'Here is the PvE: honest marketing, refunds under 5%, ads at most €150 a day, and more trial users paying. Do you agree?', ready: true, language: 'English', pve: uiKit ? { ...DRAFT, constraints: [...DRAFT.constraints, KIT] } : DRAFT };
     }
     if (t.includes('Wicked Problems analysis')) {
       const refusedBefore = t.includes('refused by the harness');
@@ -122,10 +132,10 @@ export function fakeClaude({ lensMissing = false, passAnalysis = 0, urgentCopy =
     }
     if (t.includes('design one A/B test')) {
       if (me === 'cas') return { pass: true };
-      return design(me, urgentCopy);
+      return design(me, urgentCopy, ui);
     }
     if (t.includes('draft your own rewrite of the test')) {
-      return { hypothesis: 'If new users are guided to make a first plan, with the price shown from the start, then more of them pay. Traffic is a guess.', variants: VERSIONS };
+      return { hypothesis: 'If new users are guided to make a first plan, with the price shown from the start, then more of them pay. Traffic is a guess.', variants: built(VERSIONS, ui && { off: false }) };
     }
     if (t.includes('Task: vote.')) {
       const list = drafts(t);

@@ -13,6 +13,7 @@ import { Growth, GROWTH } from './growth.js';
 import { Autonomy, Spend, DEFAULT_POLICY, ALWAYS_OWNER } from './autonomy.js';
 import { Approvals } from './approvals.js';
 import { checkLaunch } from './rules.js';
+import { ADVICE, catalog, formatKit } from './ui.js';
 
 export { HarnessError, OWNER, SYSTEM, TEAM, DEFAULT_POLICY, ALWAYS_OWNER, SOURCE_KINDS, FRESH_DAYS, GROWTH, checkLaunch };
 
@@ -283,6 +284,24 @@ export class Harness {
     return this.store.tx(() => ({ expired: this.experiments.expire(), growth: this.growth.check() }));
   }
 
+  /** The UI kits that bind pages for a PvE (or the business), how to build from them, and, to draft or
+      change a kit, a starting list of libraries by role (always given when the PvE has no kit). */
+  ui(pve, { withCatalog = false } = {}) {
+    const kits = this.pve.uiKits(clean(pve, 40) || null).map(k => ({
+      ref: k.ref, text: k.text, kit: formatKit(k.kit), libraries: k.kit.libraries, effects: k.kit.effects, maxEffects: k.kit.maxEffects,
+    }));
+    const out = { kits, advice: ADVICE };
+    if (!kits.length) out.none = 'The PvE has no UI kit yet. Before anyone designs a page, the team drafts one as a change to the PvE: a constraint with a UI kit.';
+    if (withCatalog || !kits.length) out.catalog = catalog();
+    return out;
+  }
+
+  /** The kits in a line each, for status. */
+  uiSummary() {
+    const kits = this.pve.uiKits(null);
+    return kits.length ? { kits: kits.map(k => `${k.ref}: ${formatKit(k.kit)}`) } : { kits: [], note: 'No UI kit in the PvE yet: draft one as a PvE change before anyone designs a page.' };
+  }
+
   status(actor) {
     this.requireActor(actor);
     this.tick();
@@ -304,6 +323,7 @@ export class Harness {
       },
       sources: this.data.sources().map(s => ({ id: s.id, kind: s.kind, status: s.status, provides: s.provides, lastImport: s.lastImport, fresh: s.fresh })),
       pves: this.pve.list(),
+      ui: this.uiSummary(),
       gaps: trace.summary,
       openFindings: findings,
       experiments,

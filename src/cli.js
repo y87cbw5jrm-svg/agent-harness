@@ -5,6 +5,7 @@ import { parseArgs } from 'node:util';
 import { Harness, HarnessError, OWNER, SOURCE_KINDS } from './harness.js';
 import { renderReport } from './report.js';
 import { formatMetric } from './pve.js';
+import { formatKit } from './ui.js';
 import { WORK, EVIDENCE_KINDS } from './meeting.js';
 import { money, plural, and, TEAM } from './util.js';
 
@@ -21,6 +22,7 @@ The PvE
   harness pve import <file.md> --id business   import a PvE (the …-pve.md that Systems Engineering downloads works)
   harness pve import <file.md> --id <id> --parent <id> --kind funnel
   harness pve list | show <id> | export <id> [--out file.md] | history <id> | trace
+  harness ui [<pve>] [--catalog]               the UI kit pages are built from, what agents are told, libraries by role
 
 Real-world data: only this counts as progress, and profit is the gold standard
   harness source add <id> --kind <kind> --provides a,b [--note "…"]
@@ -92,6 +94,7 @@ function statusText(s) {
     lines.push(`  ${a.agent.padEnd(10)} ${String(a.model).padEnd(10)} ${r.resolved} scored, sealed skill ${skill(r.skill)}`);
   }
   lines.push('', `PvEs: ${s.pves.map(p => `${p.id} v${p.version}${p.parent ? ` (below ${p.parent})` : ''}`).join(', ') || 'none yet'}`);
+  if (s.pves.length) lines.push(`UI kit: ${s.ui.kits.join('; ') || 'none yet. Pages get one before anyone designs them: see harness ui'}`);
   lines.push(`Gaps: ${s.gaps.noWork} with no work, ${s.gaps.noCheck} without a check, ${s.gaps.untraced} untraced, ${s.gaps.failing} failing`);
   lines.push(`Experiments: ${s.experiments.map(e => `${e.id} ${e.status} "${e.title}"`).join('; ') || 'none open'}`);
   lines.push(`Meetings open: ${s.meetings.length ? '' : 'none'}`);
@@ -219,7 +222,23 @@ function pveText(doc) {
       lines.push(`  ${it.id}  ${it.text}`);
       if (it.check) lines.push(`      check: ${it.check}`);
       if (it.metric) lines.push(`      metric: ${formatMetric(it.metric)}`);
+      if (it.ui) lines.push(`      UI kit: ${formatKit(it.ui)}`);
       if (it.serves) lines.push(`      serves: ${it.serves.join(', ')}`);
+    }
+  }
+  return lines.join('\n');
+}
+
+function uiText(r) {
+  const lines = [];
+  if (r.kits.length) for (const k of r.kits) lines.push(`${k.ref}  ${k.text}`, `      UI kit: ${k.kit}`);
+  else lines.push(r.none, 'In the PvE, it is a constraint with a line like:', '  UI kit — shadcn/ui, Sonner, Lucide; effects: Magic UI, at most 1 a page');
+  lines.push('', 'What the agents are told before they design anything:', ...r.advice.map(x => `  - ${x}`));
+  if (r.catalog) {
+    lines.push('', 'Libraries by role: a starting list, not binding. Check licence, upkeep and fit before choosing.');
+    for (const g of r.catalog) {
+      lines.push(`  ${g.role}: ${g.about}`);
+      for (const l of g.libraries) lines.push(`    ${l.name.padEnd(16)} ${l.for} ${l.url}`);
     }
   }
   return lines.join('\n');
@@ -233,6 +252,7 @@ export async function run(argv) {
       id: { type: 'string' }, kind: { type: 'string' }, parent: { type: 'string' }, note: { type: 'string' },
       source: { type: 'string' }, provides: { type: 'string' }, days: { type: 'string' },
       out: { type: 'string' }, agent: { type: 'string' }, force: { type: 'boolean' }, limit: { type: 'string' },
+      catalog: { type: 'boolean' },
       help: { type: 'boolean', short: 'h' },
     },
   });
@@ -301,6 +321,11 @@ export async function run(argv) {
           show(o.json ? t : [`${t.summary.items} items. Gaps: ${t.summary.noWork} no work, ${t.summary.noCheck} no check, ${t.summary.untraced} untraced, ${t.summary.failing} failing.`,
             ...t.gaps.map(g => `  ${g.ref.padEnd(16)} ${g.gaps.join(', ').padEnd(20)} ${g.text}`)].join('\n'), o.json);
         } else throw new HarnessError('invalid', 'harness pve import | list | show | export | history | trace');
+        break;
+      }
+      case 'ui': {
+        const r = h.ui(a, { withCatalog: !!o.catalog });
+        show(o.json ? r : uiText(r), o.json);
         break;
       }
       case 'source': {

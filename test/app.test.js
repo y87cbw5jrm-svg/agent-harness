@@ -216,6 +216,27 @@ test('copy the launch checks block is rewritten in a meeting of the team, and fo
   assert.match(ask.calls.find(c => c.includes('draft your own rewrite of the test')), /The launch checks blocked it:\n- Version B uses "offer ends"/);
 });
 
+test('a version built outside the UI kit is rewritten from the kit in a meeting of the team', async () => {
+  const { h, ask } = await working({ uiKit: true, offKit: true });
+  assert.match(ask.calls[0], /a UI kit: one constraint, with "ui", names the UI libraries every page customers see is built from/, 'the interview proposes a kit');
+  assert.deepEqual(h.pve.uiKits('business').map(k => k.ref), ['business:C2']);
+  await run(h, ask);
+  const designed = ask.calls.find(c => c.includes('design one A/B test'));
+  assert.match(designed, /The UI kit every page is built from, binding: business:C2 shadcn\/ui, Sonner, Lucide; effects: Magic UI, at most 1 a page\./);
+  assert.match(designed, /"ui": \{"libraries": \["shadcn\/ui","Sonner"\], "effects": 0\}/, 'the agents are shown how to declare it');
+  connect(h);
+  const r = await run(h, ask);
+  assert.deepEqual(r.done.map(d => d.kind), ['launch', 'draft', 'estimate', 'talk', 'reestimate', 'launch']);
+  assert.equal(r.done[0].title, 'The launch checks blocked exp-1');
+  const rewrite = ask.calls.find(c => c.includes('draft your own rewrite of the test'));
+  assert.match(rewrite, /- Version B uses Aceternity UI, which isn’t in the UI kit \(business:C2: shadcn\/ui, Sonner, Lucide; effects: Magic UI, at most 1 a page\)\. Build it from the kit, or draft a change to the PvE that adds it\./);
+  assert.match(rewrite, /- Version B uses 2 effects; the UI kit allows 1 a page \(business:C2\)\./);
+  assert.match(rewrite, /B Guided week: .* Built from: shadcn\/ui, Aceternity UI, with 2 effects\./);
+  const exp = h.experiments.get('exp-1');
+  assert.equal(exp.status, 'awaiting_approval', 'built from the kit, it waits for the owner’s approval');
+  assert.deepEqual(exp.variants.map(v => v.ui), [{ libraries: ['shadcn/ui', 'Sonner'], effects: 0 }, { libraries: ['shadcn/ui', 'Sonner'], effects: 0 }]);
+});
+
 test('a blocked launch waits until the owner lets the team try again', async () => {
   const { h, ask } = await working();
   await run(h, ask);

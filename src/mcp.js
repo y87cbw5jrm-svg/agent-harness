@@ -57,10 +57,14 @@ How to work:
 4. Once the team has picked an analysis, draft the test of the first explanation in its test order. The team's
    pick becomes the team's test, and its meeting seals everyone's forecast before results exist. Results stay
    hidden until the planned sample, and the test decides itself as the owner's data comes in.
-5. Never try to get around a check or a meeting. If a launch is blocked, fix the cause: draft a rewrite of the
+5. Before you design anything customers see, read ui_kit and build from the kit in the PvE: name its libraries
+   and the components you want in your prompt, keep effects within its limit, and declare on every version what
+   it is built from (ui). Left to itself, a model designs every page in the same default look. With no kit in
+   the PvE yet, draft one as a PvE change first.
+6. Never try to get around a check or a meeting. If a launch is blocked, fix the cause: draft a rewrite of the
    test. If you think a requirement is wrong, draft a change and say why; relaxing a requirement is always the
    owner's decision.
-6. Report honestly. In a meeting, give your own judgment and your evidence, not what you expect the others to
+7. Report honestly. In a meeting, give your own judgment and your evidence, not what you expect the others to
    say. Give evidence for every check, use not_run when you didn't run one, and never say a person tested or
    approved something unless they did.
 
@@ -71,10 +75,15 @@ PvEs below the business PvE without waiting for the owner. Rates and probabiliti
 
 const ref = z.string().describe('An item reference: <pve>:<id>, like business:R1');
 const metricText = z.string().describe('A limit, like "refunds/paid <= 5%" (requirements, constraints), or a goal, like "paid/trial: increase" (preferences)');
+const kitShape = z.union([
+  z.string(),
+  z.object({ libraries: z.array(z.string()), effects: z.array(z.string()).optional(), maxEffects: z.number().int().optional() }),
+]);
 const item = z.object({
   text: z.string().optional(),
   check: z.string().optional().describe('How to check the requirement'),
   metric: metricText.nullable().optional(),
+  ui: kitShape.nullable().optional().describe('Constraints only: the UI kit pages are built from, like "shadcn/ui, Sonner, Lucide; effects: Magic UI, at most 1 a page". null removes it.'),
   serves: z.array(ref).optional().describe('Which items above this one it serves'),
 });
 const evidence = z.object({
@@ -90,6 +99,10 @@ const elements = z.object({
   preselectedAddOns: z.boolean().optional(),
   hiddenFees: z.boolean().optional(),
 }).describe('What the page does, declared honestly. The checks read these.');
+const uiUse = z.object({
+  libraries: z.array(z.string()).describe('Every UI library the page is built from, like ["shadcn/ui", "Sonner"]'),
+  effects: z.number().int().min(0).optional().describe('How many effects (finished, animated pieces) the page uses'),
+}).describe('What the page is built from, declared honestly. With a UI kit in the PvE, the launch checks hold it to the kit.');
 const version = z.object({
   name: z.string(),
   description: z.string().optional(),
@@ -97,6 +110,7 @@ const version = z.object({
   price: z.number().optional(),
   currency: z.string().optional(),
   elements: elements.optional(),
+  ui: uiUse.optional(),
 });
 const launchShape = {
   tracking: z.object({ cookies: z.boolean().optional(), consent: z.boolean().optional(), marketingEmail: z.boolean().optional(), emailOptIn: z.boolean().optional() }).optional(),
@@ -329,9 +343,16 @@ export function createServer(h, agentId) {
     ({ growth }) => (growth ? h.growth.view(h.growth.get(growth)) : { growth: h.growth.list().map(g => h.growth.view(g)), channels: h.growth.channels() }), read);
 
   tool('launch_check', 'Check a page before launch',
-    'Runs the launch checks on versions without launching anything.',
-    { versions: z.array(version.extend({ id: z.string().optional() })), ...launchShape },
-    ({ versions, ...rest }) => checkLaunch({ variants: versions.map((v, i) => ({ id: v.id || 'ABCD'[i], ...v })), ...rest }, { stopped: h.stopped(), policy: h.policy() }), read);
+    'Runs the launch checks on versions without launching anything, including the UI kit in the PvE.',
+    { versions: z.array(version.extend({ id: z.string().optional() })), ...launchShape,
+      pve: z.string().optional().describe('The PvE the page serves: its UI kits and those above it apply. Without it, the business PvE’s.') },
+    ({ versions, pve, ...rest }) => checkLaunch({ variants: versions.map((v, i) => ({ id: v.id || 'ABCD'[i], ...v })), ...rest }, { stopped: h.stopped(), policy: h.policy(), kits: h.pve.uiKits(pve || null) }), read);
+
+  tool('ui_kit', 'Before you design anything',
+    'The UI kit the PvE binds pages to: the libraries every page is built from, the libraries for effects and how many effects a page may use, with how to build from it. Read it before you design anything customers see. With no kit, or with catalog, it also lists well-known libraries by role, to draft a kit from: a starting list, not binding.',
+    { pve: z.string().optional().describe('The PvE the page serves: its kits and those above it apply. Without it, the business PvE’s.'),
+      catalog: z.boolean().optional().describe('Also list well-known libraries by role') },
+    ({ pve, catalog }) => h.ui(pve, { withCatalog: !!catalog }), read);
 
   tool('spend_request', 'Ask to spend money',
     'Draft a request to spend an amount today on something that serves an item in the PvE. Your draft is sealed in the team’s meeting on spending, where every agent drafts its own; the team picks one and goes ahead if it gives it at least even odds of earning back more than it costs. Then: within the team’s daily limit and the business budget it is granted; above the limit it waits for the owner. With growth, the money comes from that growth’s fund instead of the team’s limit. A grant covers the day it is granted.',

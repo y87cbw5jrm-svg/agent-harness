@@ -23,8 +23,9 @@ test('the demo runs a season and tells the intended story', async () => {
     assert.ok(blog.researched && blog.funded && blog.spent > 0, 'researched first, then funded from its extra profit and spent from');
     assert.ok(s.records.cas.skill < 0, 'hedging near 50% scores worse than the best fixed guess');
     assert.ok(s.records.cas.skillAfterReveal > s.records.cas.skill, 'hedging, then moving toward the evidence, only helps after the talk');
-    assert.deepEqual(s.meetings, { onWork: 25, wentAhead: 24, notAhead: 1, cancelled: 2, scored: 15, drafts: 30, merged: 2, drawnWon: 1 },
-      'every piece of work had a meeting: one draft turned down, two drafts merged, and once the draft drawn at random won');
+    assert.deepEqual(s.ui, ['business:C3 shadcn/ui, Sonner, Lucide; effects: Magic UI, at most 1 a page'], 'the team agreed on a UI kit before anyone designed a page');
+    assert.deepEqual(s.meetings, { onWork: 26, wentAhead: 25, notAhead: 1, cancelled: 2, scored: 16, drafts: 33, merged: 3, drawnWon: 1 },
+      'every piece of work had a meeting: one draft turned down, three drafts merged, and once the draft drawn at random won');
     assert.ok(s.events > 150);
     assert.ok(fs.existsSync(path.join(dir, 'report.html')));
   } finally {

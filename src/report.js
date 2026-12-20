@@ -3,6 +3,7 @@
    experiments, the team's meetings, findings and recent activity. */
 import { OWNER, TEAM, money, perUnit, plural, and } from './util.js';
 import { formatMetric } from './pve.js';
+import { formatKit } from './ui.js';
 import { EVIDENCE_KINDS, STAGES } from './meeting.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -140,7 +141,7 @@ export function renderReport(h) {
     const items = (section, label) => doc[section].length ? `<p class="sub" style="margin-top:12px">${label}</p>${doc[section].map(it => {
       const gaps = gapsOf.get(`${doc.id}:${it.id}`) || [];
       return `<div class="item"><span class="id">${esc(it.id)}</span>${esc(it.text)} ${gaps.map(g => badge(...GAP[g])).join('')}
-        ${it.check ? `<div class="sub">Check: ${esc(it.check)}</div>` : ''}${it.metric ? `<div class="sub">Metric: <code>${esc(formatMetric(it.metric))}</code></div>` : ''}
+        ${it.check ? `<div class="sub">Check: ${esc(it.check)}</div>` : ''}${it.metric ? `<div class="sub">Metric: <code>${esc(formatMetric(it.metric))}</code></div>` : ''}${it.ui ? `<div class="sub">UI kit: <code>${esc(formatKit(it.ui))}</code></div>` : ''}
         ${it.serves ? `<div class="sub">Serves ${it.serves.map(esc).join(', ')}</div>` : ''}</div>`;
     }).join('')}` : '';
     return `<div class="${depth ? 'indent' : ''}"><div class="card"><h3>${esc(doc.title)}</h3>

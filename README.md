@@ -32,6 +32,9 @@ Around these sit the parts a business needs:
 - **Launch checks.** False urgency, confirmshaming, pre-ticked boxes, hidden fees, hard cancelling,
   tracking without consent, and an AI that doesn't say it is one are blocked. Different prices for
   different people, and anything that may reach minors, go to the owner.
+- **A UI kit.** Before anyone designs a page, the team agrees on the UI libraries every page is built
+  from, and it becomes a constraint in the PvE. Every version says what it is built from, and the launch
+  checks block a version built from anything else. See [UI kit](#ui-kit).
 - **Organic growth.** Rows can say which channel people came from. When an organic channel rises
   clearly, the harness flags it, the team researches it, and then part of the extra profit it brings in
   is set aside to make it grow more.
@@ -56,7 +59,9 @@ The demo runs a simulated meal-planning business for about four months, with thr
 carefully, ben is overconfident and cas always hedges near 50%. The owner connects four sources
 (analytics, payments, ads, web) and the simulated customers reach the harness through them, one import a
 day. It shows an agent refused when it tries to add numbers itself, two competing Wicked Problems
-analyses and the meeting that picks one, a PvE for the trial funnel, an underpowered draft refused, a
+analyses and the meeting that picks one, a PvE for the trial funnel, the UI kit the team agrees on
+before anyone designs a page (two identical drafts merge, and a page built outside it is blocked), an
+underpowered draft refused, a
 draft with false scarcity that loses its meeting to the draft drawn at random, a price test the owner
 refuses, a guardrail stopping a test that caused refunds, the stop button, a half-price offer whose copy
 the launch checks block and the team rewrites, and which gets more people to pay but makes less money and
@@ -73,12 +78,13 @@ harness's own rule, none of it is progress. Real agents connect over MCP and mak
 An app in Claude, for an owner who starts with nothing but an idea:
 
 1. **You describe the business.** Claude asks one question at a time and drafts the PvE beside the
-   conversation. The harness checks each draft and says what still stands in the way; you agree when it
+   conversation, with the UI kit your pages will be built from. The harness checks each draft and says what still stands in the way; you agree when it
    says what you want. Changing it later makes a new version.
 2. **Three agents run on Claude, as a team.** ana, ben and cas have no roles, and none of them owns a
    piece of work.
 3. **Every decision is a meeting of all three**, run like the Meeting app: the Wicked Problems analysis,
-   the A/B test design with its tasks, and a rewrite of copy the launch checks block. Each drafts its own
+   the A/B test design with its tasks, and a rewrite of a version the launch checks block, for its copy
+   or for a page built outside the UI kit. Each drafts its own
    version in private, or passes. The drafts open together without names and everyone votes; the draft
    with the most votes and one drawn at random go on the agenda. Each estimates the chance that each
    works, they talk about the gap, estimate again, and the team goes ahead with the one it gives the
@@ -230,6 +236,37 @@ ad spend into a growth fund.
 `harness growth` shows what was flagged, the research and the funds; agents see the same with the
 `growth` tool, and the report has a section for it.
 
+## UI kit
+
+Left to itself, a model designs every page from the same defaults, and people learn to recognise that
+look as made by AI. The advice of the video "Watch This Before you Design Anything with Claude (UI
+Libraries)", and of articles on the same subject, is to choose real UI libraries first and name them in
+every prompt: one accessible foundation, a few specialists for the jobs it does badly, and effects in
+moderation, since too many of them give the pages a generic look of their own.
+
+The harness makes that choice binding. A UI kit is a constraint in the PvE, with a `UI kit` line:
+
+```markdown
+- [C3] Pages are built from one UI kit, so they look like this business and not like a default design.
+  Check — Every version declares what it is built from; the launch checks compare it with the kit.
+  UI kit — shadcn/ui, Sonner, Lucide; effects: Magic UI, at most 1 a page
+```
+
+- **The team agrees on it** like any other change to the PvE: in a meeting, where every agent drafts its
+  own kit or passes, and the owner approves it. A kit that allows more than before (a library added, more
+  effects a page, the kit removed) relaxes a constraint, so it is always the owner's call.
+- **Every version says what it is built from**: `"ui": { "libraries": ["shadcn/ui", "Sonner"], "effects":
+  0 }`. Left out, `effects` counts each effects library it uses as one.
+- **The launch checks hold it to the kit.** They block a version that doesn't say what it is built from
+  (`ui_undeclared`), one that uses a library outside the kit (`ui_off_kit`), and one with more effects than
+  the kit allows a page (`ui_effects`). A test meets the kit of its own PvE and of every PvE above it.
+- **Agents read it first.** `ui_kit` gives the kits, the advice, and while there is no kit yet a
+  catalog to draft one from: foundations (shadcn/ui, Radix UI, Base UI, React Aria), complete kits
+  (daisyUI, HeroUI, Mantine, Ant Design), specialists (Sonner, cmdk, Embla Carousel, TanStack Table,
+  Recharts, React Hook Form, Lucide) and effects (Magic UI, Aceternity UI, React Bits). A kit can name
+  any library; the catalog is only a place to start. The owner sees it with `harness ui`, and `harness
+  status` shows the kit or says that there is none yet.
+
 ## Meetings
 
 Nobody owns a piece of work. Every analysis, test design, rewrite of a test, PvE change, spending request
@@ -306,6 +343,7 @@ what the team may do alone, and what waits for it. Its tools:
 | Work | `task_create`, `task_complete` (drafts the report), `tasks` |
 | Understanding | `understand_guide`, `understand_save`, `understand_get`, `findings`, `finding_add` |
 | Meetings | `meeting_get`, `meeting_draft` (or pass), `meeting_vote`, `meeting_estimate`, `meeting_talk`, `meeting_reestimate`, `meeting_open` (a forecast question of its own), `track_record` |
+| Pages | `ui_kit` (before designing anything customers see) |
 | A/B tests | `experiment_design`, `experiment_revise`, `experiment_launch`, `experiment_assign`, `experiment_get`, `launch_check` |
 | Real-world data, read only | `money`, `sources` |
 | Organic growth, read only | `growth` |
@@ -321,6 +359,7 @@ harness import <file> --source <id>     rows from a source: CSV, JSON or JSON Li
 harness money [--days 28]               money in and out per week, and profit
 harness growth [<id>]                   organic growth: what was flagged, the research, the funds
 harness channel list | <name> organic|paid   which channels count as organic: only these are watched
+harness ui [<pve>] [--catalog]          the UI kit pages are built from, and the advice
 harness approvals                       the queue
 harness approve <id> [--note "…"]       or: harness reject <id> --note "…"
 harness meetings | meeting <id>         the team's meetings: drafts, votes, estimates, talk, decisions
@@ -404,6 +443,9 @@ model is involved, so the numbers measure the harness's rules. In short, from
 - **The launch checks read the copy and what the launch declares.** They catch common dark patterns in
   English and Dutch; they can't prove that a page is honest. A declared deadline or stock count is taken
   at its word, after the owner confirms it. They are not legal advice.
+- **The UI kit checks read what a version declares.** They can't see the page: a version that says it is
+  built from the kit and isn't gets through, and so does a page that uses the kit's libraries badly.
+  The catalog is a snapshot from December 2026 and will go out of date.
 - **Guardrails are checked on fewer people than the objective.** Refunds per payment are measured on the
   paying customers, about 250 per version in a test of 3,780 trial users each. At that size, a version
   with 4.5% refunds is blocked by a 5% limit in 3 of 10 tests it should win, and one with 8% gets
@@ -458,6 +500,7 @@ src/data.js           real-world data: sources, imports, money
 src/growth.js         organic growth: weekly judgment, research, funds
 src/experiments.js    A/B tests: design, launch, guardrails, profit, decision
 src/rules.js          launch checks
+src/ui.js             UI kits: reading and checking them, the catalog of libraries, the advice
 src/autonomy.js       levels, spending, budget
 src/tasks.js          work and its checks
 src/approvals.js      the owner's queue

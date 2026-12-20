@@ -32,8 +32,8 @@ test('every agent gets the same tools, acting as itself', async () => {
   const ana = await connect(h, 'ana');
   try {
     const { tools } = await ana.listTools();
-    assert.equal(tools.length, 31);
-    for (const name of ['status', 'pve_get', 'pve_propose', 'meeting_get', 'meeting_draft', 'meeting_vote', 'meeting_estimate', 'meeting_talk', 'meeting_reestimate', 'meeting_open', 'track_record', 'understand_save', 'experiment_design', 'experiment_revise', 'experiment_launch', 'spend_request', 'task_complete', 'money', 'sources', 'growth']) {
+    assert.equal(tools.length, 32);
+    for (const name of ['status', 'pve_get', 'pve_propose', 'ui_kit', 'launch_check', 'meeting_get', 'meeting_draft', 'meeting_vote', 'meeting_estimate', 'meeting_talk', 'meeting_reestimate', 'meeting_open', 'track_record', 'understand_save', 'experiment_design', 'experiment_revise', 'experiment_launch', 'spend_request', 'task_complete', 'money', 'sources', 'growth']) {
       assert.ok(tools.some(t => t.name === name), name);
     }
     assert.ok(!tools.some(t => /approve|stop|resolve|close|cancel|cap/.test(t.name)), 'the owner’s decisions are not tools');
@@ -45,6 +45,19 @@ test('every agent gets the same tools, acting as itself', async () => {
     assert.match(instructions, /Research it first: no money moves until the team has\npicked an analysis that answers its finding/);
     assert.match(instructions, /Nobody here owns a piece of work: the team does, and every agent is responsible for all of it\./);
     assert.match(instructions, /Draft: every agent seals its own draft of the work, or passes/);
+    assert.match(instructions, /Before you design anything customers see, read ui_kit and build from the kit in the PvE/);
+
+    // Before anyone designs a page: the kit, or how to draft one.
+    const none = (await call(ana, 'ui_kit')).value;
+    assert.deepEqual(none.kits, []);
+    assert.equal(none.catalog.length, 4);
+    const kitted = await call(ana, 'pve_propose', { pve: 'business', change: { op: 'add', section: 'constraints', item: { text: 'Pages are built from one UI kit.', ui: 'shadcn/ui, Sonner; effects: Magic UI' } }, reason: 'One look for the business.' });
+    assert.equal(kitted.error, false);
+    assert.equal(kitted.value.state, 'draft', 'a kit is a change to the PvE: the team decides it in a meeting');
+    h.pve.importMarkdown(OWNER, h.pve.markdown('business').replace('## Preferences among acceptable results', '- [C3] Pages are built from one UI kit.\n  UI kit — shadcn/ui, Sonner; effects: Magic UI, at most 1 a page\n\n## Preferences among acceptable results'), { id: 'business' });
+    assert.deepEqual((await call(ana, 'ui_kit')).value.kits.map(k => k.kit), ['shadcn/ui, Sonner; effects: Magic UI, at most 1 a page']);
+    const page = await call(ana, 'launch_check', { versions: [{ name: 'Control', ui: { libraries: ['shadcn/ui'] } }, { name: 'Shiny', ui: { libraries: ['shadcn/ui', 'Aceternity UI'], effects: 2 } }] });
+    assert.deepEqual(page.value.blocks.map(b => `${b.variant} ${b.code}`), ['B ui_off_kit', 'B ui_effects']);
     assert.deepEqual((await call(ana, 'growth')).value, { growth: [], channels: [] });
     assert.ok(!tools.some(t => /channel/.test(t.name)), 'only the owner says which channels are organic');
     const money = await call(ana, 'money', { days: 14 });

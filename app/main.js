@@ -6,6 +6,7 @@ import { Harness, OWNER, SOURCE_KINDS } from '../src/harness.js';
 import { MemoryStore } from '../src/store-memory.js';
 import { money } from '../src/util.js';
 import { formatMetric } from '../src/pve.js';
+import { formatKit } from '../src/ui.js';
 import { appState, startBusiness, interviewTurn, agree, reopen, run, nextStep, describe, todo, retryLaunch, retryWork, looseDoc, checkDraft } from './agents.js';
 import { WORK, STAGES } from '../src/meeting.js';
 import { Saver, SaveConflict } from './persist.js';
@@ -166,7 +167,7 @@ function watchList() {
 function pveHtml(doc, { draft = false, head = true } = {}) {
   if (!doc) return '<h2>PvE</h2><p class="mut">Claude drafts it here as you answer.</p>';
   const items = (title, list, prefix) => (list.length ? `<h3>${title}</h3>${list.map(x => `<div class="item"><span class="id">${esc(x.id || prefix)}</span>${esc(x.text)}
-    ${x.check ? `<div class="small mut">Check: ${esc(x.check)}</div>` : ''}${x.metric ? `<div><span class="chip">${esc(typeof x.metric === 'object' ? formatMetric(x.metric) : x.metric)}</span></div>` : ''}</div>`).join('')}` : '');
+    ${x.check ? `<div class="small mut">Check: ${esc(x.check)}</div>` : ''}${x.metric ? `<div><span class="chip">${esc(typeof x.metric === 'object' ? formatMetric(x.metric) : x.metric)}</span></div>` : ''}${x.ui ? `<div class="small">UI kit: <span class="chip">${esc(typeof x.ui === 'object' ? formatKit(x.ui) : x.ui)}</span></div>` : ''}</div>`).join('')}` : '');
   const d = doc.deliver || {};
   return `${head ? `<h2>${draft ? 'Draft PvE' : 'PvE'}</h2>` : ''}
     <h3>${esc(doc.title || 'Untitled')}</h3>

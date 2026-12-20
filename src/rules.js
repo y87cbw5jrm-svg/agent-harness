@@ -1,7 +1,9 @@
 /* Checks before anything reaches customers. Blocks can't be overridden: fix the page. Approvals go to
    the owner. The checks catch common problems in the copy and in what the launch declares; they can't
-   prove that a page is honest, so the declared fields matter (deadline, stock, consent, cancellation). */
+   prove that a page is honest, so the declared fields matter (deadline, stock, consent, cancellation,
+   and the UI libraries a version is built from, which a UI kit in the PvE binds: see ui.js). */
 import { filled } from './util.js';
+import { checkUi } from './ui.js';
 
 const URGENCY = [
   /\bonly\s+\d+\s+(?:left|spots?|seats?|places?|items?|available|remaining)\b/i,
@@ -37,12 +39,16 @@ export const RULES = [
   ['unclear_ai_disclosure', 'block', 'The AI disclosure says plainly that it is an AI.'],
   ['price_difference', 'approve', 'Different prices for different people need the owner.'],
   ['minors', 'approve', 'Anything that may reach minors is reviewed by the owner.'],
+  ['ui_undeclared', 'block', 'With a UI kit in the PvE, every version says what it is built from.'],
+  ['ui_off_kit', 'block', 'Pages are built from the UI kit in the PvE.'],
+  ['ui_effects', 'block', 'A page uses no more effects than the UI kit allows.'],
 ];
 
-/** request: { variants: [{ id, copy, price, currency, elements: { countdown, deadline, stock, preChecked, preselectedAddOns, hiddenFees } }],
+/** request: { variants: [{ id, copy, price, currency, elements: { countdown, deadline, stock, preChecked, preselectedAddOns, hiddenFees },
+                             ui: { libraries, effects } }],
                tracking: { cookies, consent, marketingEmail, emailOptIn }, audience: { minorsPossible },
                ai: { customerFacing, disclosure }, cancellation: 'same_way' | 'harder', fees: { shown } }
-    context: { stopped, policy: { allowPriceTests } } */
+    context: { stopped, policy: { allowPriceTests }, kits: [{ ref, kit }] (the UI kits that apply) } */
 export function checkLaunch(request = {}, context = {}) {
   const blocks = [];
   const approvals = [];
@@ -66,6 +72,7 @@ export function checkLaunch(request = {}, context = {}) {
     if (el.preselectedAddOns) add(blocks, 'sneaking', `Version ${v.id}: nothing may be added to the order that the customer didn’t choose.`, v.id);
     if (el.hiddenFees) add(blocks, 'hidden_fees', `Version ${v.id}: mandatory fees must be shown with the price.`, v.id);
   }
+  for (const b of checkUi(variants, context.kits || [])) add(blocks, b.code, b.message, b.variant);
   if (request.fees && request.fees.shown === false) add(blocks, 'hidden_fees', 'Mandatory fees must be shown with the price.');
   const priced = variants.filter(v => v.price != null);
   if (priced.length > 1 && new Set(priced.map(v => `${Number(v.price)} ${v.currency || ''}`)).size > 1

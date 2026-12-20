@@ -7,6 +7,7 @@
    The owner writes PvEs. Agents propose changes. Whether a proposal applies at once or waits for
    the owner depends on what it does (see classifyChange) and on the agent's level (autonomy.js). */
 import { fail, need, clean, list, DOC_ID, OWNER, TEAM } from './util.js';
+import { parseKit, formatKit, kitChange } from './ui.js';
 
 export const SECTIONS = ['requirements', 'constraints', 'preferences'];
 export const PREFIX = { requirements: 'R', constraints: 'C', preferences: 'P' };
@@ -99,6 +100,10 @@ function normalizeItem(raw, section) {
   if (section !== 'preferences') item.check = clean(raw.check, 1000);
   const metric = parseMetric(raw.metric, section);
   if (metric) item.metric = metric;
+  if (raw.ui != null && raw.ui !== '') {
+    need(section === 'constraints', `A UI kit is a constraint: put it under constraints, not ${section}.`);
+    item.ui = parseKit(raw.ui);
+  }
   const serves = list(raw.serves).map(s => clean(s, 80)).filter(Boolean);
   for (const s of serves) need(REF.test(s), `"${s}" isn't a reference. Write it like business:R1.`);
   if (serves.length) item.serves = [...new Set(serves)];
@@ -187,7 +192,7 @@ export function applyChange(doc, change) {
       } else {
         need(change.item && typeof change.item === 'object', 'An update needs an item with the fields to change.');
         const merged = { ...items[i] };
-        for (const key of ['text', 'check', 'metric', 'serves']) if (key in change.item) merged[key] = change.item[key];
+        for (const key of ['text', 'check', 'metric', 'ui', 'serves']) if (key in change.item) merged[key] = change.item[key];
         items[i] = merged;
       }
     }
@@ -205,7 +210,7 @@ function keep(doc) {
 
 /** What a change does, which decides who may make it:
     tighten   – adds a binding item, adds a check or metric, or makes a limit stricter
-    relax     – removes, rewords or loosens a binding item
+    relax     – removes, rewords or loosens a binding item (a UI kit that allows more is looser)
     objective – changes a preference: what agents try to improve
     scope     – changes the title, request, deliverable, direction or how to check
     create    – a new PvE below an existing one */
@@ -230,6 +235,7 @@ export function classifyChange(doc, change) {
       if (!stricter) return 'relax';
     }
   }
+  if (kitChange(before.ui, after.ui) === 'relax') return 'relax';
   return 'tighten';
 }
 
@@ -255,7 +261,7 @@ const DELIVER_LABELS = {
   'deliverable': 'deliverable', 'eventual deliverable': 'deliverable',
   'intended audience': 'audience', 'intended outcome': 'outcome',
 };
-const KEYED = /^(Check|Metric|Serves)\s+[—–-]\s+(.*)$/;
+const KEYED = /^(Check|Metric|Serves|UI kit)\s+[—–-]\s+(.*)$/;
 const TAG = /^\[([RCP]\d+)\]\s*/;
 
 function splitDash(s) {
@@ -287,6 +293,7 @@ function parseItem(entry) {
     const [, key, value] = keyed;
     if (key === 'Check') item.check = value;
     else if (key === 'Metric') item.metric = value;
+    else if (key === 'UI kit') item.ui = value;
     else item.serves = value.split(/[,\s]+/).filter(Boolean);
   }
   if (extra.length) item.text = [item.text, ...extra].join('\n');
@@ -386,6 +393,7 @@ export function toMarkdown(doc) {
     const lines = [];
     if (item.check) lines.push(`${pad}Check — ${item.check}`);
     if (item.metric) lines.push(`${pad}Metric — ${formatMetric(item.metric)}`);
+    if (item.ui) lines.push(`${pad}UI kit — ${formatKit(item.ui)}`);
     if (item.serves && item.serves.length) lines.push(`${pad}Serves — ${item.serves.join(', ')}`);
     return lines;
   };
@@ -466,6 +474,19 @@ export class Pve {
     for (const doc of [this.get(id), ...this.ancestors(id)]) {
       for (const section of ['requirements', 'constraints']) {
         for (const item of doc[section]) out.push({ ref: `${doc.id}:${item.id}`, section, item, doc: doc.id });
+      }
+    }
+    return out;
+  }
+
+  /** The binding UI kits that apply to pages for a PvE: its own and those above it, as
+      [{ ref, text, kit }]. Without a PvE, those of every PvE at the top. */
+  uiKits(id) {
+    const ids = id ? [id] : this.all().filter(d => !d.parent).map(d => d.id);
+    const out = [];
+    for (const pid of ids) {
+      for (const b of this.bindingFor(pid)) {
+        if (b.item.ui && !out.some(k => k.ref === b.ref)) out.push({ ref: b.ref, text: b.item.text, kit: b.item.ui });
       }
     }
     return out;
@@ -684,14 +705,20 @@ function mergeSeq(a = {}, b = {}) {
   return out;
 }
 
+/** ", with UI kit: …" for a change that sets one. */
+function kitText(item) {
+  if (!item || item.ui == null || item.ui === '') return '';
+  try { return `, with UI kit: ${formatKit(parseKit(item.ui))}`; } catch { return ''; }
+}
+
 export function describeChange(change, doc, cls) {
   const where = doc ? doc.id : '';
   switch (change.op) {
     case 'create': return `Create PvE "${change.doc && change.doc.id}" below ${where} (${cls}).`;
     case 'set': return `Change ${change.field} of ${where} (${cls}).`;
-    case 'add': return `Add to ${where} ${change.section}: "${clean(change.item && change.item.text, 120)}" (${cls}).`;
+    case 'add': return `Add to ${where} ${change.section}: "${clean(change.item && change.item.text, 120)}"${kitText(change.item)} (${cls}).`;
     case 'remove': return `Remove ${where}:${change.id} (${cls}).`;
-    case 'update': return `Update ${where}:${change.id} (${cls}).`;
+    case 'update': return `Update ${where}:${change.id}${kitText(change.item)} (${cls}).`;
     default: return `Change ${where}.`;
   }
 }

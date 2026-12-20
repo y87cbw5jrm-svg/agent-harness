@@ -19,12 +19,14 @@ import { normalizeDoc, toMarkdown, formatMetric, isRate } from '../src/pve.js';
 import { LENSES } from '../src/lenses.js';
 import { METHOD } from '../src/understand.js';
 import { RULES } from '../src/rules.js';
+import { formatKit, parseKit } from '../src/ui.js';
 import { WORK, VOTES, MAX_REMARKS, EVIDENCE_KINDS } from '../src/meeting.js';
 
 export const AGENTS = ['ana', 'ben', 'cas'];
 const ACTIVE = ['draft', 'awaiting_approval', 'running', 'paused'];
-const COPY_RULES = new Set(['fake_urgency', 'urgency_minors', 'confirmshaming', 'pre_checked', 'sneaking', 'hidden_fees']);
-/* How often the team rewrites a test whose copy the launch checks blocked, before the owner decides. */
+/* Blocks a rewrite of the versions can fix: their copy, what they declare, or the UI they are built from. */
+const REWRITE_RULES = new Set(['fake_urgency', 'urgency_minors', 'confirmshaming', 'pre_checked', 'sneaking', 'hidden_fees', 'ui_undeclared', 'ui_off_kit', 'ui_effects']);
+/* How often the team rewrites a test whose versions the launch checks blocked, before the owner decides. */
 export const REWRITES = 2;
 /* How many meetings in a row on the same decision may end without going ahead before the owner decides. */
 export const MISSES = 2;
@@ -57,11 +59,12 @@ export function startBusiness(h, prompt) {
 
 const INTERVIEW = `You help the owner of a business write its programme of requirements (PvE, "programma van eisen" in Systems Engineering). Three AI agents will run parts of the business inside a harness that enforces this PvE: every task, experiment and euro must serve an item in it, binding items can't be broken, and only real-world data from the owner's own sources counts as progress, with profit as the gold standard.
 
-Interview the owner, one short question at a time, until the PvE is clear enough to agree on. Ask what matters most first: what they sell and to whom, how people pay and how much, what must never happen (refunds, complaints, dishonest marketing, legal limits), the budget, what to improve first, and the numbers they know today (visitors, trials, buyers a day). When they don't know, offer a sensible default and say it is one. Never invent facts about their business.
+Interview the owner, one short question at a time, until the PvE is clear enough to agree on. Ask what matters most first: what they sell and to whom, how people pay and how much, what must never happen (refunds, complaints, dishonest marketing, legal limits), the budget, what to improve first, and the numbers they know today (visitors, trials, buyers a day). Near the end, propose the UI kit the pages are built from. When they don't know, offer a sensible default and say it is one. Never invent facts about their business.
 
 The PvE has:
 - requirements: binding. Each has text, a check (how anyone can tell it holds) and, where it can be counted, a metric limit.
 - constraints: fixed limits, like the budget or the price. A metric where it is a number.
+- a UI kit: one constraint, with "ui", names the UI libraries every page customers see is built from. Left to itself, a model designs every page in the same default look; built from real libraries, named in every prompt, the pages look like this business. One foundation (like shadcn/ui, Radix UI or Base UI) or one complete kit (like daisyUI or Mantine), specialists for jobs it lacks (like Sonner for toasts or Lucide for icons) and, if any, libraries for effects with how many a page may use, written like "shadcn/ui, Sonner, Lucide; effects: Magic UI, at most 1 a page". Effects sparingly. Propose one that fits the business and its audience, and say it is a default the owner can change.
 - preferences: what to improve among acceptable results. Each has a metric with a goal. The agents test these.
 - direction: decisions the owner made in this interview, as a question and their answer.
 - deliver: the deliverable, the audience and the outcome.
@@ -77,7 +80,7 @@ const DRAFT_SHAPE = `{"reply": "your next message to the owner", "ready": false,
   "deliver": {"deliverable": "...", "audience": "...", "outcome": "..."},
   "direction": [{"label": "a question you asked", "value": "the owner's answer"}],
   "requirements": [{"text": "...", "check": "...", "metric": "refunds/paid <= 5%"}],
-  "constraints": [{"text": "...", "metric": "daily_spend <= 150"}],
+  "constraints": [{"text": "...", "metric": "daily_spend <= 150"}, {"text": "Pages are built from one UI kit, so they look like this business", "ui": "shadcn/ui, Sonner, Lucide; effects: Magic UI, at most 1 a page"}],
   "preferences": [{"text": "...", "metric": "paid/trial: increase"}],
   "howToCheck": "...", "currency": "EUR"}}`;
 
@@ -196,7 +199,22 @@ function known(h) {
 const pveText = h => toMarkdown(h.pve.root());
 
 function versionsText(variants) {
-  return variants.map((v, i) => `${v.id || 'ABCD'[i]}${i ? '' : ' (control)'} ${v.name}: ${v.description || ''}${v.copy ? ` Copy: "${v.copy}"` : ''}`).join('\n');
+  const built = u => (u && Array.isArray(u.libraries) ? ` Built from: ${u.libraries.join(', ')}${u.effects ? `, with ${plural(u.effects, 'effect')}` : ''}.` : '');
+  return variants.map((v, i) => `${v.id || 'ABCD'[i]}${i ? '' : ' (control)'} ${v.name}: ${v.description || ''}${v.copy ? ` Copy: "${v.copy}"` : ''}${built(v.ui)}`).join('\n');
+}
+
+/** The UI kit the pages are built from, for the prompts that design versions: '' without one. */
+function kitRules(h) {
+  const kits = h.pve.uiKits(h.pve.root().id);
+  if (!kits.length) return '';
+  return `The UI kit every page is built from, binding: ${kits.map(k => `${k.ref} ${formatKit(k.kit)}`).join('; ')}. Each version says what it is built from in "ui": {"libraries": [...], "effects": 0}, from the kit only and with no more effects than it allows; the launch checks hold it to the kit. Build every version from the same kit unless the look is what the test is about. Whoever builds a version names these libraries and the components in their prompt.`;
+}
+
+/** A version in the JSON the prompts ask for: with "ui" when the PvE has a UI kit. */
+function versionShape(h, name = '...', description = '...', copy = '...') {
+  const kits = h.pve.uiKits(h.pve.root().id);
+  const ui = kits.length ? `, "ui": {"libraries": ${JSON.stringify(kits[0].kit.libraries.slice(0, 2))}, "effects": 0}` : '';
+  return `{"name": "${name}", "description": "${description}", "copy": "${copy}"${ui}}`;
 }
 
 /** A draft in full, for the agents who vote on it and estimate it. */
@@ -347,7 +365,7 @@ ${PASS}`,
       `Rules:
 - Test one explanation that hasn't been tested yet; the first in the test order unless you have a reason. Name it in "explanation".
 - Two versions. The first is the control: what runs now or, for a new business, the plainest honest version.
-- Copy is what customers read. Honest: no false urgency or scarcity, no shaming the way to say no, the full price shown.
+- Copy is what customers read. Honest: no false urgency or scarcity, no shaming the way to say no, the full price shown.${kitRules(h) ? `\n- ${kitRules(h)}` : ''}
 - The numbers are your best estimates from the PvE and what the owner said. Say in the hypothesis which ones are guesses.
 - baseline: the objective's rate today, in percent (4 means 4%).
 - mde: the smallest change worth detecting, in percentage points (2 means from 4% to 6%).
@@ -356,7 +374,7 @@ ${PASS}`,
 - tasks: two to four pieces of real-world work the test needs, for the owner or a person they choose, since the agents can't act outside the harness: building version B, showing each person the same version every time (the harness assigns a version to every person id), counting what the test needs per version and day, and bringing those numbers into the harness with payments per person. Each serves PvE items, like business:R1 or business:P1.`,
       `Reply with only one JSON object:
 {"explanation": "E1", "title": "...", "hypothesis": "If ..., then ..., because ...", "objective": "P1",
- "variants": [{"name": "Control", "description": "what it is", "copy": "what customers read"}, {"name": "...", "description": "...", "copy": "..."}],
+ "variants": [${versionShape(h, 'Control', 'what it is', 'what customers read')}, ${versionShape(h)}],
  "baseline": 4, "mde": 2, "dailyTraffic": 40, "maxDays": 28,
  "tasks": [{"title": "...", "plan": "short steps", "serves": ["business:P1"]}]}
 ${PASS}`,
@@ -372,7 +390,8 @@ ${PASS}`,
       `The launch rules:\n${RULES.map(([code, kind2, text]) => `- ${code} (${kind2 === 'block' ? 'blocks' : 'needs the owner'}): ${text}`).join('\n')}`,
       ...tail,
       'Copy is what customers read. Honest: no false urgency or scarcity, no shaming the way to say no, the full price shown.',
-      `Reply with only one JSON object: {"hypothesis": "...", "variants": [{"name": "...", "description": "...", "copy": "..."}]} with all ${exp.variants.length} versions, in order.\n${PASS}`,
+      kitRules(h),
+      `Reply with only one JSON object: {"hypothesis": "...", "variants": [${versionShape(h)}]} with all ${exp.variants.length} versions, in order.\n${PASS}`,
     ].filter(Boolean).join('\n\n');
   }
   return [...head, `Task: this meeting decides a ${WORK[kind] || kind}, which the agents in this app don't draft. Reply {"pass": true}.`].join('\n\n');
@@ -575,7 +594,7 @@ const stuck = (h, app, kind, subject) => misses(h, kind, subject) >= MISSES + (a
 /** A launch the checks blocked, unless the owner let the team try again since. */
 function blockedLaunch(app, e) {
   if (!e.blocked || (app.launch[e.id] && app.launch[e.id].retried === e.blocked.at)) return null;
-  return { reasons: e.blocked.reasons, copy: (e.blocked.rules || []).some(c => COPY_RULES.has(c)) };
+  return { reasons: e.blocked.reasons, copy: (e.blocked.rules || []).some(c => REWRITE_RULES.has(c)) };
 }
 
 const rewritesLeft = (h, app, id) => REWRITES + ((app.launch[id] && app.launch[id].extra) || 0) - meetingsOn(h, 'revision', id).length;
@@ -789,7 +808,8 @@ export function retryWork(h, key) {
 export function looseDoc(draft) {
   const d = coerceDraft(draft);
   const metric = m => (m && typeof m === 'object' ? formatMetric(m) : clean(m, 120));
-  const items = (list, prefix) => list.map((x, i) => ({ id: clean(x.id, 6) || `${prefix}${i + 1}`, text: clean(x.text, 1000), check: clean(x.check, 1000), metric: metric(x.metric) }));
+  const kit = k => { if (k == null || k === '') return ''; try { return formatKit(parseKit(k)); } catch { return typeof k === 'string' ? clean(k, 300) : ''; } };
+  const items = (list, prefix) => list.map((x, i) => ({ id: clean(x.id, 6) || `${prefix}${i + 1}`, text: clean(x.text, 1000), check: clean(x.check, 1000), metric: metric(x.metric), ui: kit(x.ui) }));
   const deliver = d.deliver && typeof d.deliver === 'object' ? d.deliver : {};
   return {
     title: clean(d.title, 200), request: clean(d.request, 2000),

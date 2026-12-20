@@ -26,6 +26,20 @@ test('the owner’s command line, end to end', () => {
     assert.match(status.out, /The team: level 0 New\. 0 answers scored, skill –\. Alone: 0 EUR a day: everything waits for you\./);
     assert.match(status.out, /Agents \(their own records; the team earns the level\):\n {2}ana +claude +0 scored, sealed skill –/);
     assert.match(run('pve', 'show', 'business').out, /R1 {2}People who pay stay glad they did\.\n {6}check: .*\n {6}metric: refunds\/paid <= 5%/);
+    assert.match(status.out, /\nUI kit: none yet\. Pages get one before anyone designs them: see harness ui\n/);
+    const noKit = run('ui').out;
+    assert.match(noKit, /^The PvE has no UI kit yet\./);
+    assert.match(noKit, /\n {2}UI kit — shadcn\/ui, Sonner, Lucide; effects: Magic UI, at most 1 a page\n/, 'how to write one');
+    assert.match(noKit, /\n {2}foundation: .*\n {4}shadcn\/ui +Components copied into your own code/, 'with the starting list');
+    fs.writeFileSync(path.join(dir, 'kit.pve.md'), fs.readFileSync(path.join(ROOT, 'examples', 'business.pve.md'), 'utf8')
+      .replace('## Preferences among acceptable results', '- [C3] Pages are built from one UI kit.\n  UI kit — daisyUI, Lucide\n\n## Preferences among acceptable results'));
+    assert.match(run('pve', 'import', 'kit.pve.md', '--id', 'business').out, /3 requirements, 3 constraints/);
+    assert.match(run('pve', 'show', 'business').out, /C3 {2}Pages are built from one UI kit\.\n {6}UI kit: daisyUI, Lucide/);
+    assert.match(run('ui').out, /^business:C3 {2}Pages are built from one UI kit\.\n {6}UI kit: daisyUI, Lucide\n\nWhat the agents are told before they design anything:\n {2}- Before you design anything/);
+    assert.doesNotMatch(run('ui').out, /foundation:/, 'the list only when asked for');
+    assert.match(run('ui', '--catalog').out, /\n {2}effects: .*\n {4}Magic UI/);
+    assert.match(run('status').out, /\nUI kit: business:C3: daisyUI, Lucide\n/);
+    assert.match(run('ui', 'nope').err, /There is no PvE "nope"/);
     assert.equal(run('policy', 'set', 'launchLevel', '2').code, 0);
     assert.match(run('policy', 'set', 'nonsense', '1').err, /Unknown policy setting/);
     assert.match(run('stop', 'Checking refunds').out, /Stopped/i);
