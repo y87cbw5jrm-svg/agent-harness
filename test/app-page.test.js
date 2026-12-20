@@ -262,10 +262,11 @@ test('the app page: a prompt, the PvE interview, the agents at work, data, and a
 });
 
 test('the app page: a decision the team can’t settle waits for the owner, who lets the team meet on it again', { skip: !chromium && 'Playwright isn’t installed' }, async () => {
-  const { page, url, problems, close } = await open({ passAnalysis: 2 });
+  const { page, url, problems, close } = await open({ passAnalysis: 2, uiKit: true });
   try {
     const text = sel => page.locator(sel).innerText();
     await agreedBusiness(page, url);
+    assert.match(await text('#pve'), /Pages are built from one UI kit[\s\S]*UI kit: shadcn\/ui Sonner Lucide\s+Effects, at most 1 a page: Magic UI/, 'the PvE shows the kit the pages are built from');
     await page.evaluate(() => { window.__delay = 5; });
     await page.click('button[data-act=run]');
     await page.locator('#runbar', { hasText: 'You decide' }).waitFor({ timeout: 30000 });
@@ -283,6 +284,8 @@ test('the app page: a decision the team can’t settle waits for the owner, who 
     await page.click('button[data-act=run]');
     await page.locator('#runbar', { hasText: 'waiting for you' }).waitFor({ timeout: 30000 });
     assert.match(await text('#todo'), /Connect your data for exp-1/);
+    assert.equal((await text('#tests')).match(/Built from shadcn\/ui Sonner/g).length, 2, 'each version says what it is built from');
+    await shooter(page)('kit');
     assert.match(await page.locator('#meetings').textContent(), /Went ahead\s*Test design\s*round-4[\s\S]*Went ahead\s*Analysis\s*round-3/);
     assert.deepEqual(problems, [], 'no errors in the console');
   } finally {

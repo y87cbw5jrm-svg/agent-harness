@@ -6,13 +6,26 @@ import { Harness, OWNER, SOURCE_KINDS } from '../src/harness.js';
 import { MemoryStore } from '../src/store-memory.js';
 import { money } from '../src/util.js';
 import { formatMetric } from '../src/pve.js';
-import { formatKit } from '../src/ui.js';
+import { parseKit } from '../src/ui.js';
 import { appState, startBusiness, interviewTurn, agree, reopen, run, nextStep, describe, todo, retryLaunch, retryWork, looseDoc, checkDraft } from './agents.js';
 import { WORK, STAGES } from '../src/meeting.js';
 import { Saver, SaveConflict } from './persist.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+/* One chip per library, so a kit wraps inside a narrow panel. */
+const chips = xs => xs.map(x => `<span class="chip">${esc(x)}</span>`).join(' ');
+function kitHtml(ui) {
+  let kit = null;
+  try { kit = parseKit(ui); } catch { /* a draft the interview hasn't settled: show it as written */ }
+  if (!kit) return `<div class="small">UI kit: ${esc(typeof ui === 'string' ? ui : JSON.stringify(ui))}</div>`;
+  return `<div class="small">UI kit: ${chips(kit.libraries)}</div>${kit.effects.length ? `<div class="small">Effects, at most ${kit.maxEffects} a page: ${chips(kit.effects)}</div>` : ''}`;
+}
+/* What a version says it is built from. */
+function builtHtml(ui) {
+  if (!ui || !Array.isArray(ui.libraries) || !ui.libraries.length) return '';
+  return `<div class="small">Built from ${chips(ui.libraries)}${ui.effects ? ` with ${ui.effects === 1 ? '1 effect' : `${ui.effects} effects`}` : ''}</div>`;
+}
 const clock = () => new Date().toISOString();
 const when = iso => { const d = new Date(iso); return Number.isFinite(d.getTime()) ? d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : ''; };
 const NAMES = { ana: 'ana', ben: 'ben', cas: 'cas', owner: 'You', team: 'The team', system: 'Harness' };
@@ -167,7 +180,7 @@ function watchList() {
 function pveHtml(doc, { draft = false, head = true } = {}) {
   if (!doc) return '<h2>PvE</h2><p class="mut">Claude drafts it here as you answer.</p>';
   const items = (title, list, prefix) => (list.length ? `<h3>${title}</h3>${list.map(x => `<div class="item"><span class="id">${esc(x.id || prefix)}</span>${esc(x.text)}
-    ${x.check ? `<div class="small mut">Check: ${esc(x.check)}</div>` : ''}${x.metric ? `<div><span class="chip">${esc(typeof x.metric === 'object' ? formatMetric(x.metric) : x.metric)}</span></div>` : ''}${x.ui ? `<div class="small">UI kit: <span class="chip">${esc(typeof x.ui === 'object' ? formatKit(x.ui) : x.ui)}</span></div>` : ''}</div>`).join('')}` : '');
+    ${x.check ? `<div class="small mut">Check: ${esc(x.check)}</div>` : ''}${x.metric ? `<div><span class="chip">${esc(typeof x.metric === 'object' ? formatMetric(x.metric) : x.metric)}</span></div>` : ''}${x.ui ? kitHtml(x.ui) : ''}</div>`).join('')}` : '');
   const d = doc.deliver || {};
   return `${head ? `<h2>${draft ? 'Draft PvE' : 'PvE'}</h2>` : ''}
     <h3>${esc(doc.title || 'Untitled')}</h3>
@@ -286,7 +299,7 @@ function renderTests() {
     const m = v.meeting;
     return `<div class="card"><p><span class="state">${esc(e.status.replace('_', ' '))}</span><b>${esc(e.title)}</b> <span class="small mut">${esc(e.id)}</span></p>
       <p class="small">${esc(e.hypothesis)}</p>
-      ${e.variants.map((x, i) => `<div class="item"><span class="id">${esc(x.id)}</span><b>${esc(x.name)}</b>${i ? '' : ' <span class="small mut">control</span>'}<div class="small">${esc(x.description)}</div>${x.copy ? `<div class="small mut">“${esc(x.copy)}”</div>` : ''}</div>`).join('')}
+      ${e.variants.map((x, i) => `<div class="item"><span class="id">${esc(x.id)}</span><b>${esc(x.name)}</b>${i ? '' : ' <span class="small mut">control</span>'}<div class="small">${esc(x.description)}</div>${x.copy ? `<div class="small mut">“${esc(x.copy)}”</div>` : ''}${builtHtml(x.ui)}</div>`).join('')}
       <p class="small">Improves <span class="chip">${esc(v.objective.metric)}</span> · guarded by ${v.guardrails.map(g => `<span class="chip">${esc(g.metric)}</span>`).join('') || 'nothing'}</p>
       <p class="small mut">${v.design.perVersion.toLocaleString()} per version, to see a change of ${v.design.smallestChange} points from ${v.design.baseline}%: about ${v.design.days} days at ${v.design.dailyTraffic} a day.</p>
       ${v.progress ? `<p class="small">${v.progress.map(p => `${esc(p.version)}: ${p.units.toLocaleString()} of ${p.planned.toLocaleString()} (${p.done}%)`).join(' · ')}</p>` : ''}
