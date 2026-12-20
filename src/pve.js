@@ -517,6 +517,7 @@ export class Pve {
     store.put('pve', doc.id, saved, at);
     store.saveVersion(doc.id, saved.version, saved, at, actor, note || '');
     this.h.log(actor, previous ? 'pve.changed' : 'pve.created', doc.id, { version: saved.version, note: note || '' });
+    this.h.seatTeam();
     return saved;
   }
 

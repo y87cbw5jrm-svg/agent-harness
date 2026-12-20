@@ -12,6 +12,8 @@
    ahead if the team gives it enough. The demo says who drafted what; the meetings never do.
    Before anyone designs a page, the team agrees on a UI kit: the libraries every page is built from.
    From then on every version says what it is built from, and the launch checks hold it to the kit.
+   The team has one agent for every €50 of the daily budget: a fourth agent, dex, waits for a seat all
+   season, and joins when the owner raises the budget at the end.
    Nothing here is real, so nothing here counts as progress: that takes a real business's profit.
    Real agents connect over MCP and use the same calls (see README). */
 import fs from 'node:fs';
@@ -359,6 +361,8 @@ export async function runDemo({ out = 'harness-demo', quiet = false, seed = 10, 
   const business = h.pve.importMarkdown(OWNER, fs.readFileSync(path.join(here, 'business.pve.md'), 'utf8'), { id: 'business' });
   say('   Workspace "Weekly meal planner". A team of three agents: ana (claude), ben (gpt), cas (qwen). The team starts at level 0.');
   say(`   Business PvE imported from a Systems Engineering file: ${business.requirements.length} requirements, ${business.constraints.length} constraints, ${business.preferences.length} preferences.`);
+  const dex = h.addAgent(OWNER, 'dex', { model: 'claude' });
+  say(`   The owner adds a fourth agent, dex (claude). ${h.seats().why} So dex ${dex.status === 'waiting' ? 'waits for a seat' : 'joins at once'}.`);
   say('   Nobody owns a piece of work: every analysis, test, PvE change, spending request and task report is decided in a meeting of all three.');
   say('   The agents differ on purpose: ana forecasts carefully, ben is overconfident, cas always hedges near 50%.');
 
@@ -685,6 +689,12 @@ export async function runDemo({ out = 'harness-demo', quiet = false, seed = 10, 
   say(`   Waiting for the owner: ${h.approvals.list({ status: 'pending' }).map(x => `${x.id} (${x.summary})`).join(', ') || 'nothing'}.`);
   say(`   ${h.store.eventCount()} events in the append-only log.`);
 
+  act('After the season · A bigger budget seats a bigger team');
+  h.pve.propose(OWNER, { pve: 'business', reason: 'The season paid for itself: more room for ads.', change: { op: 'update', section: 'constraints', id: 'C1', item: { text: 'Advertising costs at most €200 a day.', metric: 'daily_spend <= 200' } } });
+  const seats = h.teamSeats();
+  say(`   The season paid for itself, so the owner raises the advertising budget to €200 a day. ${h.seats().why}`);
+  say(`   dex, who waited all season, takes the new seat. From the next meeting on, the team is ${and(seats.active)}.`);
+
   const reportPath = path.join(out, 'report.html');
   fs.writeFileSync(reportPath, renderReport(h));
   say(`\nThe owner's view: ${reportPath}`);
@@ -697,6 +707,7 @@ export async function runDemo({ out = 'harness-demo', quiet = false, seed = 10, 
     growth: h.growth.list().map(g => ({ id: g.id, channel: g.channel, status: g.status, researched: !!g.research, funded: !!g.fundedAt, spent: spentFrom(g.id) })),
     pending: h.approvals.list({ status: 'pending' }).length,
     ui: h.ui().kits.map(k => `${k.ref} ${k.kit}`),
+    seats,
     meetings,
     events: h.store.eventCount(),
   };

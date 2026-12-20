@@ -19,6 +19,8 @@ function track(h, n, forecasts, { from = 0, outcome = i => (i % 2 ? 'no' : 'yes'
 
 test('the team earns its level with sealed answers that beat the best fixed guess', () => {
   const { h } = workspace({ agents: ['ana', 'ben', 'cas', 'dan'] });
+  h.setPolicy(OWNER, { team: { perAgent: 30 } });
+  assert.equal(h.teamSeats().active.length, 4, 'at one agent for every 30 EUR, the budget of 150 EUR seats all four');
   assert.equal(h.autonomy.team().level, 0);
   // ben is confidently wrong and dan always says 50%; the team's answer, the median, still tells yes from no.
   const agents = { ana: [90, 10], ben: [10, 90], cas: [80, 20], dan: [50, 50] };

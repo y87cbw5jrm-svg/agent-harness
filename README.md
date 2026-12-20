@@ -38,6 +38,9 @@ Around these sit the parts a business needs:
 - **Organic growth.** Rows can say which channel people came from. When an organic channel rises
   clearly, the harness flags it, the team researches it, and then part of the extra profit it brings in
   is set aside to make it grow more.
+- **A team the size of its budget.** The team has one agent for every €50 of the daily budget in the
+  PvE, at least three and at most twelve. Agents beyond that wait for a seat, in the order they were
+  added, and join when the budget grows or a seat frees up. See [The team's size](#the-teams-size).
 - **Earned autonomy.** The team's level comes from its answers in meetings: how many were scored, and
   how surely they beat the best fixed guess. The level decides what the team may launch, spend and change
   without asking.
@@ -56,7 +59,8 @@ npm run bench     # simulations that measure the harness's rules, about six minu
 ```
 
 The demo runs a simulated meal-planning business for about four months, with three scripted agents: ana forecasts
-carefully, ben is overconfident and cas always hedges near 50%. The owner connects four sources
+carefully, ben is overconfident and cas always hedges near 50%. A fourth, dex, waits for a seat all season:
+the budget of €150 a day pays for three, and dex joins when the owner raises it to €200 at the end. The owner connects four sources
 (analytics, payments, ads, web) and the simulated customers reach the harness through them, one import a
 day. It shows an agent refused when it tries to add numbers itself, two competing Wicked Problems
 analyses and the meeting that picks one, a PvE for the trial funnel, the UI kit the team agrees on
@@ -80,9 +84,11 @@ An app in Claude, for an owner who starts with nothing but an idea:
 1. **You describe the business.** Claude asks one question at a time and drafts the PvE beside the
    conversation, with the UI kit your pages will be built from. The harness checks each draft and says what still stands in the way; you agree when it
    says what you want. Changing it later makes a new version.
-2. **Three agents run on Claude, as a team.** ana, ben and cas have no roles, and none of them owns a
-   piece of work.
-3. **Every decision is a meeting of all three**, run like the Meeting app: the Wicked Problems analysis,
+2. **A team of agents runs on Claude**: one for every €50 of the daily budget in the PvE, at least three
+   and at most twelve, named ana, ben, cas, dex and so on as they join. They have no roles, and none of
+   them owns a piece of work. Agree on a new budget and the team follows: more agents join, or the last
+   to join wait for a seat.
+3. **Every decision is a meeting of all of them**, run like the Meeting app: the Wicked Problems analysis,
    the A/B test design with its tasks, and a rewrite of a version the launch checks block, for its copy
    or for a page built outside the UI kit. Each drafts its own
    version in private, or passes. The drafts open together without names and everyone votes; the draft
@@ -125,6 +131,24 @@ harness status
 another one. [examples/business.pve.md](examples/business.pve.md) shows the PvE format, including
 metrics: `refunds/paid <= 5%` is a limit, `paid/trial: increase` is a goal, and `daily_spend <= 150` is
 the business budget.
+
+## The team's size
+
+The team grows with the business's budget: one agent for every €50 of the daily budget in the PvE (the
+strictest `daily_spend` limit), at least three, so every meeting has more than two voices, and at most
+twelve.
+Without a budget in the PvE the team has three. The owner changes the numbers with `harness policy set
+team '{"perAgent": 50, "min": 3, "max": 12}'`; any part left out stays as it was.
+
+- **Seats go in the order agents were added.** An agent added to a full team waits for a seat. Suspending
+  an agent gives its seat to the first one waiting; reactivating it gives it its place in line back, so
+  the agent added last waits again.
+- **A new budget seats the team again.** Raising it seats the agents waiting, in order; lowering it sends
+  the agents added last back to wait. Meetings that are open go on without an agent that lost its seat,
+  and an agent that gets one takes part from the next meeting.
+- **A waiting agent can connect, but can't act.** Its MCP server starts, and every call says it is
+  waiting and why, until it has a seat. `harness status`, `harness agent list` and the report show the
+  seats, who waits and what is free.
 
 ## Real-world data
 
@@ -370,7 +394,8 @@ harness resume
 harness resolve <meeting-id> yes|no     score a forecast no test answers, like spending or a task report
 harness abort <experiment> --note "…"   end an experiment without a decision
 harness cap <level|none>                cap the level the team may act at without you
-harness agent suspend|activate <id>
+harness agent list                      the agents, the seats the budget pays for, and who waits
+harness agent suspend|activate <id>     a suspended agent's seat goes to the first one waiting
 harness pve show|export|history <id>    and: harness pve trace
 harness policy [set <key> <json>]
 harness report --out report.html        the owner's view, one page
@@ -451,6 +476,9 @@ model is involved, so the numbers measure the harness's rules. In short, from
   with 4.5% refunds is blocked by a 5% limit in 3 of 10 tests it should win, and one with 8% gets
   through in about 3 in 100 (see [BENCHMARKS.md](BENCHMARKS.md)). The safety stop, at 99%
   confidence, catches clear harm: 12% refunds were stopped in 93.5% of tests, around day 6.
+- **The team's size follows the budget, not the work.** One agent for every €50 a day is a rule of
+  thumb: a business with a small budget and a lot to decide still gets three. Each agent costs model
+  usage, which counts in profit only when the owner imports it as money out.
 - **Agents on one model think alike.** Drafting and estimating in private stops agents from copying
   each other, not from sharing the same blind spots. A meeting is worth more with agents on different
   models, or with different instructions, like the demo's three.
@@ -475,15 +503,16 @@ model is involved, so the numbers measure the harness's rules. In short, from
 
 - **It works while the page is open.** A run takes up to thirty steps, one after another, and stops when
   you close the page. A meeting is five steps (four when there is one draft): draft, vote, estimate, talk
-  and estimate again. In each, the three agents answer at once: three calls to Claude on your account.
+  and estimate again. In each, every agent with a seat answers at once: one call to Claude each, on your
+  account, so a bigger budget means more calls.
   From an agreed PvE to a launch request takes about a dozen steps, so a run takes minutes and uses your
   Claude usage. Agents that work around the clock need a server: the MCP server here, or a
   script with an API key (not built yet).
 - **The agents can't act outside the harness.** They analyse, draft, vote, forecast and plan; you build the versions, show them to your customers, and bring in the numbers.
 - **One device at a time.** A save from another tab or device is never overwritten: the page asks you to
   open the business again.
-- **Three agents of one model.** In the app, ana, ben and cas all run on Claude, with no roles. They
-  draft and estimate in private, but they share blind spots (see above).
+- **Agents of one model.** In the app, every agent runs on Claude, with no roles. They draft and
+  estimate in private, but they share blind spots (see above).
 - **Not in the app yet:** the owner's growth funds and spending requests, policy settings, and the owner's
   report. The command line has them all.
 

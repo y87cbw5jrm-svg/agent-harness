@@ -262,7 +262,7 @@ test('the app page: a prompt, the PvE interview, the agents at work, data, and a
 });
 
 test('the app page: a decision the team can’t settle waits for the owner, who lets the team meet on it again', { skip: !chromium && 'Playwright isn’t installed' }, async () => {
-  const { page, url, problems, close } = await open({ passAnalysis: 2, uiKit: true });
+  const { page, url, problems, close } = await open({ passAnalysis: 2, uiKit: true, budget: 250 });
   try {
     const text = sel => page.locator(sel).innerText();
     await agreedBusiness(page, url);
@@ -276,6 +276,7 @@ test('the app page: a decision the team can’t settle waits for the owner, who 
     assert.match(todo, /The team met on it 2 times without going ahead/);
     await shooter(page)('stuck');
     const log = await page.locator('#log').textContent();
+    assert.match(log, /Five agents joined: ana, ben, cas, dex and eli[\s\S]*The business budget of 250 EUR a day \(business:C1\) pays for 5 agents, one for every 50 EUR\./, 'the budget of 250 EUR a day seats five');
     assert.equal((log.match(/Everyone passed, so there was nothing to decide/g) || []).length, 2);
     assert.match(await page.locator('#meetings').textContent(), /Cancelled\s*Analysis\s*round-2[\s\S]*Nobody drafted anything[\s\S]*Cancelled\s*Analysis\s*round-1/);
 

@@ -125,7 +125,7 @@ function stations() {
   const sources = h.data.sources();
   const done = {
     pve: !!app.agreedAt,
-    team: h.agents().length >= 3,
+    team: h.agents().length > 0,
     analysis: h.store.all('analysis').length > 0,
     design: exps.some(e => e.status !== 'underpowered'),
     launch: exps.some(e => LAUNCHED.includes(e.status) && e.status !== 'awaiting_approval'),
@@ -316,7 +316,7 @@ function renderTests() {
    all without names. */
 function renderMeetings() {
   const rounds = h.meeting.all().slice().reverse();
-  if (!rounds.length) { $('meetings').innerHTML = '<p class="mut">None yet. The team decides every analysis, test design and rewrite in a meeting of all three agents.</p>'; return; }
+  if (!rounds.length) { $('meetings').innerHTML = '<p class="mut">None yet. The team decides every analysis, test design and rewrite in a meeting of all its agents.</p>'; return; }
   const shown = rounds.slice(0, 12);
   $('meetings').innerHTML = shown.map((r, i) => {
     const v = h.meeting.view(OWNER, r.id);

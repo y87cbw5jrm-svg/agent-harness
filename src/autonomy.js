@@ -28,6 +28,9 @@ export const DEFAULT_POLICY = {
      most of the business budget that growth funds together may hold. */
   reinvest: 0.5,
   growthShare: 0.5,
+  /* The team's size follows the business budget: one agent for every perAgent of the daily budget, at
+     least min and at most max. Agents beyond that wait for a seat (see Harness.seats). */
+  team: { perAgent: 50, min: 3, max: 12 },
 };
 
 export const ALWAYS_OWNER = [

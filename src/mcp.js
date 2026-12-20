@@ -141,7 +141,8 @@ function handler(fn) {
 }
 
 export function createServer(h, agentId) {
-  h.requireAgent(agentId);
+  /* An agent waiting for a seat may start its server: each call is refused until it has one. */
+  if ((h.agent(agentId) || {}).status !== 'waiting') h.requireAgent(agentId);
   const server = new McpServer({ name: 'harness', version: '0.1.0' }, { instructions: INSTRUCTIONS });
   const me = agentId;
   const read = { readOnlyHint: true };

@@ -1,7 +1,8 @@
-/* The app's agents. Claude interviews the owner until they agree on a PvE; then three agents, ana, ben
-   and cas, run the business through the harness on their own. None of them owns a piece of work: the
-   team does, and each of them is responsible for all of it. Every analysis, test design and rewrite is
-   decided in a meeting of all three, the way the Meeting app runs one: each drafts its own version in
+/* The app's agents. Claude interviews the owner until they agree on a PvE; then a team of agents runs
+   the business through the harness on their own: one agent for every 50 of the daily budget, at least
+   three and at most twelve (the policy's team setting), named ana, ben, cas, dex and so on as they join.
+   None of them owns a piece of work: the team does, and each of them is responsible for all of it. Every
+   analysis, test design and rewrite is decided in a meeting of all of them, the way the Meeting app runs one: each drafts its own version in
    private; the drafts open together without names and each votes; the draft with the most votes and one
    drawn at random go on the agenda; each estimates the chance that they work, talks about the gap and
    estimates again; and the team goes ahead with the draft it gives the better chance, which becomes the
@@ -13,7 +14,7 @@
    Nothing here talks to Claude itself. ask(input, options) does: sample.json in the artifact, a fake in
    the tests. The next step always follows from what is saved, so a run can stop anywhere and go on
    later. */
-import { OWNER, SYSTEM } from '../src/harness.js';
+import { OWNER, SYSTEM, DEFAULT_POLICY } from '../src/harness.js';
 import { clean, money, plural, and, HarnessError } from '../src/util.js';
 import { normalizeDoc, toMarkdown, formatMetric, isRate } from '../src/pve.js';
 import { LENSES } from '../src/lenses.js';
@@ -22,7 +23,17 @@ import { RULES } from '../src/rules.js';
 import { formatKit, parseKit } from '../src/ui.js';
 import { WORK, VOTES, MAX_REMARKS, EVIDENCE_KINDS } from '../src/meeting.js';
 
-export const AGENTS = ['ana', 'ben', 'cas'];
+/* The names agents get, in the order they join: as many as the most seats a team has by default. */
+export const NAMES = ['ana', 'ben', 'cas', 'dex', 'eli', 'fay', 'gus', 'hal', 'ivy', 'jon', 'kai', 'lou'];
+const COUNT = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve'];
+const TEAM_RULE = (({ perAgent, min, max }) => `one agent for every ${perAgent} of the daily budget, at least ${min} and at most ${max}`)(DEFAULT_POLICY.team);
+
+/** Agents to add so that every seat the budget pays for is taken. Agents waiting for a seat count:
+    they take a seat first when one frees up. */
+function toAdd(h) {
+  const have = h.agents().filter(a => a.status !== 'suspended').length;
+  return NAMES.filter(n => !h.agent(n)).slice(0, Math.max(0, h.seats().size - have));
+}
 const ACTIVE = ['draft', 'awaiting_approval', 'running', 'paused'];
 /* Blocks a rewrite of the versions can fix: their copy, what they declare, or the UI they are built from. */
 const REWRITE_RULES = new Set(['fake_urgency', 'urgency_minors', 'confirmshaming', 'pre_checked', 'sneaking', 'hidden_fees', 'ui_undeclared', 'ui_off_kit', 'ui_effects']);
@@ -57,9 +68,9 @@ export function startBusiness(h, prompt) {
 
 /* ---------- the interview ---------- */
 
-const INTERVIEW = `You help the owner of a business write its programme of requirements (PvE, "programma van eisen" in Systems Engineering). Three AI agents will run parts of the business inside a harness that enforces this PvE: every task, experiment and euro must serve an item in it, binding items can't be broken, and only real-world data from the owner's own sources counts as progress, with profit as the gold standard.
+const INTERVIEW = `You help the owner of a business write its programme of requirements (PvE, "programma van eisen" in Systems Engineering). A team of AI agents will run the business inside a harness that enforces this PvE: every task, experiment and euro must serve an item in it, binding items can't be broken, and only real-world data from the owner's own sources counts as progress, with profit as the gold standard. The team has ${TEAM_RULE}.
 
-Interview the owner, one short question at a time, until the PvE is clear enough to agree on. Ask what matters most first: what they sell and to whom, how people pay and how much, what must never happen (refunds, complaints, dishonest marketing, legal limits), the budget, what to improve first, and the numbers they know today (visitors, trials, buyers a day). Near the end, propose the UI kit the pages are built from. When they don't know, offer a sensible default and say it is one. Never invent facts about their business.
+Interview the owner, one short question at a time, until the PvE is clear enough to agree on. Ask what matters most first: what they sell and to whom, how people pay and how much, what must never happen (refunds, complaints, dishonest marketing, legal limits), the budget a day (it also decides how many agents work on the business), what to improve first, and the numbers they know today (visitors, trials, buyers a day). Near the end, propose the UI kit the pages are built from. When they don't know, offer a sensible default and say it is one. Never invent facts about their business.
 
 The PvE has:
 - requirements: binding. Each has text, a check (how anyone can tell it holds) and, where it can be counted, a metric limit.
@@ -155,10 +166,17 @@ export function agree(h) {
   return h.store.tx(() => {
     const currency = clean(app.draft.currency, 3).toUpperCase();
     if (/^[A-Z]{3}$/.test(currency) && currency !== h.policy().currency) h.setPolicy(OWNER, { currency });
+    const before = new Set(h.activeAgents().map(a => a.id));
     const saved = h.pve.put(OWNER, doc, { note: 'Agreed with the owner in the interview' });
     h.store.put('meta', 'workspace', { ...h.workspace(), name: doc.title }, h.now());
     app.agreedAt = h.now();
     app.log.push({ at: h.now(), agent: 'owner', kind: 'pve', title: `You agreed on the PvE, version ${saved.version}`, summary: `${doc.requirements.length} requirements, ${doc.constraints.length} constraints, ${doc.preferences.length} preferences.` });
+    /* A new budget can change how many agents the team has: say who waits now, and who is back. */
+    const after = new Set(h.activeAgents().map(a => a.id));
+    const left = [...before].filter(id => !after.has(id)), back = [...after].filter(id => !before.has(id));
+    if (left.length || back.length) {
+      app.log.push({ at: h.now(), agent: 'owner', kind: 'team', title: [back.length ? `${and(back)} ${back.length > 1 ? 'are' : 'is'} back on the team` : '', left.length ? `${and(left)} ${left.length > 1 ? 'wait' : 'waits'} for a seat` : ''].filter(Boolean).join('; '), summary: `${h.seats().why} The team has ${h.activeAgents().length} agents now.` });
+    }
     saveApp(h, app);
     return saved;
   });
@@ -180,7 +198,8 @@ export function reopen(h) {
 /* ---------- what the agents know ---------- */
 
 function preamble(h, id, app) {
-  return `You are ${id}, one of three AI agents (ana, ben and cas) that run a business together inside an agent harness. None of you owns a piece of work: the team does, and each of you is responsible for all of it. The team decides everything in meetings, the way the Meeting app runs them: each of you drafts your own version in private, the drafts open together without names, you vote, estimate the chance that the picks work, talk about the gap and estimate again.
+  const team = h.activeAgents().map(a => a.id);
+  return `You are ${id}, one of ${team.length} AI agents (${and(team)}) that run a business together inside an agent harness. None of you owns a piece of work: the team does, and each of you is responsible for all of it. The team decides everything in meetings, the way the Meeting app runs them: each of you drafts your own version in private, the drafts open together without names, you vote, estimate the chance that the picks work, talk about the gap and estimate again.
 The owner's programme of requirements (PvE) is the backbone: every task, experiment and euro serves an item in it, and binding items are never broken. Only real-world data from the owner's own sources counts as progress, and profit is the gold standard. You can't act outside the harness: you analyse, design tests, plan work for the owner and judge in meetings. Give your own judgment, not what you expect the others to say, and say what you don't know.
 Write every text for people in ${app.language || 'English'}. Keep texts short: a sentence or two.`;
 }
@@ -334,7 +353,7 @@ function draftPrompt(h, id, round, app) {
     const earlier = h.store.all('analysis');
     return [
       ...head,
-      `Task: draft your own Wicked Problems analysis for this meeting. Each of the three drafts one in private; the team votes on the drafts without names and goes ahead with one. ${f ? `It answers ${f.id} (${f.kind}): ${f.summary}` : `The decision it informs: what to test first to improve ${goal ? `business:${goal.id} "${goal.text}" (${formatMetric(goal.metric)})` : 'the preferences'} without breaking a requirement or constraint.`}`,
+      `Task: draft your own Wicked Problems analysis for this meeting. Each of you drafts one in private; the team votes on the drafts without names and goes ahead with one. ${f ? `It answers ${f.id} (${f.kind}): ${f.summary}` : `The decision it informs: what to test first to improve ${goal ? `business:${goal.id} "${goal.text}" (${formatMetric(goal.metric)})` : 'the preferences'} without breaking a requirement or constraint.`}`,
       ...tail,
       earlier.length ? `The team's earlier analyses:\n${earlier.map(a => `${a.id}: ${a.question} Conclusion: ${a.conclusion}`).join('\n')}` : '',
       `The method. Every step is required:\n${METHOD.map(m => `- ${m.step}: ${m.text}`).join('\n')}\nThe eight lenses, by id:\n${LENSES.map(l => `  ${l.id} (${l.name}): ${l.aim}`).join('\n')}`,
@@ -359,7 +378,7 @@ ${PASS}`,
     const guards = h.pve.bindingFor(pve.id).filter(b => isRate(b.item.metric)).map(b => `${b.ref} ${formatMetric(b.item.metric)}`);
     return [
       ...head,
-      `Task: design one A/B test for this meeting, from the team's analysis ${a.id}, for the owner to run on real customers. Each of the three drafts one in private; the team votes on the drafts without names, estimates the chance that each finds a winner, and goes ahead with one. The analysis's explanations, in its test order:\n${tests.map(t => `- ${t.explanation} ${t.title}: ${t.claim}. Only this one predicts: ${t.observation}. Test idea: ${t.test}${exps.some(e => e.explanation === t.explanation) ? ` (tested already: ${exps.filter(e => e.explanation === t.explanation).map(e => `${e.id}, ${e.status}`).join('; ')})` : ''}`).join('\n')}\nWhy this order: ${a.testOrder.why}`,
+      `Task: design one A/B test for this meeting, from the team's analysis ${a.id}, for the owner to run on real customers. Each of you drafts one in private; the team votes on the drafts without names, estimates the chance that each finds a winner, and goes ahead with one. The analysis's explanations, in its test order:\n${tests.map(t => `- ${t.explanation} ${t.title}: ${t.claim}. Only this one predicts: ${t.observation}. Test idea: ${t.test}${exps.some(e => e.explanation === t.explanation) ? ` (tested already: ${exps.filter(e => e.explanation === t.explanation).map(e => `${e.id}, ${e.status}`).join('; ')})` : ''}`).join('\n')}\nWhy this order: ${a.testOrder.why}`,
       ...tail,
       `The objective is one of these preferences; its metric is what the test improves:\n${prefs.join('\n')}\nEvery binding rate in the PvE guards the test on its own: ${guards.join(', ') || 'none'}.`,
       `Rules:
@@ -384,7 +403,7 @@ ${PASS}`,
     const exp = h.experiments.get(round.work.subject);
     return [
       ...head,
-      `Task: draft your own rewrite of the test ${exp.id} "${exp.title}" for this meeting. Each of the three drafts one in private; the team votes on them without names and goes ahead with one. Keep what the test is about and fix what stopped it.`,
+      `Task: draft your own rewrite of the test ${exp.id} "${exp.title}" for this meeting. Each of you drafts one in private; the team votes on them without names and goes ahead with one. Keep what the test is about and fix what stopped it.`,
       exp.blocked ? `The launch checks blocked it:\n${exp.blocked.reasons.map(r => `- ${r}`).join('\n')}` : '',
       `The test now:\nHypothesis: ${exp.hypothesis}\n${versionsText(exp.variants)}`,
       `The launch rules:\n${RULES.map(([code, kind2, text]) => `- ${code} (${kind2 === 'block' ? 'blocks' : 'needs the owner'}): ${text}`).join('\n')}`,
@@ -541,7 +560,7 @@ function movable(v) {
 function launchPrompt(h, id, exp, app) {
   return [
     preamble(h, id, app),
-    `Task: the team asks to launch its test ${exp.id} "${exp.title}". Each of the three declares how the test reaches customers, on their own; the most careful answer to each question is the team's. The launch checks block dark patterns, and below the team's launch level the owner approves every launch. Declare honestly.`,
+    `Task: the team asks to launch its test ${exp.id} "${exp.title}". Each of you declares how the test reaches customers, on your own; the most careful answer to each question is the team's. The launch checks block dark patterns, and below the team's launch level the owner approves every launch. Declare honestly.`,
     `The versions:\n${versionsText(exp.variants)}`,
     `The launch rules:\n${RULES.map(([code, kind, text]) => `- ${code} (${kind === 'block' ? 'blocks' : 'needs the owner'}): ${text}`).join('\n')}`,
     `The PvE:\n${pveText(h)}`,
@@ -605,7 +624,7 @@ export function nextStep(h) {
   const pve = h.pve.root();
   if (!pve || !app.agreedAt) return { kind: 'wait', why: 'pve' };
   if (h.stopped()) return { kind: 'wait', why: 'stopped' };
-  if (AGENTS.some(id => !h.agent(id))) return { kind: 'team' };
+  if (toAdd(h).length) return { kind: 'team' };
   /* Meetings first, at whatever stage they are. */
   for (const r of h.meeting.all()) {
     if (STAGE_STEP[r.state] && h.meeting.waitingOn(r).length) return { kind: STAGE_STEP[r.state], round: r.id, about: r.question };
@@ -652,8 +671,13 @@ function decisionText(v) {
 
 const STEPS = {
   async team(h) {
-    for (const id of AGENTS) if (!h.agent(id)) h.addAgent(OWNER, id, { model: 'Claude' });
-    return { agent: 'owner', title: 'Three agents joined: ana, ben and cas', summary: 'None of them owns a piece of work: the team does. Every analysis, test design and rewrite is decided in a meeting of all three: each drafts its own in private, they vote without names, estimate, talk and estimate again. The team starts at level 0: you approve every launch and every euro.' };
+    const first = !h.agents().length;
+    const added = toAdd(h);
+    for (const id of added) h.addAgent(OWNER, id, { model: 'Claude' });
+    const n = h.activeAgents().length;
+    const why = h.seats().why;
+    if (first) return { agent: 'owner', title: `${COUNT[n] || n} ${n === 1 ? 'agent' : 'agents'} joined: ${and(added)}`, summary: `${why} None of them owns a piece of work: the team does. Every analysis, test design and rewrite is decided in a meeting of all of them: each drafts its own in private, they vote without names, estimate, talk and estimate again. The team starts at level 0: you approve every launch and every euro.` };
+    return { agent: 'owner', title: `${and(added)} joined the team`, summary: `${why} The team has ${n} agents now; meetings already open go on without ${added.length > 1 ? 'them' : 'it'}.` };
   },
 
   async draft(h, ask, step, ctx) {

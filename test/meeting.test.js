@@ -135,7 +135,9 @@ test('a round nobody estimated is cancelled, not scored; only invited, active ag
   assert.throws(() => h.meeting.close(OWNER, r.id), /Nobody has sealed round 1 yet/);
   assert.equal(h.meeting.resolve(OWNER, r.id, 'no').state, 'void');
   const later = open(h);
-  h.addAgent(OWNER, 'dan', { model: 'test' });
+  assert.equal(h.addAgent(OWNER, 'dan', { model: 'test' }).status, 'waiting', 'the budget of 150 EUR a day pays for three agents');
+  assert.throws(() => h.meeting.estimate('dan', later.id, { probability: 50, reason: 'x' }), /waiting for a seat/);
+  h.setPolicy(OWNER, { team: { perAgent: 30 } });
   assert.throws(() => h.meeting.estimate('dan', later.id, { probability: 50, reason: 'x' }), /weren’t invited/);
   assert.equal(open(h).invited, 4, 'the next meeting invites dan');
   assert.throws(() => h.meeting.estimate('ana', later.id, { probability: 150, reason: 'x' }), /from 0 to 100/);

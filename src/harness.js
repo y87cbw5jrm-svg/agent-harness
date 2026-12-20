@@ -2,7 +2,7 @@
    actor first: "owner", or an agent's id. The MCP server gives each agent the same methods, with its
    own id filled in; the owner's command line uses "owner". */
 import { Store } from './store.js';
-import { need, fail, clean, dayOf, OWNER, SYSTEM, TEAM, AGENT_ID, HarnessError } from './util.js';
+import { need, fail, clean, dayOf, plural, OWNER, SYSTEM, TEAM, AGENT_ID, HarnessError } from './util.js';
 import { Pve } from './pve.js';
 import { Tasks } from './tasks.js';
 import { Meeting } from './meeting.js';
@@ -172,7 +172,7 @@ export class Harness {
   setPolicy(actor, patch = {}) {
     this.requireOwner(actor);
     const next = { ...this.policy() };
-    for (const [key, value] of Object.entries(patch)) {
+    for (let [key, value] of Object.entries(patch)) {
       need(key in DEFAULT_POLICY, `Unknown policy setting "${key}". Settings: ${Object.keys(DEFAULT_POLICY).join(', ')}.`);
       if (key === 'levels') {
         need(Array.isArray(value) && value.length && value.every((l, i) => l.level === i && Number.isInteger(l.minResolved)), 'levels is a list starting at level 0, each with minResolved and minSkill.');
@@ -186,6 +186,13 @@ export class Harness {
         need(typeof value === 'boolean', `${key} is true or false.`);
       } else if (key === 'reinvest' || key === 'growthShare') {
         need(typeof value === 'number' && value >= 0 && value <= 1, `${key} is a share from 0 to 1, like 0.5.`);
+      } else if (key === 'team') {
+        const shape = 'team is like {"perAgent": 50, "min": 3, "max": 12}: one agent for every 50 of the daily budget, at least 3 and at most 12.';
+        need(value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).every(k => ['perAgent', 'min', 'max'].includes(k)), shape);
+        value = { ...next.team, ...value };
+        need(typeof value.perAgent === 'number' && value.perAgent > 0, 'team.perAgent is the daily budget that pays for one agent: a number above 0.');
+        need(Number.isInteger(value.min) && value.min >= 1, 'team.min is the smallest team: a whole number, 1 or more.');
+        need(Number.isInteger(value.max) && value.max >= value.min && value.max <= 50, 'team.max is the largest team: a whole number from team.min up to 50.');
       } else if (key === 'currency') {
         need(typeof value === 'string' && /^[A-Z]{3}$/.test(value), 'currency is a three-letter code, like EUR.');
         const stored = this.store.moneyCurrency();
@@ -193,9 +200,12 @@ export class Harness {
       }
       next[key] = value;
     }
-    this.store.put('meta', 'policy', next, this.now());
-    this.log(OWNER, 'policy.changed', '', patch);
-    return next;
+    return this.store.tx(() => {
+      this.store.put('meta', 'policy', next, this.now());
+      this.log(OWNER, 'policy.changed', '', patch);
+      if ('team' in patch) this.seatTeam();
+      return next;
+    });
   }
 
   /* ---- who is acting ---- */
@@ -206,29 +216,78 @@ export class Harness {
 
   activeAgents() { return this.agents().filter(a => a.status === 'active'); }
 
+  /** How many agents the team has: one for every `perAgent` of the business budget a day, at least `min`
+      and at most `max` (policy `team`). Without a budget in the PvE, the smallest team. */
+  seats() {
+    const { perAgent, min, max } = this.policy().team;
+    const budget = this.autonomy.budget();
+    const pays = budget ? Math.floor(budget.limit / perAgent + 1e-9) : null;
+    const size = pays == null ? min : Math.min(max, Math.max(min, pays));
+    const currency = this.policy().currency;
+    const why = !budget
+      ? `There is no business budget in the PvE (a daily_spend limit), so the team has its smallest size: ${plural(size, 'agent')}.`
+      : `The business budget of ${budget.limit} ${currency} a day (${budget.ref}) pays for ${plural(pays, 'agent')}, one for every ${perAgent} ${currency}${
+        pays < min ? `; a team has at least ${min}` : pays > max ? `; a team has at most ${max}` : ''}.`;
+    return { size, perAgent, min, max, budget, currency, why };
+  }
+
+  /** The team as the budget seats it: the agents the owner hasn't suspended, in the order they were
+      added, take the seats; the rest wait. Called whenever the budget, the policy or the agents change.
+      Returns who took a seat and who has to wait now. */
+  seatTeam() {
+    const { size } = this.seats();
+    const joined = [], left = [];
+    this.agents().filter(a => a.status !== 'suspended').forEach((a, i) => {
+      const status = i < size ? 'active' : 'waiting';
+      if (a.status === status) return;
+      (status === 'active' ? joined : left).push(a.id);
+      this.store.put('agent', a.id, { ...a, status }, this.now());
+      this.log(SYSTEM, 'agent.seated', a.id, { status, seats: size });
+    });
+    if (left.length) this.meeting.sweep();
+    return { joined, left };
+  }
+
+  /** The team for status and the report: who has a seat, who waits, and why it is that size. */
+  teamSeats() {
+    const s = this.seats();
+    const ids = status => this.agents().filter(a => a.status === status).map(a => a.id);
+    return { seats: s.size, active: ids('active'), waiting: ids('waiting'), suspended: ids('suspended'), why: s.why };
+  }
+
   addAgent(actor, id, { model } = {}) {
     this.requireOwner(actor);
     need(typeof id === 'string' && AGENT_ID.test(id) && ![OWNER, SYSTEM, TEAM].includes(id),
       'An agent id is 2 to 32 lowercase letters, digits and dashes, starting with a letter. "owner", "system" and "team" are taken.');
     return this.store.tx(() => {
-      const agent = { id, model: clean(model, 80) || 'unknown', status: 'active', addedAt: this.now() };
+      const full = this.activeAgents().length >= this.seats().size;
+      const agent = { id, model: clean(model, 80) || 'unknown', status: full ? 'waiting' : 'active', addedAt: this.now() };
       this.store.insert('agent', id, agent, this.now());
-      this.log(OWNER, 'agent.added', id, { model: agent.model });
-      return agent;
+      this.log(OWNER, 'agent.added', id, { model: agent.model, status: agent.status });
+      this.seatTeam();
+      return this.agent(id);
     });
   }
 
-  /** Suspend or reactivate an agent. A meeting no longer waits for a suspended agent. */
+  /** Suspend or reactivate an agent. A meeting no longer waits for a suspended agent, and the first agent
+      waiting for a seat takes its place. A reactivated agent gets its place in line back: if that is
+      within the seats, the agent added last waits instead. */
   setAgent(actor, id, { status } = {}) {
     this.requireOwner(actor);
     const agent = this.agent(id);
     need(agent, `There is no agent "${id}".`, 'not_found');
-    if (status !== undefined) { need(['active', 'suspended'].includes(status), 'status is active or suspended.'); agent.status = status; }
+    if (status !== undefined) need(['active', 'suspended'].includes(status), 'status is active or suspended.');
     return this.store.tx(() => {
-      this.store.put('agent', id, agent, this.now());
-      this.log(OWNER, 'agent.changed', id, { status: agent.status });
-      if (agent.status === 'suspended') this.meeting.sweep();
-      return agent;
+      if (status === 'suspended' && agent.status !== 'suspended') {
+        this.store.put('agent', id, { ...agent, status }, this.now());
+        this.log(OWNER, 'agent.changed', id, { status });
+        this.meeting.sweep();
+      } else if (status === 'active' && agent.status === 'suspended') {
+        this.store.put('agent', id, { ...agent, status: 'waiting' }, this.now());
+        this.log(OWNER, 'agent.changed', id, { status: 'active' });
+      }
+      const moved = this.seatTeam();
+      return { ...this.agent(id), ...moved };
     });
   }
 
@@ -239,6 +298,7 @@ export class Harness {
   requireAgent(actor) {
     const agent = this.agent(actor);
     need(agent, `"${actor}" isn't an agent in this workspace. The owner adds agents with: harness agent add ${actor}`, 'forbidden');
+    need(agent.status !== 'waiting', `Agent "${actor}" is waiting for a seat on the team. ${this.seats().why} It joins when the budget pays for another agent or a seat frees up.`, 'forbidden');
     need(agent.status === 'active', `Agent "${actor}" is suspended.`, 'forbidden');
     return agent;
   }
@@ -324,6 +384,7 @@ export class Harness {
       sources: this.data.sources().map(s => ({ id: s.id, kind: s.kind, status: s.status, provides: s.provides, lastImport: s.lastImport, fresh: s.fresh })),
       pves: this.pve.list(),
       ui: this.uiSummary(),
+      seats: this.teamSeats(),
       gaps: trace.summary,
       openFindings: findings,
       experiments,

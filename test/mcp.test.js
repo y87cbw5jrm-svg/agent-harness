@@ -217,6 +217,22 @@ test('a suspended agent is refused at once, reads included', async () => {
   assert.throws(() => createServer(h, 'zed'), /isn't an agent/);
 });
 
+test('an agent beyond the seats the budget pays for waits, and works once it has a seat', async () => {
+  const { h } = workspace();
+  h.addAgent(OWNER, 'dex', { model: 'test' });
+  const dex = await connect(h, 'dex');
+  try {
+    const refused = await call(dex, 'status');
+    assert.equal(refused.error, true);
+    assert.match(refused.text, /forbidden: Agent "dex" is waiting for a seat on the team\. The business budget of 150 EUR a day \(business:C1\) pays for 3 agents, one for every 50 EUR\./);
+    h.setPolicy(OWNER, { team: { perAgent: 30 } });
+    const seats = (await call(dex, 'status')).value.seats;
+    assert.deepEqual([seats.seats, seats.active, seats.waiting], [5, ['ana', 'ben', 'cas', 'dex'], []]);
+  } finally {
+    await dex.close();
+  }
+});
+
 test('the command line serves MCP over stdio, one process per agent', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-mcp-'));
   const file = path.join(dir, 'harness.db');

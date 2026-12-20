@@ -87,9 +87,10 @@ function statusText(s) {
   const t = s.team;
   lines.push('', `The team: level ${t.level} ${t.name}${t.cappedByOwner ? ` (capped by you; it earned ${t.earned})` : t.cap != null ? ` (cap ${t.cap})` : ''}. ${t.record.resolved} answers scored, skill ${skill(t.record.skill)}. Alone: ${t.limits.dailySpend} ${t.limits.currency} a day${t.limits.launchAlone ? ', launches' : ''}${t.limits.changePvesBelowBusinessAlone ? ', tightens PvEs below the business one' : ''}${!t.limits.dailySpend && !t.limits.launchAlone ? ': everything waits for you' : ''}.`);
   if (t.next) lines.push(`  Next level, ${t.next.name}: ${t.next.needs}.`);
+  lines.push(...seatsText(s.seats));
   lines.push('Agents (their own records; the team earns the level):');
   for (const a of s.agents) {
-    if (a.status !== 'active') { lines.push(`  ${a.agent}  suspended`); continue; }
+    if (a.status !== 'active') { lines.push(`  ${a.agent}  ${a.status === 'waiting' ? 'waiting for a seat' : 'suspended'}`); continue; }
     const r = a.record;
     lines.push(`  ${a.agent.padEnd(10)} ${String(a.model).padEnd(10)} ${r.resolved} scored, sealed skill ${skill(r.skill)}`);
   }
@@ -106,6 +107,22 @@ function statusText(s) {
   lines.push(`Open findings: ${s.openFindings.length}`);
   for (const f of s.openFindings.slice(0, 5)) lines.push(`  ${f.id} ${f.kind}: ${f.summary}`);
   return lines.join('\n');
+}
+
+/** The team's seats: how many the budget pays for, who waits, and what is free. */
+function seatsText(t) {
+  const lines = [`Seats: ${t.seats}${t.active.length ? ` (${and(t.active)})` : ''}. ${t.why}`];
+  if (t.waiting.length) lines.push(`  Waiting for a seat: ${and(t.waiting)}. ${t.waiting.length > 1 ? "They join in that order" : "It joins"} when the budget pays for more agents or a seat frees up.`);
+  const free = t.seats - t.active.length;
+  if (free > 0) lines.push(`  ${plural(free, 'seat')} free: harness agent add <id> --model <label>`);
+  return lines;
+}
+
+/** What a change to an agent did to the seats, beyond the agent itself. */
+function movedText(r, self) {
+  const joined = r.joined.filter(x => x !== self), left = r.left.filter(x => x !== self);
+  return [joined.length ? ` ${and(joined)} ${joined.length > 1 ? 'take seats' : 'takes the seat'}.` : '',
+    left.length ? ` ${and(left)} ${left.length > 1 ? 'wait' : 'waits'} for a seat now.` : ''].join('');
 }
 
 const skill = x => (x == null ? '–' : x.toFixed(2));
@@ -292,9 +309,16 @@ export async function run(argv) {
         break;
       }
       case 'agent': {
-        if (a === 'add') { const ag = h.addAgent(OWNER, b, { model: o.model }); say(`Added ${ag.id} (${ag.model}). Its MCP command: harness mcp --agent ${ag.id} --db ${path.resolve(file)}`); }
-        else if (a === 'list' || !a) show(o.json ? h.agents() : h.agents().map(x => `${x.id.padEnd(12)} ${String(x.model).padEnd(12)} ${x.status}`).join('\n') || 'No agents yet.', o.json);
-        else if (a === 'suspend' || a === 'activate') { h.setAgent(OWNER, b, { status: a === 'suspend' ? 'suspended' : 'active' }); say(`${b} is ${a === 'suspend' ? 'suspended' : 'active'}.`); }
+        if (a === 'add') {
+          const ag = h.addAgent(OWNER, b, { model: o.model });
+          say(`Added ${ag.id} (${ag.model}).${ag.status === 'waiting' ? ` It waits for a seat: the team is full. ${h.seats().why} It joins when the budget pays for another agent or a seat frees up.` : ''} Its MCP command: harness mcp --agent ${ag.id} --db ${path.resolve(file)}`);
+        } else if (a === 'list' || !a) {
+          const word = x => (x.status === 'waiting' ? 'waiting for a seat' : x.status);
+          show(o.json ? { agents: h.agents(), seats: h.teamSeats() } : h.agents().length ? [...h.agents().map(x => `${x.id.padEnd(12)} ${String(x.model).padEnd(12)} ${word(x)}`), '', ...seatsText(h.teamSeats())].join('\n') : 'No agents yet.', o.json);
+        } else if (a === 'suspend' || a === 'activate') {
+          const r = h.setAgent(OWNER, b, { status: a === 'suspend' ? 'suspended' : 'active' });
+          say(`${b} ${r.status === 'active' ? 'is on the team' : r.status === 'waiting' ? 'waits for a seat' : 'is suspended'}.${movedText(r, b)}${r.status === 'waiting' ? ` ${h.seats().why}` : ''}`);
+        }
         else if (a === 'cap') throw new HarnessError('invalid', 'Agents have no level of their own: the team earns one. Cap the team with: harness cap <level|none>');
         else throw new HarnessError('invalid', 'harness agent add | list | suspend | activate');
         break;

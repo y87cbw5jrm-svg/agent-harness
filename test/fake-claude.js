@@ -10,7 +10,9 @@
      has to rewrite it.
    - uiKit: the PvE names a UI kit, and every version says what it is built from.
    - offKit (with uiKit): the guided week is built with an effects library outside the kit, so the
-     launch checks block it and the team rewrites it from the kit. */
+     launch checks block it and the team rewrites it from the kit.
+   - budget: the daily advertising budget in the PvE, 150 by default. It decides how many agents the
+     team has; agents after cas answer the way ana does, a little less sure. */
 const text = input => (Array.isArray(input) ? input.map(t => t.content).join('\n\n') : String(input));
 
 const DRAFT = {
@@ -22,7 +24,6 @@ const DRAFT = {
     { text: 'People who pay stay glad they did.', check: 'Refunds as a share of payments, every week.', metric: 'refunds/paid <= 5%' },
     { text: 'Marketing is honest: no false urgency, hidden costs or pressure.', check: 'Every launch passes the launch checks.' },
   ],
-  constraints: [{ text: 'Advertising costs at most €150 a day.', metric: 'daily_spend <= 150' }],
   preferences: [{ text: 'More trial users become paying customers.', metric: 'paid/trial: increase' }],
   howToCheck: 'Look at the weekly numbers: visits, trials, payments and refunds.',
   currency: 'EUR',
@@ -104,9 +105,11 @@ function agenda(t) {
 
 const FIRST = { ana: 35, ben: 45, cas: 20 };
 const SECOND = { ana: 33, ben: 38, cas: 30 };
+const first = me => FIRST[me] ?? 30, second = me => SECOND[me] ?? 31;
 
-export function fakeClaude({ lensMissing = false, passAnalysis = 0, urgentCopy = false, uiKit = false, offKit = false } = {}) {
+export function fakeClaude({ lensMissing = false, passAnalysis = 0, urgentCopy = false, uiKit = false, offKit = false, budget = 150 } = {}) {
   const ui = uiKit ? { off: offKit } : null;
+  const draft = { ...DRAFT, constraints: [{ text: `Advertising costs at most €${budget} a day.`, metric: `daily_spend <= ${budget}` }, ...(uiKit ? [KIT] : [])] };
   let analyses = 0;
   const analysisCalls = {};
   const calls = [];
@@ -120,7 +123,7 @@ export function fakeClaude({ lensMissing = false, passAnalysis = 0, urgentCopy =
       /* Turns alternate and end with the owner's, so the owner has spoken once more than Claude. */
       const owner = Array.isArray(input) ? input.filter(x => x.role === 'assistant').length + 1 : 1;
       if (owner <= 1) return { reply: 'Who is it for, and how do people pay?', ready: false, language: 'English', pve: { title: 'Weekly meal planner', deliver: { deliverable: 'A meal-planning app' } } };
-      return { reply: 'Here is the PvE: honest marketing, refunds under 5%, ads at most €150 a day, and more trial users paying. Do you agree?', ready: true, language: 'English', pve: uiKit ? { ...DRAFT, constraints: [...DRAFT.constraints, KIT] } : DRAFT };
+      return { reply: `Here is the PvE: honest marketing, refunds under 5%, ads at most €${budget} a day, and more trial users paying. Do you agree?`, ready: true, language: 'English', pve: draft };
     }
     if (t.includes('Wicked Problems analysis')) {
       const refusedBefore = t.includes('refused by the harness');
@@ -143,7 +146,7 @@ export function fakeClaude({ lensMissing = false, passAnalysis = 0, urgentCopy =
       return { votes: { [best.id]: 3 } };
     }
     if (t.includes('Task: round 1.')) {
-      return { estimates: agenda(t).map(i => ({ item: i.id, probability: i.top ? FIRST[me] : 10, reason: i.top ? 'Guided onboarding often helps, but most tests end without a winner.' : 'It may matter, but it is the weaker bet.', evidence: { kind: 'exp', source: 'experience' } })) };
+      return { estimates: agenda(t).map(i => ({ item: i.id, probability: i.top ? first(me) : 10, reason: i.top ? 'Guided onboarding often helps, but most tests end without a winner.' : 'It may matter, but it is the weaker bet.', evidence: { kind: 'exp', source: 'experience' } })) };
     }
     if (t.includes('Task: the talk.')) {
       const first = agenda(t)[0].id;
@@ -154,7 +157,7 @@ export function fakeClaude({ lensMissing = false, passAnalysis = 0, urgentCopy =
     if (t.includes('Task: round 2.')) {
       const talk = t.slice(t.indexOf('What was said in the talk'));
       const theirs = [...talk.matchAll(/^- (remark-[0-9a-f]+)\b(?! \(yours\))/gm)].map(m => m[1]);
-      return { estimates: agenda(t).map(i => ({ item: i.id, probability: i.top ? SECOND[me] : 10 })), moved: theirs[0] || 'none' };
+      return { estimates: agenda(t).map(i => ({ item: i.id, probability: i.top ? second(me) : 10 })), moved: theirs[0] || 'none' };
     }
     if (t.includes('the team asks to launch')) {
       return { dailySpend: me === 'ben' ? 10 : 0, tracking: { cookies: false, consent: false, marketingEmail: false, emailOptIn: false }, audience: { minorsPossible: false }, ai: { customerFacing: false, disclosure: '' }, cancellation: 'same_way', fees: { shown: true } };

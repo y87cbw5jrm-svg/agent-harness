@@ -64,6 +64,7 @@ export function renderReport(h) {
   const events = h.store.events({ limit: 40 });
   const team = h.meeting.teamRecord();
   const level = h.autonomy.team();
+  const seats = h.teamSeats();
   const m = h.data.money({ days: 28 });
   const sources = h.data.sources();
   const growth = h.growth.list().map(g => h.growth.view(g)).reverse();
@@ -128,10 +129,11 @@ export function renderReport(h) {
     <p>${badge(`${level.level} · ${level.name}`, ['grey', 'blue', 'green', 'green'][level.level] || 'green')}${level.cappedByOwner ? badge(`capped by you; earned ${level.earned}`, 'amber') : ''}<b>${can.length ? `Alone, the team may ${esc(and(can))}.` : 'Everything the team does waits for you.'}</b></p>
     <p class="sub">No agent owns a piece of work: the team decides everything in meetings and earns its level from its answers. ${team.resolved} scored · Brier ${num(team.brier)} · skill ${num(team.skill, 2)} · proven ${level.provenSkill == null || !Number.isFinite(level.provenSkill) ? '–' : num(level.provenSkill, 2)} · round 2 beat round 1 in ${team.round2BeatRound1} of ${team.resolved}.</p>
     ${level.next ? `<p class="sub">Next: level ${level.next.level}, ${esc(level.next.name)}, needs ${esc(level.next.needs)}.</p>` : ''}
-    <p class="sub">Cap it with <code>harness cap &lt;level|none&gt;</code>. Some things always wait for you, whatever the level.</p></div>
+    <p class="sub">Cap it with <code>harness cap &lt;level|none&gt;</code>. Some things always wait for you, whatever the level.</p>
+    <p class="sub"><b>${plural(seats.seats, 'seat')}.</b> ${esc(seats.why)}${seats.waiting.length ? ` Waiting for a seat: ${esc(and(seats.waiting))}.` : ''}${seats.seats > seats.active.length ? ` ${plural(seats.seats - seats.active.length, 'seat')} free: <code>harness agent add &lt;id&gt;</code>.` : ''} Change how much budget pays for an agent with <code>harness policy set team</code>.</p></div>
     <div class="card scroll"><table><thead><tr><th>Agent</th><th>Model</th><th>Scored</th><th>Brier, sealed</th><th>Skill</th><th>Skill after reveal</th></tr></thead><tbody>
     ${agents.map(a => {
-      if (a.status !== 'active') return `<tr><td>${esc(a.id)}</td><td>${esc(a.model)}</td><td colspan="4">${badge('suspended', 'red')}</td></tr>`;
+      if (a.status !== 'active') return `<tr><td>${esc(a.id)}</td><td>${esc(a.model)}</td><td colspan="4">${a.status === 'waiting' ? badge('waiting for a seat', 'amber') : badge('suspended', 'red')}</td></tr>`;
       const r = h.meeting.record(a.id);
       return `<tr><td><b>${esc(a.id)}</b></td><td>${esc(a.model)}</td><td class="n">${r.resolved}</td><td class="n">${num(r.brier)}</td><td class="n">${num(r.skill, 2)}</td><td class="n">${num(r.skillAfterReveal, 2)}</td></tr>`;
     }).join('')}</tbody></table>

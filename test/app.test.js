@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Harness, OWNER } from '../src/harness.js';
 import { MemoryStore } from '../src/store-memory.js';
-import { startBusiness, interviewTurn, agree, reopen, appState, run, nextStep, todo, retryLaunch, retryWork, carefulDeclaration, AGENTS, MISSES } from '../app/agents.js';
+import { startBusiness, interviewTurn, agree, reopen, appState, run, nextStep, todo, retryLaunch, retryWork, carefulDeclaration, NAMES, MISSES } from '../app/agents.js';
 import { Saver, SaveConflict, parts, fromParts, pieces } from '../app/persist.js';
 import { fakeClaude } from './fake-claude.js';
 
@@ -83,7 +83,7 @@ test('the team works through meetings on its own until it needs the owner, and g
   assert.deepEqual(r.waiting, { kind: 'wait', why: 'owner' });
   assert.equal(ask.analyses(), 4, 'every agent drafted an analysis, and ana’s draft missing a lens was refused and asked again');
   assert.ok(statuses.some(s => /refused/.test(s)));
-  assert.deepEqual(h.agents().map(a => a.id), AGENTS);
+  assert.deepEqual(h.agents().map(a => a.id), NAMES.slice(0, 3), 'the budget of 150 EUR a day pays for three agents');
 
   /* The meeting on the analysis: everyone drafted; ana's and ben's drafts were the same and merged; the
      votes put the guided week on the agenda and drew cas's at random; the team went ahead with the one
@@ -235,6 +235,46 @@ test('a version built outside the UI kit is rewritten from the kit in a meeting 
   const exp = h.experiments.get('exp-1');
   assert.equal(exp.status, 'awaiting_approval', 'built from the kit, it waits for the owner’s approval');
   assert.deepEqual(exp.variants.map(v => v.ui), [{ libraries: ['shadcn/ui', 'Sonner'], effects: 0 }, { libraries: ['shadcn/ui', 'Sonner'], effects: 0 }]);
+});
+
+test('the team has one agent for every 50 of the daily budget, and follows the budget the owner agrees on', async () => {
+  const { h, ask } = await working({ budget: 250 });
+  let r = await run(h, ask, { max: 2 });
+  assert.deepEqual(r.done.map(d => d.kind), ['team', 'draft']);
+  assert.equal(r.done[0].title, 'Five agents joined: ana, ben, cas, dex and eli');
+  assert.match(r.done[0].summary, /^The business budget of 250 EUR a day \(business:C1\) pays for 5 agents, one for every 50 EUR\. None of them owns/);
+  const [first] = h.meeting.all();
+  assert.equal(first.invited.length, 5, 'all five draft in the first meeting');
+  assert.match(ask.calls.find(c => c.startsWith('You are dex')), /^You are dex, one of 5 AI agents \(ana, ben, cas, dex and eli\)/);
+  assert.match(ask.calls.find(c => c.includes('write its programme of requirements')), /The team has one agent for every 50 of the daily budget, at least 3 and at most 12\./);
+
+  /* The owner lowers the budget to 150 a day: the two who joined last wait for a seat, and the open
+     meeting goes on without them. */
+  reopen(h);
+  await interviewTurn(h, fakeClaude({ budget: 150 }), 'Ads at most €150 a day.');
+  agree(h);
+  let last = appState(h).log.at(-1);
+  assert.equal(last.title, 'dex and eli wait for a seat');
+  assert.match(last.summary, /pays for 3 agents, one for every 50 EUR\. The team has 3 agents now\./);
+  assert.deepEqual(h.meeting.waitingOn(h.meeting.get(first.id)), ['ana', 'ben', 'cas']);
+  r = await run(h, ask);
+  assert.deepEqual(r.waiting, { kind: 'wait', why: 'owner' });
+  assert.equal(h.meeting.get(first.id).decision.goes, true, 'the meeting went ahead with the three who have a seat');
+  assert.equal(h.meeting.all()[1].invited.length, 3, 'the next meeting has three');
+  assert.ok(!ask.calls.some(c => c.startsWith('You are dex') && c.includes('Task: vote.')), 'dex drafted, then lost its seat before the vote');
+  assert.ok(ask.calls.some(c => c.startsWith('You are ana') && c.includes('Task: vote.')));
+
+  /* A budget of 300 a day pays for six: dex and eli are back, and fay joins. */
+  reopen(h);
+  await interviewTurn(h, fakeClaude({ budget: 300 }), 'Ads at most €300 a day.');
+  agree(h);
+  last = appState(h).log.at(-1);
+  assert.equal(last.title, 'dex and eli are back on the team');
+  assert.deepEqual(nextStep(h), { kind: 'team' });
+  r = await run(h, ask, { max: 1 });
+  assert.equal(r.done[0].title, 'fay joined the team');
+  assert.match(r.done[0].summary, /pays for 6 agents, one for every 50 EUR\. The team has 6 agents now; meetings already open go on without it\./);
+  assert.deepEqual(h.teamSeats().active, NAMES.slice(0, 6));
 });
 
 test('a blocked launch waits until the owner lets the team try again', async () => {
