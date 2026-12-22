@@ -53,7 +53,7 @@ How to work:
 2. Meetings come first: take your part in every meeting that waits for you, at whatever stage it is. Then research
    flagged organic growth (the growth tool).
 3. Understand before acting. For a finding or a problem, read understand_guide and draft an analysis: a cause map,
-   all eight lenses, and competing explanations that each predict something the others don't.
+   a finding through every lens, and competing explanations that each predict something the others don't.
 4. Once the team has picked an analysis, draft the test of the first explanation in its test order. The team's
    pick becomes the team's test, and its meeting seals everyone's forecast before results exist. Results stay
    hidden until the planned sample, and the test decides itself as the owner's data comes in.
@@ -207,9 +207,9 @@ export function createServer(h, agentId) {
 
   /* ---- understanding: Wicked Problems ---- */
   tool('understand_guide', 'How to analyse a problem',
-    'The method and the eight lenses of Wicked Problems, with their questions. Read it before understand_save.', {}, () => h.understand.guide(), read);
+    'The method and the lenses of Wicked Problems, with their questions. Read it before understand_save.', {}, () => h.understand.guide(), read);
   tool('understand_save', 'Draft an analysis',
-    'Draft an analysis: a three-level cause map, all eight lenses, at least two competing explanations (each with an observation only it predicts, and a test), a test order, effects at scale, what would overturn the conclusion, and a provisional conclusion. Your draft is sealed in the team’s meeting on that finding (or on the business as a whole), where every agent drafts its own; the analysis the team picks is the one tests are designed from.',
+    'Draft an analysis: a three-level cause map, a finding through every lens, at least two competing explanations (each with an observation only it predicts, and a test), a test order, effects at scale, what would overturn the conclusion, and a provisional conclusion. Your draft is sealed in the team’s meeting on that finding (or on the business as a whole), where every agent drafts its own; the analysis the team picks is the one tests are designed from.',
     {
       question: z.string().describe('The decision this analysis must inform'),
       title: z.string().optional(), situation: z.string().optional(),

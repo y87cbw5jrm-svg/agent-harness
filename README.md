@@ -18,7 +18,7 @@ It combines three methods:
 | Method | In the harness |
 | --- | --- |
 | **Systems Engineering** | The PvE is the backbone. Requirements and constraints (eisen) are binding; preferences (wensen) say what to improve among results that meet every requirement. Every task, experiment and euro must serve an item in it. The owner owns the business PvE; agents propose changes, and relaxing a requirement is always the owner's call. A `…-pve.md` downloaded from Systems Engineering imports as it is. |
-| **Wicked Problems** | Understand before acting. An analysis needs a three-level cause map, all eight lenses, at least two competing explanations that each predict something the others don't, and a test order. The explanations, in that order, become the next experiments. |
+| **Wicked Problems** | Understand before acting. An analysis needs a three-level cause map, all nine lenses, at least two competing explanations that each predict something the others don't, and a test order. The explanations, in that order, become the next experiments. One of the lenses is the minority rule: a few who won't bend can decide for everyone else, as when one strict eater picks the restaurant for the table. The report and the app show the owner what the team found through it. |
 | **Meeting** | How the team decides every piece of work. Each agent drafts its own version in private, or passes. The drafts open together without names and everyone votes; the draft with the most votes and one drawn at random go on the agenda. Each agent seals the chance that each works, they talk about the gap, seal again, and the team goes ahead with the one it gives the better chance. Every forecast gets a Brier score when reality answers it. See [Meetings](#meetings). |
 
 Around these sit the parts a business needs:
@@ -564,7 +564,7 @@ src/harness.js        the workspace and its parts
 src/pve.js            programmes of requirements: metrics, changes, Markdown, trace
 src/meeting.js        meetings: drafts, the vote, sealed estimates, the reveal, talk, the team's decision, scores
 src/understand.js     Wicked Problems analyses and findings
-src/lenses.js         the eight lenses and their questions
+src/lenses.js         the nine lenses and their questions
 src/data.js           real-world data: sources, imports, money
 src/growth.js         organic growth: weekly judgment, research, funds
 src/experiments.js    A/B tests: design, launch, guardrails, profit, decision

@@ -91,6 +91,7 @@ test('nothing the owner reads holds an id, a metric or a command, from the plan 
   assert.equal(all.tests[0].units, 'trials');
   assert.equal(all.tests[0].after, null, 'nobody has won while it runs');
   assert.deepEqual(all.thinking.ideas.map(i => [i.title, i.state]), [['No first plan', 'Running'], ['Price shock', 'Not tested yet']]);
+  assert.equal(all.thinking.few, 'One picky eater decides what the whole family plans.');
 
   const n = h.experiments.get('exp-1').design.perVariant;
   const rows = [['A', 0.08], ['B', 0.14]].flatMap(([version, rate]) => [

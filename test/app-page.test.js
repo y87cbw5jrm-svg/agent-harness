@@ -84,6 +84,7 @@ describe('the app page', { concurrency: 3, skip: noBrowser }, () => {
     await speed(page, 5);
     await page.click('#b-go');
     await wait('h2', 'How will the numbers come in?');
+    await page.waitForFunction(() => document.getElementById('where').textContent !== 'The team is working'); /* the question shows while the team finishes its last step */
     assert.match(await text('#where'), /^Waits for you: how will the numbers come in\?$/);
     assert.match(await text('#tab-today'), /^Today\s*1\s*waiting for you$/);
     /* On a phone the flow is wider than the screen: where the business is, is in the middle. */
@@ -172,6 +173,7 @@ describe('the app page', { concurrency: 3, skip: noBrowser }, () => {
     /* The test, and who sees which version. */
     await page.click('#tab-tests');
     assert.match(await text('#at-exp-1'), /Running\s*A guided first week[\s\S]*12 of 882 trials[\s\S]*11 of 882 trials/);
+    assert.match(await text('#panel'), /What the team thinks[\s\S]*Where a few could decide: one picky eater decides what the whole family plans\./);
     await page.click('#who-exp-1 summary');
     await page.fill('#person-exp-1', 'sam@example.com');
     await page.press('#person-exp-1', 'Enter');

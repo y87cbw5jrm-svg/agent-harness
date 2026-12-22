@@ -563,14 +563,17 @@ export function turnOf(h) {
 
 /* ---------- what the team thinks is going on ---------- */
 
-/** The latest analysis: its question, its conclusion so far and what became of each explanation. */
+/** The latest analysis: its question, its conclusion so far, what became of each explanation, and where a
+    few could decide for the rest: '' when the team found no such few, or never looked (an older analysis). */
 export function thinkingView(h) {
   const a = h.store.all('analysis').pop();
   if (!a) return null;
   const exps = h.store.all('experiment').filter(e => e.analysis === a.id);
   const labels = Object.fromEntries(a.explanations.map(e => [e.id, e.title]));
+  const few = a.lenses?.minority?.finding || '';
   return {
     question: tidy(h, a.question, labels), conclusion: tidy(h, a.conclusion, labels), overturn: tidy(h, a.overturn, labels),
+    few: /^not relevant\b/i.test(few) ? '' : tidy(h, few, labels),
     ideas: a.explanations.map(e => {
       const tests = exps.filter(x => x.explanation === e.id && x.status !== 'underpowered');
       const last = tests[tests.length - 1];

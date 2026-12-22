@@ -30,7 +30,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const DAY = 86400000;
 const AGENTS = ['ana', 'ben', 'cas'];
 const MODELS = { ana: 'claude', ben: 'gpt', cas: 'qwen' };
-const LENS_IDS = ['lindy', 'selection', 'crowds', 'daoist', 'extraction', 'tacit', 'bottlenecks', 'leverage'];
+const LENS_IDS = ['lindy', 'selection', 'crowds', 'minority', 'daoist', 'extraction', 'tacit', 'bottlenecks', 'leverage'];
 
 /* The tests the agents run after the first one. truth: the real rates, which only the simulation knows. */
 const SEASON = [
@@ -247,6 +247,7 @@ export async function runDemo({ out = 'harness-demo', quiet = false, seed = 10, 
       lindy: { finding: 'Cooking blogs have sent readers to tools for twenty years; a link in an evergreen post lasts.', evidence: 'moderate' },
       selection: { finding: 'Readers of a planning post are people who plan: they pay more often than search visitors (3% against 2%).', evidence: 'strong' },
       crowds: { finding: 'Not a trend we joined: one blog, no other site picked it up.', evidence: 'moderate' },
+      minority: { finding: 'Three readers ask about family portions. In a family the strictest eater often picks the planner, so a recipe everyone can eat may bring in more people than asked for it.', evidence: 'weak' },
       daoist: { finding: 'The blog linked to us on its own. Paying for posts would change what its readers trust.', evidence: 'weak' },
       extraction: { finding: 'The blog earns nothing from the link; an affiliate deal would make it paid traffic.', evidence: 'moderate' },
       tacit: { finding: 'The writer answers reader questions in the comments; three ask about family portions.', evidence: 'moderate' },
@@ -387,6 +388,7 @@ export async function runDemo({ out = 'harness-demo', quiet = false, seed = 10, 
     lindy: { finding: 'Paper meal plans and shopping lists have lasted for decades: the need is real, the app competes with a habit.', evidence: 'moderate' },
     selection: { finding: 'Users who stay are the ones who made a plan in week one; the others disappear quietly.', evidence: 'strong' },
     crowds: { finding: '"It’s the price" is repeated in reviews, but traces back to two loud reviews.', evidence: 'weak' },
+    minority: { finding: 'One picky or allergic eater decides for the whole household. Leaving out nuts costs the others little, so a plan that can’t do it loses everyone at the table.', evidence: 'weak' },
     daoist: { finding: 'People plan on Sunday evenings without being asked; reminders on other days fight the habit.', evidence: 'moderate' },
     extraction: { finding: 'Not relevant here: nobody captures value from the drop-off. Checked the payment provider fees: normal.', evidence: 'moderate' },
     tacit: { finding: 'Support staff say people stall at "pick your diet", a step with 40 options.', evidence: 'moderate' },
@@ -419,7 +421,7 @@ export async function runDemo({ out = 'harness-demo', quiet = false, seed = 10, 
   });
   say(`   ${f1.id}, by cas: ${f1.summary}`);
   say(`   The team meets on it (${first.id}): ${first.question}`);
-  say('   Each agent drafts its own analysis in private, with a cause map, all eight lenses and competing explanations. ben and cas each draft one; ana passes.');
+  say('   Each agent drafts its own analysis in private, with a cause map, all nine lenses and competing explanations. ben and cas each draft one; ana passes.');
   const wpMet = hold('analysis', f1.id, {
     votes: { ana: 'ben', ben: 'ben', cas: 'cas' },
     p1: (a, by) => (by === 'ben' ? { ana: 0.55, ben: 0.8, cas: 0.5 } : { ana: 0.25, ben: 0.5, cas: 0.5 })[a],

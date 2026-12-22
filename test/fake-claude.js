@@ -37,7 +37,7 @@ const OFF_KIT = { libraries: ['shadcn/ui', 'Aceternity UI'], effects: 2 };
 /* Versions as they are drafted: with what they are built from when the PvE has a UI kit. */
 const built = (versions, ui) => versions.map((v, i) => (ui ? { ...v, ui: i && ui.off ? OFF_KIT : IN_KIT } : v));
 
-const LENS_IDS = ['lindy', 'selection', 'crowds', 'daoist', 'extraction', 'tacit', 'bottlenecks', 'leverage'];
+const LENS_IDS = ['lindy', 'selection', 'crowds', 'minority', 'daoist', 'extraction', 'tacit', 'bottlenecks', 'leverage'];
 
 function analysis(lenses, priceFirst = false) {
   return {
@@ -45,7 +45,7 @@ function analysis(lenses, priceFirst = false) {
     question: 'Which change gets more trial users to pay, without more refunds?',
     situation: 'A new meal planner with a 14-day trial. No real data yet.',
     causeMap: [{ area: 'Trial experience', drivers: [{ name: 'First week', causes: ['No plan made in week one', 'Too many choices'] }] }],
-    lenses: Object.fromEntries(lenses.map(id => [id, { finding: `Seen through ${id}: early habits decide who stays.`, evidence: 'weak' }])),
+    lenses: Object.fromEntries(lenses.map(id => [id, { finding: id === 'minority' ? 'One picky eater decides what the whole family plans.' : `Seen through ${id}: early habits decide who stays.`, evidence: 'weak' }])),
     explanations: [
       { id: 'E1', title: 'No first plan', claim: 'Trial users who never make a first plan leave', observation: 'Users who make a plan in week one pay far more often', test: 'Guide new users to make a first plan on day one' },
       { id: 'E2', title: 'Price shock', claim: 'The price after the trial surprises people', observation: 'Cancellations cluster on the day the trial ends', test: 'Show the price clearly from day one' },

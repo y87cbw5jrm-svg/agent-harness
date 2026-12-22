@@ -1,5 +1,5 @@
 /* Understanding a problem before acting on it, with the techniques of Wicked Problems:
-   a cause map on three levels, the eight lenses, competing explanations that each predict something
+   a cause map on three levels, the nine lenses, competing explanations that each predict something
    the others don't, a test order, effects at scale and what would overturn the conclusion.
    Findings (results and surprises) start this step; its explanations become tests. */
 import { need, clean, list, OWNER, TEAM } from './util.js';
@@ -11,7 +11,7 @@ const EVIDENCE = ['data', 'past', 'doc', 'exp'];
 export const METHOD = [
   { step: 'question', text: 'The decision this analysis must inform, as a question.' },
   { step: 'causeMap', text: 'Causes on three levels: area → driver → underlying causes.' },
-  { step: 'lenses', text: 'All eight lenses. Each gets a finding and the strength of its evidence (none, weak, moderate, strong). "Not relevant, because …" is a valid finding.' },
+  { step: 'lenses', text: 'Every lens. Each gets a finding and the strength of its evidence (none, weak, moderate, strong). "Not relevant, because …" is a valid finding.' },
   { step: 'cycles', text: 'Optional: loops that keep the problem going, with a check for each.' },
   { step: 'explanations', text: 'At least two competing explanations. Each has a claim, an observation you would see only if it is the right one, and a test.' },
   { step: 'testOrder', text: 'The order to test them in, and why: what is cheapest, what would change the decision most, and what must hold before a later test makes sense.' },
@@ -189,7 +189,7 @@ export function validate(input) {
 
   const lenses = input.lenses && typeof input.lenses === 'object' ? input.lenses : {};
   const missing = LENSES.filter(l => !(lenses[l.id] && clean(lenses[l.id].finding)));
-  need(!missing.length, `Look through all eight lenses. Missing: ${missing.map(l => `${l.id} (${l.name})`).join(', ')}. "Not relevant, because …" counts.`);
+  need(!missing.length, `Look through every lens. Missing: ${missing.map(l => `${l.id} (${l.name})`).join(', ')}. "Not relevant, because …" counts.`);
   a.lenses = {};
   for (const l of LENSES) {
     const v = lenses[l.id];

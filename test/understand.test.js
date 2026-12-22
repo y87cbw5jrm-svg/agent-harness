@@ -3,17 +3,21 @@ import assert from 'node:assert/strict';
 import { validate } from '../src/understand.js';
 import { LENSES } from '../src/lenses.js';
 import { OWNER } from '../src/harness.js';
+import { renderReport } from '../src/report.js';
+import { thinkingView } from '../app/words.js';
 import { workspace, analysis, meet } from './helpers.js';
 
-test('the eight lenses come from Wicked Problems, each with three questions', () => {
-  assert.deepEqual(LENSES.map(l => l.id), ['lindy', 'selection', 'crowds', 'daoist', 'extraction', 'tacit', 'bottlenecks', 'leverage']);
+test('the nine lenses come from Wicked Problems, each with three questions', () => {
+  assert.deepEqual(LENSES.map(l => l.id), ['lindy', 'selection', 'crowds', 'minority', 'daoist', 'extraction', 'tacit', 'bottlenecks', 'leverage']);
   for (const l of LENSES) assert.equal(l.questions.length, 3, l.id);
 });
 
 test('an analysis must follow every step of the method', () => {
   assert.ok(validate(analysis()));
-  const { leverage, ...seven } = analysis().lenses;
-  assert.throws(() => validate(analysis({ lenses: seven })), /Missing: leverage/);
+  for (const id of LENSES.map(l => l.id)) {
+    const { [id]: left, ...rest } = analysis().lenses;
+    assert.throws(() => validate(analysis({ lenses: rest })), new RegExp(`Missing: ${id}`));
+  }
   assert.throws(() => validate(analysis({ explanations: [analysis().explanations[0]] })), /at least two competing/);
   const same = analysis().explanations.map(e => ({ ...e, observation: 'Users who plan in week one pay far more often' }));
   assert.throws(() => validate(analysis({ explanations: same })), /predict the same observation/);
@@ -21,6 +25,36 @@ test('an analysis must follow every step of the method', () => {
   assert.throws(() => validate(analysis({ testOrder: { order: ['E1'], why: 'x' } })), /lists every explanation once/);
   assert.throws(() => validate(analysis({ overturn: '' })), /overturn/);
   assert.throws(() => validate(analysis({ cycles: [{ nodes: ['A'], check: 'x' }] })), /at least two steps/);
+});
+
+test('an analysis from before the minority rule keeps working', () => {
+  const { h } = workspace();
+  const { minority, ...eight } = validate(analysis()).lenses;
+  const a = h.understand.insert({ ...validate(analysis()), lenses: eight }, OWNER);
+  assert.deepEqual(h.understand.get(a.id).lenses, eight);
+  assert.equal(h.understand.tests(a.id).tests.length, 2);
+  assert.equal(thinkingView(h).few, '');
+  assert.doesNotMatch(renderReport(h), /Where a few could decide|undefined/);
+  h.understand.save(OWNER, analysis({ lenses: { ...eight, minority: { finding: 'One buyer in each office can say no.', evidence: 'weak' } } }));
+  assert.equal(thinkingView(h).few, 'One buyer in each office can say no.');
+  assert.match(renderReport(h), /Where a few could decide: One buyer in each office can say no\./);
+  h.understand.save(OWNER, analysis({ lenses: { ...eight, minority: { finding: 'Not relevant, because everyone decides alone.' } } }));
+  assert.equal(thinkingView(h).few, '', 'the app only mentions a few who could decide when there are any');
+});
+
+test('a meeting that was drafting before the minority rule goes on to its end', () => {
+  const { minority, ...eight } = analysis().lenses;
+  for (const [pick, lenses] of [['ana', 8], ['ben', 9]]) {
+    const { h } = workspace();
+    h.understand.save('ana', analysis());
+    const round = h.meeting.openOn('analysis', '');
+    round.drafts[0].draft.lenses = eight; /* as the version before this lens sealed it */
+    h.meeting.save(round);
+    assert.throws(() => h.understand.save('ben', analysis({ lenses: eight })), /Missing: minority/, 'a new draft looks through every lens');
+    const v = meet(h, 'analysis', '', { drafts: { ben: analysis({ conclusion: 'Start with the price.' }) }, pick, p: [70, 30] });
+    assert.equal(v.decision.goes, true);
+    assert.equal(Object.keys(h.understand.get(v.decision.work.id).lenses).length, lenses);
+  }
 });
 
 test('the team’s analyses answer findings and turn explanations into hypotheses, in test order', () => {

@@ -287,7 +287,7 @@ function draftText(h, kind, d) {
       `${d.title ? `"${d.title}". ` : ''}Question: ${d.question}`,
       d.situation ? `Situation: ${d.situation}` : '',
       `Cause map: ${d.causeMap.map(c => `${c.area}: ${c.drivers.map(x => `${x.name} (${x.causes.join('; ')})`).join(', ')}`).join(' | ')}`,
-      `The eight lenses:\n${Object.entries(d.lenses).map(([k, v]) => `- ${k}: ${v.finding} (evidence: ${v.evidence})`).join('\n')}`,
+      `Through each lens:\n${Object.entries(d.lenses).map(([k, v]) => `- ${k}: ${v.finding} (evidence: ${v.evidence})`).join('\n')}`,
       `Competing explanations:\n${d.explanations.map(e => `- ${e.id} ${e.title}: ${e.claim}. Only this one predicts: ${e.observation}. Test: ${e.test}`).join('\n')}`,
       `Test order: ${d.testOrder.order.join(', ')}. Why: ${d.testOrder.why}`,
       `At scale: ${d.scale}`, `What would overturn it: ${d.overturn}`, `Conclusion, for now: ${d.conclusion}`,
@@ -404,6 +404,10 @@ const latestAnalysis = h => { const all = h.store.all('analysis'); return all[al
 
 /* ---------- drafting ---------- */
 
+/** A lens for the prompt. The minority rule is easily mistaken for "a few customers are loud", so its
+    conditions, and what it looks like in a business, go with it. */
+const lensText = l => `  ${l.id} (${l.name}): ${[l.aim, ...(l.inBusiness ? [l.guidance, l.inBusiness] : [])].join(' ')}`;
+
 const PASS = 'If you truly have nothing of your own to add, reply {"pass": true} instead: the others draft. Draft when you can: the team chooses better from more than one.';
 
 function draftPrompt(h, id, round, app) {
@@ -420,11 +424,11 @@ function draftPrompt(h, id, round, app) {
       `Task: draft your own Wicked Problems analysis for this meeting. Each of you drafts one in private; the team votes on the drafts without names and goes ahead with one. ${f ? `It answers ${f.id} (${f.kind}): ${f.summary}` : `The decision it informs: what to test first to improve ${goal ? `business:${goal.id} "${goal.text}" (${formatMetric(goal.metric)})` : 'the preferences'} without breaking a requirement or constraint.`}`,
       ...tail,
       earlier.length ? `The team's earlier analyses:\n${earlier.map(a => `${a.id}: ${a.question} Conclusion: ${a.conclusion}`).join('\n')}` : '',
-      `The method. Every step is required:\n${METHOD.map(m => `- ${m.step}: ${m.text}`).join('\n')}\nThe eight lenses, by id:\n${LENSES.map(l => `  ${l.id} (${l.name}): ${l.aim}`).join('\n')}`,
+      `The method. Every step is required:\n${METHOD.map(m => `- ${m.step}: ${m.text}`).join('\n')}\nThe lenses, by id:\n${LENSES.map(lensText).join('\n')}`,
       `Reply with only one JSON object:
 {"title": "...", "question": "...", "situation": "...",
  "causeMap": [{"area": "...", "drivers": [{"name": "...", "causes": ["...", "..."]}]}],
- "lenses": {"lindy": {"finding": "...", "evidence": "weak"}, ...all eight lens ids...},
+ "lenses": {"lindy": {"finding": "...", "evidence": "weak"}, ...every lens id...},
  "explanations": [{"id": "E1", "title": "...", "claim": "...", "observation": "something you would see only if this one is right", "test": "an A/B test the business can run on its own customers"}, {"id": "E2", ...}],
  "testOrder": {"order": ["E2", "E1"], "why": "..."},
  "scale": "...", "overturn": "...", "conclusion": "...",

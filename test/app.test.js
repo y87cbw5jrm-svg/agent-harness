@@ -71,7 +71,8 @@ test('the team works through meetings on its own until it needs the owner, and g
   const a = h.store.all('analysis')[0];
   assert.equal(a.by, 'team', 'nobody owns the analysis');
   assert.equal(a.conclusion, 'Start with a guided first week.');
-  assert.equal(Object.keys(a.lenses).length, 8);
+  assert.equal(Object.keys(a.lenses).length, 9);
+  assert.match(ask.calls.find(c => c.includes('Task: draft your own Wicked Problems analysis')), /minority \(Minority Rule\): .*refuses the alternative.*more people follow than the few themselves/, 'the prompt says when the minority rule holds and how to test it');
   assert.equal(onAnalysis.state, 'answered', 'its forecast waits for the first test from it');
   assert.deepEqual(onAnalysis.link, { analysis: a.id });
   assert.deepEqual(onAnalysis.decision.work, { kind: 'analysis', id: a.id, note: `${a.id}: Start with a guided first week.` });

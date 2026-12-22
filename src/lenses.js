@@ -1,4 +1,5 @@
-/* The eight lenses of Wicked Problems, taken from its studio/content.js. */
+/* The nine lenses of Wicked Problems, taken from its studio/content.js. `inBusiness` is the harness's own:
+   how the minority rule shows up among customers, and what a test of it would show. */
 export const LENSES = [
   {
     "id": "lindy",
@@ -66,6 +67,30 @@ export const LENSES = [
         "q": "What would distinguish collective wisdom from conformity?",
         "hint": "Record evidence and a provisional verdict",
         "example": "Collect independent flood estimates before discussion and compare with measured runoff. Current evidence is weak."
+      }
+    ]
+  },
+  {
+    "id": "minority",
+    "name": "Minority Rule",
+    "aim": "Find the few who won’t bend, and check whether everyone else ends up following them.",
+    "guidance": "A small group can set the rule for all when it refuses the alternative, going along costs the others little, and nearly every setting includes at least one of them. Check all three. Some of the few won’t bend and others can’t. Minority here means few in number. The rule can hold a bad habit in place or spread a better one.",
+    "inBusiness": "The few can be the one person in a household or company who says no for everyone, or a partner who accepts only one way of working. To test it, offer everyone what the few insist on: if they decide for others, more people follow than the few themselves.",
+    "questions": [
+      {
+        "q": "Who won’t bend, and how few are they?",
+        "hint": "Name the group, its size and what it refuses",
+        "example": "Four households appeal every plan above two floors. They are fewer than 1 in 100 residents."
+      },
+      {
+        "q": "What does it cost everyone else to go along?",
+        "hint": "Small costs spread over many people rarely meet resistance",
+        "example": "Redrawing a plan costs less than a six-month appeal. Most builders now propose two floors everywhere."
+      },
+      {
+        "q": "What would break the rule, or turn it to good use?",
+        "hint": "Give the few their own option, or back a better rule",
+        "example": "Offer the four households an early say on drainage. Two streets already insist on runoff figures, and builders now supply them with every plan."
       }
     ]
   },

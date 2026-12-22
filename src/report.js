@@ -207,6 +207,7 @@ export function renderReport(h) {
     <p class="sub">${esc(f.id)} · ${when(f.createdAt)} · ${f.analyses && f.analyses.length ? `analysed in ${f.analyses.map(esc).join(', ')}` : 'not analysed yet'}</p></div>`).join('') : '<p class="mut">No findings yet.</p>'}
     ${analyses.map(a => `<div class="card"><p>${badge('analysis', 'blue')}<b>${esc(a.question)}</b> <span class="id">${esc(a.id)}</span></p>
       <ol>${a.testOrder.order.map(id => { const x = a.explanations.find(e => e.id === id); return `<li><b>${esc(x.title)}</b>: ${esc(x.claim)}<div class="sub">Only this predicts: ${esc(x.observation)}</div></li>`; }).join('')}</ol>
+      ${a.lenses?.minority ? `<p class="sub">Where a few could decide: ${esc(a.lenses.minority.finding)}</p>` : ''}
       <p class="sub">Conclusion, for now: ${esc(a.conclusion)} · Would overturn it: ${esc(a.overturn)}</p></div>`).join('')}</section>`);
 
   parts.push(`<section><h2>Recent activity</h2><div class="card scroll"><table><thead><tr><th>When</th><th>Who</th><th>What</th><th>Subject</th></tr></thead><tbody>

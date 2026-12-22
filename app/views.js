@@ -313,6 +313,7 @@ export function testsView(h, ui) {
       <p>The team chooses the first one in a meeting. A test shows two versions to real people, and real numbers say which one is better.</p></section>`}</div>
     <div class="side">${think ? html`<section class="card"><h2>What the team thinks</h2><p class="small mut">${think.question}</p><p>${think.conclusion}</p>
       <ul class="items">${think.ideas.map(i => html`<li><b>${i.title}</b><span>${i.claim}</span><span>${pill(i.state, i.tone)}</span></li>`)}</ul>
+      ${think.few ? html`<p class="small mut">Where a few could decide: ${lowFirst(think.few)}</p>` : ''}
       ${think.overturn ? html`<p class="small mut">What would change their mind: ${lowFirst(think.overturn)}</p>` : ''}</section>` : ''}</div></div>`;
 }
 
