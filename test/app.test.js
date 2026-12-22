@@ -2,23 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Harness, OWNER } from '../src/harness.js';
 import { MemoryStore } from '../src/store-memory.js';
-import { startBusiness, interviewTurn, agree, reopen, appState, run, nextStep, todo, retryLaunch, retryWork, carefulDeclaration, NAMES, MISSES } from '../app/agents.js';
+import { interviewTurn, agree, reopen, appState, run, nextStep, todo, retryLaunch, retryWork, carefulDeclaration, NAMES, MISSES } from '../app/agents.js';
 import { Saver, SaveConflict, parts, fromParts, pieces } from '../app/persist.js';
 import { fakeClaude } from './fake-claude.js';
-
-function clock(start = '2027-03-01T09:00:00Z') {
-  let t = Date.parse(start);
-  const now = () => new Date(t).toISOString();
-  now.add = ms => { t += ms; };
-  return now;
-}
-
-async function agreed(ask, now = clock()) {
-  const h = new Harness({ store: new MemoryStore(), now });
-  startBusiness(h, 'A weekly meal-planning app for busy families.');
-  await interviewTurn(h, ask, '');
-  return h;
-}
+import { clock, agreed, working, connect } from './business.js';
 
 test('the interview asks, drafts the PvE as it goes, and the owner agrees on it', async () => {
   const ask = fakeClaude();
@@ -53,19 +40,6 @@ test('the interview asks, drafts the PvE as it goes, and the owner agrees on it'
 
 const MEETING = ['draft', 'vote', 'estimate', 'talk', 'reestimate'];
 const STEPS = ['team', ...MEETING, ...MEETING];
-
-async function working(faults) {
-  const ask = fakeClaude(faults);
-  const h = await agreed(ask);
-  await interviewTurn(h, ask, 'Busy families, €6 a month.');
-  agree(h);
-  return { h, ask };
-}
-
-const connect = h => {
-  h.data.addSource(OWNER, { id: 'analytics', kind: 'analytics', provides: ['trial', 'paid', 'refunds'] });
-  h.data.addSource(OWNER, { id: 'payments', kind: 'payments', provides: ['payment', 'refund', 'fee'] });
-};
 
 /* What an agent read from a marker on: the part of a prompt after the preamble that names it. */
 const after = (prompt, marker) => prompt.slice(prompt.indexOf(marker));
@@ -306,8 +280,9 @@ test('a Stop during a step leaves a workspace that goes on where it stopped', as
   await assert.rejects(run(h, stopping, { signal: ctl.signal }), e => e.code === 'cancelled');
   const round = h.meeting.all().at(-1);
   assert.equal(round.state, 'draft');
-  assert.equal(h.meeting.entries(round.id).length, 2, 'the drafts that came in before the Stop were sealed');
-  assert.deepEqual(h.meeting.waitingOn(round), ['ben']);
+  assert.equal(h.meeting.entries(round.id).length, 1, 'the draft that came in before the Stop was sealed');
+  assert.equal(n, 2, 'cas was not asked any more');
+  assert.deepEqual(h.meeting.waitingOn(round), ['ben', 'cas']);
   assert.deepEqual(nextStep(h), { kind: 'draft', round: round.id, about: 'Which test does the team run next?' });
   const r = await run(h, ask);
   assert.deepEqual(r.done.map(d => d.kind), MEETING);
@@ -342,9 +317,9 @@ test('a business saves in chunks named by content, writes only what changed, and
   await run(h, ask);
   const { db, docs, writes } = fakeDb();
   const saver = new Saver(db, 'u1');
-  const first = await saver.save('b-1', h.store, { name: 'Weekly meal planner', stage: 'Real data' });
+  const first = await saver.save('b-1', h.store, { name: 'Weekly meal planner', stage: 'Real data', profit: '€18' });
   assert.ok(first.written > 3);
-  assert.deepEqual((await saver.list()).map(b => [b.id, b.name, b.stage]), [['b-1', 'Weekly meal planner', 'Real data']]);
+  assert.deepEqual((await saver.list()).map(b => [b.id, b.name, b.stage, b.profit]), [['b-1', 'Weekly meal planner', 'Real data', '€18']]);
   writes.length = 0;
   h.log(OWNER, 'note', '', {});
   const second = await saver.save('b-1', h.store, { name: 'Weekly meal planner', stage: 'Real data' });

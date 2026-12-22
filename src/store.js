@@ -117,6 +117,7 @@ export class Store {
       observe: p(`INSERT INTO observations (source, ext_id, at, metric, value, currency, unit, experiment, variant, channel, via, batch, imported_at)
                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
       observation: p('SELECT value, currency, channel, via FROM observations WHERE source = ? AND ext_id = ?'),
+      ofSource: p('SELECT ext_id, at, metric, value, currency, unit, experiment, variant, channel FROM observations WHERE source = ? ORDER BY seq'),
       counts: p(`SELECT variant, metric, SUM(value) AS total FROM observations
                  WHERE experiment = ? AND currency IS NULL GROUP BY variant, metric`),
       moneyByUnit: p(`SELECT variant, unit, SUM(value) AS total FROM observations
@@ -249,6 +250,13 @@ export class Store {
     this.q.observe.run(o.source, o.extId, o.at, o.metric, o.value, o.currency ?? null, o.unit ?? null,
       o.experiment ?? null, o.variant ?? null, o.channel ?? null, o.via ?? null, o.batch, o.importedAt);
     return 'added';
+  }
+
+  /** Every row one source sent, oldest first: [{ id, at, metric, value, currency, unit, experiment, variant, channel }]. */
+  observations(source) {
+    return this.q.ofSource.all(source).map(r => ({
+      id: r.ext_id, at: r.at, metric: r.metric, value: Number(r.value), currency: r.currency, unit: r.unit, experiment: r.experiment, variant: r.variant, channel: r.channel,
+    }));
   }
 
   /** Weekly totals per channel and metric, from (inclusive) to (exclusive): [{ channel, metric, money, week, total, positive }]. */

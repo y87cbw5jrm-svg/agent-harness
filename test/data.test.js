@@ -123,3 +123,23 @@ test('a source that is off can’t import, and its metrics stop counting as meas
   assert.throws(() => h.data.ingest(OWNER, 'analytics', [{ at: h.now(), metric: 'trial', value: 5 }]), /is off/);
   assert.ok(!h.data.measured(since).has('refunds'));
 });
+
+test('a count can be corrected downward with a row of its own, but a day never goes below 0', () => {
+  const { h } = workspace();
+  const count = (id, value, extra = {}) => ({ id, at: '2027-01-03', metric: 'trial', value, ...extra });
+  h.data.ingest(OWNER, 'analytics', [count('a', 10)]);
+  assert.throws(() => h.data.ingest(OWNER, 'analytics', [{ at: '2027-01-03', metric: 'trial', value: -2 }]), /To correct one downward, send the difference as a new row with its own id/);
+  assert.equal(h.data.ingest(OWNER, 'analytics', [count('a-2', -4)]).added, 1);
+  assert.throws(() => h.data.ingest(OWNER, 'analytics', [count('a-3', -7)]), /Row 1: This would take trial on 2027-01-03 below 0/);
+  assert.throws(() => h.data.ingest(OWNER, 'analytics', [count('b', -1, { at: '2027-01-04' })]), /on 2027-01-04 below 0/, 'another day has its own total');
+  assert.throws(() => h.data.ingest(OWNER, 'analytics', [count('c', -1, { channel: 'referral' })]), /below 0/, 'and so has a channel');
+  assert.equal(h.data.ingest(OWNER, 'analytics', [count('a-4', -7), count('a-5', 1)]).added, 2, 'the rows of one import count together');
+  assert.equal(h.store.observations('analytics').reduce((n, r) => n + r.value, 0), 0);
+});
+
+test('a table may be split by semicolons or tabs, as spreadsheets write and paste it', () => {
+  const { h } = workspace();
+  const want = [{ at: '2027-01-03', metric: 'payment', value: '6,50', note: 'a; b, c' }, { at: '2027-01-04', metric: 'refund', value: '-6,50' }];
+  assert.deepEqual(h.data.parse('at;metric;value;note\n2027-01-03;payment;6,50;"a; b, c"\n2027-01-04;refund;-6,50;', 'x.csv'), want);
+  assert.deepEqual(h.data.parse('\r\nat\tmetric\tvalue\tnote\r\n2027-01-03\tpayment\t6,50\ta; b, c\r\n2027-01-04\trefund\t-6,50\t\r\n'), want);
+});

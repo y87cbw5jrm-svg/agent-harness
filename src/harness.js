@@ -7,7 +7,7 @@ import { Pve } from './pve.js';
 import { Tasks } from './tasks.js';
 import { Meeting } from './meeting.js';
 import { Understand } from './understand.js';
-import { Experiments, ENDED } from './experiments.js';
+import { Experiments, ENDED, daysText } from './experiments.js';
 import { Data, SOURCE_KINDS, FRESH_DAYS } from './data.js';
 import { Growth, GROWTH } from './growth.js';
 import { Autonomy, Spend, DEFAULT_POLICY, ALWAYS_OWNER } from './autonomy.js';
@@ -75,7 +75,7 @@ export class Harness {
       summary: d => {
         const price = v => (v.price != null ? ` at ${v.price} ${v.currency}` : '');
         const shown = v => `"${v.name}"${v.copy ? ` (“${v.copy.slice(0, 70)}”)` : ''}${price(v)}`;
-        return `${d.title}: ${d.variants.slice(1).map(shown).join(', ')} against "${d.variants[0].name}"${price(d.variants[0])}, on ${d.objective.ref}, ${d.design.perVariant} per version, about ${d.design.days} days`;
+        return `${d.title}: ${d.variants.slice(1).map(shown).join(', ')} against "${d.variants[0].name}"${price(d.variants[0])}, on ${d.objective.ref}, ${d.design.perVariant} per version, ${daysText(d.design)}`;
       },
       forecast: winsB,
       adopt: d => this.experiments.adopt(d),

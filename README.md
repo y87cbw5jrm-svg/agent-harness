@@ -79,11 +79,14 @@ harness's own rule, none of it is progress. Real agents connect over MCP and mak
 
 ## The app
 
-An app in Claude, for an owner who starts with nothing but an idea:
+An app in Claude, for an owner who starts with nothing but an idea, on a phone or a computer. It speaks in
+the plan's own words, without ids, metric names or commands, and shows first what waits for the owner.
 
-1. **You describe the business.** Claude asks one question at a time and drafts the PvE beside the
-   conversation, with the UI kit your pages will be built from. The harness checks each draft and says what still stands in the way; you agree when it
-   says what you want. Changing it later makes a new version.
+1. **You describe the business.** Claude asks one question at a time, with answers to tap, and fills in
+   the plan beside the conversation: what you offer, who it is for, what must always be true, what it may
+   cost and what should get better. That plan is the PvE, with the UI kit your pages will be built from.
+   The harness checks each draft; you agree when it says what you want. Changing it later makes a new
+   version.
 2. **A team of agents runs on Claude**: one for every €50 of the daily budget in the PvE, at least three
    and at most twelve, named ana, ben, cas, dex and so on as they join. They have no roles, and none of
    them owns a piece of work. Agree on a new budget and the team follows: more agents join, or the last
@@ -95,11 +98,27 @@ An app in Claude, for an owner who starts with nothing but an idea:
    with the most votes and one drawn at random go on the agenda. Each estimates the chance that each
    works, they talk about the gap, estimate again, and the team goes ahead with the one it gives the
    better chance. The page shows every meeting.
-4. **They go on by themselves** until they need you: a data source to connect, a launch to approve, a task
-   to do, or a decision the team met on twice without going ahead (you say whether it tries again). Every
-   answer goes through the harness's own rules. An answer the harness refuses goes back to Claude once,
-   with the reason.
-5. **You bring in real data**, pasted or as a file. The tests decide on it, and profit counts.
+4. **They go on by themselves** until they need you. Every answer goes through the harness's own rules. An
+   answer the harness refuses goes back to Claude once, with the reason.
+5. **You do what the agents can't:**
+   - Get a test ready. The page gives you the work to tick off, and building instructions to hand to
+     someone you know or to Claude in a new chat.
+   - Start it, ask for a change and say why, or drop it.
+   - Fill in the numbers at the end of each day: per version how many people came and paid, and the money.
+     Or bring in a file. The tests decide on these numbers, and profit counts.
+   - Show everyone the version that won, or the old one when none did. The agents' next test starts from it.
+   - Say whether the team tries again, when it met on a decision twice without going ahead.
+
+| Tab | |
+| --- | --- |
+| Today | What waits for you, the most urgent first, and what happened |
+| Tests | The running test and the ones that ended: the versions, how far each is, the result |
+| Numbers | A day to fill in, files, and the profit per week |
+| Team | The meetings, who is on the team, what it may do alone, and the full log |
+| Plan | The plan, to change or copy; pausing everything; deleting the business |
+
+What you type is saved as rows from two sources, `typed-counts` and `typed-money`, under the same rules as
+any import: changing a day adds the difference.
 
 The harness's own code runs in the page, on an in-memory store that gives the same results as SQLite
 (the demo's season matches row by row). Claude answers on the viewer's own Claude account. Each business
@@ -154,7 +173,8 @@ team '{"perAgent": 50, "min": 3, "max": 12}'`; any part left out stays as it was
 
 Only data from the owner's sources counts. Connect each source once, with the metrics it provides
 (above). Then import its rows, by hand or from a daily job: `harness import <file> --source <id>`. A file
-is CSV with a header row, a JSON array, or JSON Lines. A row is a count or an amount of money:
+is CSV with a header row (split by commas, semicolons or tabs), a JSON array, or JSON Lines. A row is a
+count or an amount of money:
 
 | Column | |
 | --- | --- |
@@ -190,8 +210,13 @@ What the harness does with it:
 
 - **All or nothing.** One bad row and nothing is imported; the message names the rows and why.
 - **Nothing is overwritten.** The same row twice is skipped, so a file can be imported again safely. A
-  row with the same id and another value is refused: a correction is a new row. The database itself
-  refuses changes and deletes.
+  row with the same id and another value is refused: a correction is a new row with its own id, holding
+  the difference. A count may go down that way too, as long as its day stays at 0 or more. The database
+  itself refuses changes and deletes.
+- **People count once it is clear what they do.** When people pay only after a 14-day free trial, the
+  test's design says `wait: 14`: count each person on the day those days are over. The test runs that much
+  longer, and counts that come too early are refused. Counted on the day they start, the newest people
+  would look like people who don't pay, in every version, and a real difference would disappear.
 - **Profit** is the sum of all money: `harness money`, and the top of `harness status` and the report.
 - **Tests decide themselves.** After every import, each running test checks its guardrails and, once
   every version has its planned sample, decides. A decision waits while a source it depends on hasn't
@@ -200,7 +225,8 @@ What the harness does with it:
   guardrail, and made at least as much profit per unit as the control. With `requireProfit` on (the
   default), a test whose units brought in no money at all ends undecided.
 - **Undecided** is also the end when the data doesn't add up (more paid than trials), when a would-be
-  winner's guardrail wasn't measured, or when the data doesn't arrive within the test's days plus two.
+  winner's guardrail wasn't measured, or when the data doesn't arrive within the test's days (and its
+  wait) plus two.
   Nobody wins, and the forecasts on the test aren't scored.
 - **No test without data.** A test can't launch while no source provides its metrics, or, with
   `requireProfit` on, while no payments source is connected.
@@ -503,12 +529,17 @@ model is involved, so the numbers measure the harness's rules. In short, from
 
 - **It works while the page is open.** A run takes up to thirty steps, one after another, and stops when
   you close the page. A meeting is five steps (four when there is one draft): draft, vote, estimate, talk
-  and estimate again. In each, every agent with a seat answers at once: one call to Claude each, on your
-  account, so a bigger budget means more calls.
-  From an agreed PvE to a launch request takes about a dozen steps, so a run takes minutes and uses your
-  Claude usage. Agents that work around the clock need a server: the MCP server here, or a
-  script with an API key (not built yet).
-- **The agents can't act outside the harness.** They analyse, draft, vote, forecast and plan; you build the versions, show them to your customers, and bring in the numbers.
+  and estimate again. In each, every agent with a seat asks Claude one question, on your account, two at a
+  time. From an agreed plan to a launch request that is about 30 questions with three agents and 120 with
+  twelve, so a run takes minutes and uses your Claude usage. Agents that work around the clock need a
+  server: the MCP server here, or a script with an API key (not built yet).
+- **The agents can't act outside the harness.** They analyse, draft, vote, forecast and plan; you build the
+  versions, or have them built, show them to your customers, and fill in the numbers.
+- **Typed numbers are as good as the typing.** The page asks again about a number that is far off, and
+  refuses what can't be true, like more paid than trials. It can't check the rest. A version's money for a
+  day is shared evenly over the people who paid that day, and money paid back comes off the earliest
+  payers: the profit per version is exact, the spread between people isn't, so the interval around it is
+  too narrow. That doesn't change who wins, because the profit rule looks at the difference alone.
 - **One device at a time.** A save from another tab or device is never overwritten: the page asks you to
   open the business again.
 - **Agents of one model.** In the app, every agent runs on Claude, with no roles. They draft and
@@ -540,8 +571,11 @@ src/stats.js          sample sizes, tests, intervals, Brier
 src/store.js          SQLite: records, and append-only versions, events and real-world data
 src/store-memory.js   the same store in memory, for a browser
 app/agents.js         the app: the PvE interview and the agents' steps
+app/words.js          the app: everything the owner reads, in the plan's own words
+app/numbers.js        the app: the numbers the owner types in or brings in from a file
+app/views.js          the app: what each part of the page shows
+app/main.js           the app: what happens when the owner taps something
 app/persist.js        the app: saving businesses in the artifact's database, in chunks
-app/main.js           the app: the page's code
 app/page.html         the app: the page's layout and styles
 app/build.js          bundles the harness and the app into one HTML page
 examples/             the demo and an example PvE

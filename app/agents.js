@@ -2,8 +2,8 @@
    the business through the harness on their own: one agent for every 50 of the daily budget, at least
    three and at most twelve (the policy's team setting), named ana, ben, cas, dex and so on as they join.
    None of them owns a piece of work: the team does, and each of them is responsible for all of it. Every
-   analysis, test design and rewrite is decided in a meeting of all of them, the way the Meeting app runs one: each drafts its own version in
-   private; the drafts open together without names and each votes; the draft with the most votes and one
+   analysis, test design and rewrite is decided in a meeting of all of them, the way the Meeting app runs
+   one: each drafts its own version in private; the drafts open together without names and each votes; the draft with the most votes and one
    drawn at random go on the agenda; each estimates the chance that they work, talks about the gap and
    estimates again; and the team goes ahead with the draft it gives the better chance, which becomes the
    team's work. A launch is the team's too: each agent declares how the test reaches customers, and the
@@ -14,9 +14,11 @@
    Nothing here talks to Claude itself. ask(input, options) does: sample.json in the artifact, a fake in
    the tests. The next step always follows from what is saved, so a run can stop anywhere and go on
    later. */
-import { OWNER, SYSTEM, DEFAULT_POLICY } from '../src/harness.js';
+import { Harness, OWNER, SYSTEM, DEFAULT_POLICY } from '../src/harness.js';
+import { MemoryStore } from '../src/store-memory.js';
 import { clean, money, plural, and, HarnessError } from '../src/util.js';
 import { normalizeDoc, toMarkdown, formatMetric, isRate } from '../src/pve.js';
+import { ENDED, daysText } from '../src/experiments.js';
 import { LENSES } from '../src/lenses.js';
 import { METHOD } from '../src/understand.js';
 import { RULES } from '../src/rules.js';
@@ -47,6 +49,7 @@ export const MISSES = 2;
 export function appState(h) {
   const app = h.store.get('app', 'state') || { prompt: '', turns: [], draft: null, problems: [], ready: false, language: 'English', agreedAt: null, log: [], launch: {}, tasksFor: {} };
   if (!app.retries) app.retries = {};
+  if (!app.shown) app.shown = {};
   return app;
 }
 
@@ -70,10 +73,12 @@ export function startBusiness(h, prompt) {
 
 const INTERVIEW = `You help the owner of a business write its programme of requirements (PvE, "programma van eisen" in Systems Engineering). A team of AI agents will run the business inside a harness that enforces this PvE: every task, experiment and euro must serve an item in it, binding items can't be broken, and only real-world data from the owner's own sources counts as progress, with profit as the gold standard. The team has ${TEAM_RULE}.
 
-Interview the owner, one short question at a time, until the PvE is clear enough to agree on. Ask what matters most first: what they sell and to whom, how people pay and how much, what must never happen (refunds, complaints, dishonest marketing, legal limits), the budget a day (it also decides how many agents work on the business), what to improve first, and the numbers they know today (visitors, trials, buyers a day). Near the end, propose the UI kit the pages are built from. When they don't know, offer a sensible default and say it is one. Never invent facts about their business.
+The owner is a person with an idea, not a specialist, and probably reads this on a phone. Use everyday words and short sentences in your replies: no jargon, no metric names, no ids. Call the PvE "the plan", and explain any other term you can't avoid.
+
+Interview the owner, one short question at a time, until the PvE is clear enough to agree on; about five questions is usually enough. Ask what matters most first: what they sell and to whom, how people pay and how much, what must never happen (refunds, complaints, dishonest marketing, legal limits), the budget a day (it also decides how many agents work on the business), what to improve first, and the numbers they know today (visitors, trials, buyers a day). Near the end, propose the UI kit the pages are built from. When they don't know, offer a sensible default and say it is one. Once you know what they sell, to whom and at what price, fill in the rest with sensible defaults, say which ones are yours, and let the owner correct them. Never invent facts about their business.
 
 The PvE has:
-- requirements: binding. Each has text, a check (how anyone can tell it holds) and, where it can be counted, a metric limit.
+- requirements: binding. Each has text, a check (how anyone can tell it holds) and, where it can be counted, a metric limit. One of them is that everything customers see works and fits them: they can do what they came for, on the device they use, in words they know.
 - constraints: fixed limits, like the budget or the price. A metric where it is a number.
 - a UI kit: one constraint, with "ui", names the UI libraries every page customers see is built from. Left to itself, a model designs every page in the same default look; built from real libraries, named in every prompt, the pages look like this business. One foundation (like shadcn/ui, Radix UI or Base UI) or one complete kit (like daisyUI or Mantine), specialists for jobs it lacks (like Sonner for toasts or Lucide for icons) and, if any, libraries for effects with how many a page may use, written like "shadcn/ui, Sonner, Lucide; effects: Magic UI, at most 1 a page". Effects sparingly. Propose one that fits the business and its audience, and say it is a default the owner can change.
 - preferences: what to improve among acceptable results. Each has a metric with a goal. The agents test these.
@@ -84,9 +89,10 @@ Metrics are counts the owner's data can give, in lowercase with underscores: vis
 - A limit: "refunds/paid <= 5%" (a rate: with "/" or "%") or "daily_spend <= 150" (an amount).
 - A goal, for preferences only: "paid/trial: increase" or "refunds/paid: decrease".
 
-Write in the owner's language. Keep your reply short: one question, or once the PvE is complete, two lines on what it says and the question whether they agree.`;
+Write in the owner's language. Keep your reply short: one question, or once the PvE is complete, two lines on what it says and the question whether they agree. With a question, give two to four answers the owner can tap instead of typing, in "suggestions": each a complete answer in their own words, your recommended default first. Leave it empty when only they can know the answer.`;
 
-const DRAFT_SHAPE = `{"reply": "your next message to the owner", "ready": false, "language": "English",
+const DRAFT_SHAPE = `{"reply": "your next message to the owner", "suggestions": ["an answer to tap", "another"], "ready": false, "language": "English",
+ "metricNames": {"trial": "trials", "paid": "paying customers"},
  "pve": {"title": "...", "request": "the owner's request in a few sentences",
   "deliver": {"deliverable": "...", "audience": "...", "outcome": "..."},
   "direction": [{"label": "a question you asked", "value": "the owner's answer"}],
@@ -98,7 +104,7 @@ const DRAFT_SHAPE = `{"reply": "your next message to the owner", "ready": false,
 function interviewInput(app) {
   const head = [
     INTERVIEW,
-    `Reply with only one JSON object:\n${DRAFT_SHAPE}\nAlways send the whole PvE as it stands, improved by the owner's last message. "ready" is true only when it has a deliverable, an audience, a requirement with a check, a budget constraint and a preference with a metric, and the owner hasn't asked for more changes. "language" is the language the owner writes in.`,
+    `Reply with only one JSON object:\n${DRAFT_SHAPE}\nAlways send the whole PvE as it stands, improved by the owner's last message. "ready" is true only when it has a deliverable, an audience, a requirement with a check, a budget constraint and a preference with a metric, and the owner hasn't asked for more changes. "language" is the language the owner writes in. "metricNames" says for every metric in the PvE what it counts, as a plural the owner would use, in their language.`,
     `The PvE so far: ${app.draft ? JSON.stringify(app.draft) : 'nothing yet.'}`,
     app.problems.length ? `The harness can't accept the draft yet: ${app.problems.join(' ')} Fix that in this answer.` : '',
   ].filter(Boolean).join('\n\n');
@@ -139,6 +145,18 @@ export function checkDraft(draft) {
   return { doc, problems };
 }
 
+/** Answers the owner can tap: a few short, different texts. */
+const asSuggestions = v => [...new Set((Array.isArray(v) ? v : []).map(s => clean(s, 160)).filter(Boolean))].slice(0, 4);
+
+/** What each metric counts, in the owner's words: { paid: 'paying customers' }. */
+function asNames(raw, before = {}) {
+  const out = { ...before };
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    for (const [name, words] of Object.entries(raw)) if (/^[a-z][a-z0-9_]{0,39}$/.test(name) && clean(words, 60)) out[name] = clean(words, 60);
+  }
+  return out;
+}
+
 /** One turn: the owner's message in, Claude's reply and the improved draft out. */
 export async function interviewTurn(h, ask, message, { signal, onText } = {}) {
   const app = appState(h);
@@ -149,8 +167,10 @@ export async function interviewTurn(h, ask, message, { signal, onText } = {}) {
   const raw = await ask(interviewInput(app), { modelTier: 'default', cache: false, signal, onText });
   const answer = raw && typeof raw === 'object' ? raw : {};
   const reply = clean(answer.reply, 4000) || 'Could you tell me more?';
-  app.turns.push({ role: 'claude', text: reply, at: h.now() });
+  const suggestions = asSuggestions(answer.suggestions);
+  app.turns.push({ role: 'claude', text: reply, at: h.now(), ...(suggestions.length ? { suggestions } : {}) });
   if (answer.pve && typeof answer.pve === 'object') app.draft = answer.pve;
+  app.words = asNames(answer.metricNames, app.words);
   if (typeof answer.language === 'string' && answer.language.trim()) app.language = clean(answer.language, 40);
   app.problems = checkDraft(app.draft).problems;
   app.ready = !!answer.ready && !app.problems.length;
@@ -195,13 +215,34 @@ export function reopen(h) {
   return app;
 }
 
+/** The owner leaves the agreed PvE as it was after all. */
+export function keepPlan(h) {
+  const app = appState(h);
+  const pve = h.pve.root();
+  if (!pve) throw new Error('There is no agreed plan yet.');
+  app.agreedAt = pve.updatedAt;
+  app.draft = { ...pve, currency: h.policy().currency };
+  app.problems = [];
+  saveApp(h, app);
+}
+
+/** The business as it is now, apart from the real one: to see what something would lead to. */
+export const copyOf = h => new Harness({ store: MemoryStore.load(JSON.parse(JSON.stringify(h.store.dump()))), now: () => h.now() });
+
+/** About how many questions the agents will ask Claude once the owner agrees on the draft. */
+export function questionsAfter(h) {
+  const copy = copyOf(h);
+  try { agree(copy); } catch { return 0; }
+  return questionsAhead(copy);
+}
+
 /* ---------- what the agents know ---------- */
 
 function preamble(h, id, app) {
   const team = h.activeAgents().map(a => a.id);
   return `You are ${id}, one of ${team.length} AI agents (${and(team)}) that run a business together inside an agent harness. None of you owns a piece of work: the team does, and each of you is responsible for all of it. The team decides everything in meetings, the way the Meeting app runs them: each of you drafts your own version in private, the drafts open together without names, you vote, estimate the chance that the picks work, talk about the gap and estimate again.
 The owner's programme of requirements (PvE) is the backbone: every task, experiment and euro serves an item in it, and binding items are never broken. Only real-world data from the owner's own sources counts as progress, and profit is the gold standard. You can't act outside the harness: you analyse, design tests, plan work for the owner and judge in meetings. Give your own judgment, not what you expect the others to say, and say what you don't know.
-Write every text for people in ${app.language || 'English'}. Keep texts short: a sentence or two.`;
+Write every text for people in ${app.language || 'English'}. Keep texts short: a sentence or two. The owner reads them and is no specialist: use everyday words, the way you would explain it to a friend, without ids, metric names or symbols. Say "paying customers", not paid/trial.`;
 }
 
 function known(h) {
@@ -211,7 +252,10 @@ function known(h) {
   else lines.push(`Data sources: ${sources.map(s => `${s.id} (${s.kind}: ${s.provides.join(', ')}; ${s.rows} rows)`).join('; ')}.`);
   const m = h.data.money({ days: 28 });
   if (m.measured) lines.push(`Profit in the last 28 days: ${money(m.profit, m.currency)} (in ${money(m.in, m.currency)}, out ${money(m.out, m.currency)}).`);
-  for (const e of h.store.all('experiment')) lines.push(`${e.id} "${e.title}": ${e.status.replace('_', ' ')}${e.result ? `. ${e.result.summary}` : ''}`);
+  for (const e of h.store.all('experiment')) {
+    const k = keeps(e);
+    lines.push(`${e.id} "${e.title}": ${e.status.replace('_', ' ')}${e.result ? `. ${e.result.summary}` : ''}${k ? `${e.result ? '' : '.'} From then on everyone gets version ${k.version}, "${k.name}".` : ''}`);
+  }
   return lines.join('\n');
 }
 
@@ -254,7 +298,7 @@ function draftText(h, kind, d) {
     return [
       `"${d.title}". Hypothesis: ${d.hypothesis}`,
       versionsText(d.variants),
-      `Objective ${d.objective.ref} ${formatMetric(d.objective.metric)}. Guardrails: ${d.guardrails.map(g => formatMetric(g.metric)).join(', ') || 'none'}. It needs ${d.design.perVariant.toLocaleString('en-US')} units per version: about ${d.design.days} days at ${d.design.dailyTraffic} a day.${d.analysis ? ` It tests ${d.explanation || 'an explanation'} of ${d.analysis}.` : ''}`,
+      `Objective ${d.objective.ref} ${formatMetric(d.objective.metric)}. Guardrails: ${d.guardrails.map(g => formatMetric(g.metric)).join(', ') || 'none'}. It needs ${d.design.perVariant.toLocaleString('en-US')} units per version at ${d.design.dailyTraffic} a day: ${daysText(d.design)}.${d.analysis ? ` It tests ${d.explanation || 'an explanation'} of ${d.analysis}.` : ''}`,
       (d.tasks || []).length ? `The work it needs:\n${d.tasks.map(t => `- ${t.title}${t.plan ? `: ${t.plan}` : ''} (serves ${t.serves.join(', ')})`).join('\n')}` : '',
     ].filter(Boolean).join('\n');
   }
@@ -283,9 +327,10 @@ function linked(signal) {
   return c.signal;
 }
 
-/** Asks, applies the answer through the harness, and on a refusal asks once more with the reason. */
-async function askApply(ask, prompt, apply, ctx, tier = 'default') {
-  const options = () => ({ modelTier: tier, cache: false, signal: linked(ctx.signal), onText: ctx.onText });
+/** Asks, applies the answer through the harness, and on a refusal asks once more with the reason. Every
+    question here asks for a judgment, so none goes to the quick tier. */
+async function askApply(ask, prompt, apply, ctx) {
+  const options = () => ({ modelTier: 'default', cache: false, signal: linked(ctx.signal), onText: ctx.onText });
   const raw = await ask(prompt, options());
   try {
     return apply(raw);
@@ -297,15 +342,34 @@ async function askApply(ask, prompt, apply, ctx, tier = 'default') {
   }
 }
 
-/** Asks every agent in ids at once, each answer going through the harness as it comes in. When one
-    fails or the owner stops the run, the answers that came in are kept; then the failure is thrown. */
-async function together(ids, ctx, one) {
-  const texts = {};
-  const show = () => ctx.onText?.({ text: ids.filter(id => texts[id]).map(id => `${id}:\n${texts[id]}`).join('\n\n') });
-  const results = await Promise.allSettled(ids.map(id => one(id, { ...ctx, onText: ({ text }) => { texts[id] = text; show(); } })));
-  const failed = results.filter(r => r.status === 'rejected').map(r => r.reason);
+/* Claude works on two questions at once for one viewer, lets a few more wait, and refuses the rest as
+   too many. So the agents take turns: never more questions at the same time than this. */
+export const AT_ONCE = 2;
+
+/** Asks every agent in ids, a few at a time, each answer going through the harness as it comes in. When
+    one fails or the owner stops the run, no new question goes out, the answers that came in are kept,
+    and then the failure is thrown. of: everyone the stage waits for, those who were done before too. */
+async function together(ids, ctx, one, of = ids.length) {
+  const queue = ids.map((id, i) => [id, i]);
+  const results = [], failed = [];
+  let done = of - ids.length;
+  const tell = () => ctx.onProgress?.({ done, of });
+  tell();
+  await Promise.all(Array.from({ length: Math.min(AT_ONCE, ids.length) }, async () => {
+    while (queue.length && !failed.length && !ctx.signal?.aborted) {
+      const [id, i] = queue.shift();
+      try {
+        results[i] = await one(id, ctx);
+        done += 1;
+        tell();
+      } catch (e) {
+        failed.push(e);
+      }
+    }
+  }));
   if (failed.length) throw failed.find(e => e?.code !== 'cancelled') || failed[0];
-  return results.map(r => r.value);
+  if (queue.length) throw { code: 'cancelled', message: 'Stopped.' };
+  return results;
 }
 
 const STRENGTHS = { none: 'none', weak: 'weak', low: 'weak', moderate: 'moderate', medium: 'moderate', strong: 'strong', high: 'strong' };
@@ -383,18 +447,20 @@ ${PASS}`,
       `The objective is one of these preferences; its metric is what the test improves:\n${prefs.join('\n')}\nEvery binding rate in the PvE guards the test on its own: ${guards.join(', ') || 'none'}.`,
       `Rules:
 - Test one explanation that hasn't been tested yet; the first in the test order unless you have a reason. Name it in "explanation".
-- Two versions. The first is the control: what runs now or, for a new business, the plainest honest version.
-- Copy is what customers read. Honest: no false urgency or scarcity, no shaming the way to say no, the full price shown.${kitRules(h) ? `\n- ${kitRules(h)}` : ''}
+- Two versions. The first is the control: what everyone gets now, with every version that won an earlier test in it, or, for a new business, the plainest honest version.
+- Copy is what customers read. Honest: no false urgency or scarcity, no shaming the way to say no, the full price shown.
+- Every version works and fits the audience in the PvE: its description says what people can do there, on a phone first, and nothing on it is a dead end or a placeholder.${kitRules(h) ? `\n- ${kitRules(h)}` : ''}
 - The numbers are your best estimates from the PvE and what the owner said. Say in the hypothesis which ones are guesses.
 - baseline: the objective's rate today, in percent (4 means 4%).
 - mde: the smallest change worth detecting, in percentage points (2 means from 4% to 6%).
 - dailyTraffic: units that reach the test each day, counted the way the objective counts them (for paid/trial: trials a day).
 - maxDays: 28 at most, unless the owner said otherwise. A test that can't reach a decision in time is refused.
-- tasks: two to four pieces of real-world work the test needs, for the owner or a person they choose, since the agents can't act outside the harness: building version B, showing each person the same version every time (the harness assigns a version to every person id), counting what the test needs per version and day, and bringing those numbers into the harness with payments per person. Each serves PvE items, like business:R1 or business:P1.`,
+- wait: how many days pass before it is clear whether someone does it: 14 when people pay after a 14-day free trial, 0 when they decide at once. Each person counts only once those days are over, so the test takes that much longer than maxDays.
+- tasks: two to four pieces of real-world work the test needs, for the owner or a person they choose, since the agents can't act outside the harness: building version B, showing each person the same version every time (the harness assigns a version to every person id), counting what the test needs per version and day, and bringing those numbers into the harness with payments per person. The plan says what is ready when it is done, so that someone who wasn't in the meeting can do it. Each serves PvE items, like business:R1 or business:P1.`,
       `Reply with only one JSON object:
 {"explanation": "E1", "title": "...", "hypothesis": "If ..., then ..., because ...", "objective": "P1",
  "variants": [${versionShape(h, 'Control', 'what it is', 'what customers read')}, ${versionShape(h)}],
- "baseline": 4, "mde": 2, "dailyTraffic": 40, "maxDays": 28,
+ "baseline": 4, "mde": 2, "dailyTraffic": 40, "maxDays": 28, "wait": 0,
  "tasks": [{"title": "...", "plan": "short steps", "serves": ["business:P1"]}]}
 ${PASS}`,
     ].filter(Boolean).join('\n\n');
@@ -405,6 +471,7 @@ ${PASS}`,
       ...head,
       `Task: draft your own rewrite of the test ${exp.id} "${exp.title}" for this meeting. Each of you drafts one in private; the team votes on them without names and goes ahead with one. Keep what the test is about and fix what stopped it.`,
       exp.blocked ? `The launch checks blocked it:\n${exp.blocked.reasons.map(r => `- ${r}`).join('\n')}` : '',
+      exp.rejected && exp.rejected.note ? `The owner said no to launching it, and asks for this change: "${exp.rejected.note}" The rewrite does what the owner asks.` : '',
       `The test now:\nHypothesis: ${exp.hypothesis}\n${versionsText(exp.variants)}`,
       `The launch rules:\n${RULES.map(([code, kind2, text]) => `- ${code} (${kind2 === 'block' ? 'blocks' : 'needs the owner'}): ${text}`).join('\n')}`,
       ...tail,
@@ -436,7 +503,7 @@ function applyDraft(h, id, round, raw) {
   }));
   return h.meeting.draft(id, round.id, {
     title: d.title, hypothesis: d.hypothesis, variants: Array.isArray(d.variants) ? d.variants : d.versions,
-    baseline: num(d.baseline), mde: num(d.mde), dailyTraffic: num(d.dailyTraffic), maxDays: d.maxDays == null ? undefined : Math.round(num(d.maxDays)),
+    baseline: num(d.baseline), mde: num(d.mde), dailyTraffic: num(d.dailyTraffic), maxDays: d.maxDays == null ? undefined : Math.round(num(d.maxDays)), wait: d.wait == null ? undefined : Math.round(num(d.wait)),
     objective: String(d.objective || '').replace(/^business:/, ''), pve: pve.id, analysis: a.id, explanation, tasks,
   });
 }
@@ -635,10 +702,11 @@ export function nextStep(h) {
   const open = h.understand.findings({ open: true });
   if (open.length) return call('analysis', open[0].id);
   const latest = latestAnalysis(h);
-  if (!latest) return call('analysis');
+  if (!latest || app.again === latest.id) return call('analysis');
   const exps = h.store.all('experiment');
   for (const e of exps.filter(x => x.status === 'draft')) {
     if (dataNeeds(h, e).missing) continue;
+    if (e.rejected && e.rejected.note) return call('revision', e.id); /* the owner said no, and why */
     const block = blockedLaunch(app, e);
     if (!block) return { kind: 'launch', experiment: e.id };
     if (block.copy && rewritesLeft(h, app, e.id) > 0) return call('revision', e.id);
@@ -684,7 +752,7 @@ const STEPS = {
     const round = step.round ? h.meeting.get(step.round) : h.meeting.call(SYSTEM, step.call.work, step.call.subject);
     const ids = h.meeting.waitingOn(round);
     ctx.onStatus?.(`${and(ids)} ${ids.length === 1 ? 'drafts' : 'each draft'} on ${ids.length === 1 ? 'its' : 'their'} own: ${round.question}`);
-    await together(ids, ctx, (id, c) => askApply(ask, draftPrompt(h, id, round, ctx.app), raw => applyDraft(h, id, round, raw), c));
+    await together(ids, ctx, (id, c) => askApply(ask, draftPrompt(h, id, round, ctx.app), raw => applyDraft(h, id, round, raw), c), round.invited.length);
     const v = h.meeting.view(OWNER, round.id);
     const p = v.progress;
     const merged = v.drafts ? v.drafts.reduce((n, d) => n + (d.draftedBy ? d.draftedBy - 1 : 0), 0) : 0;
@@ -698,7 +766,7 @@ const STEPS = {
     const round = h.meeting.get(step.round);
     const ids = h.meeting.waitingOn(round);
     ctx.onStatus?.(`${and(ids)} ${ids.length === 1 ? 'votes' : 'vote'} on the drafts, without names…`);
-    await together(ids, ctx, (id, c) => askApply(ask, votePrompt(h, id, round, ctx.app), raw => h.meeting.vote(id, round.id, { votes: votesOf(raw) }), c, 'quick'));
+    await together(ids, ctx, (id, c) => askApply(ask, votePrompt(h, id, round, ctx.app), raw => h.meeting.vote(id, round.id, { votes: votesOf(raw) }), c), round.invited.length);
     const v = h.meeting.view(OWNER, round.id);
     const summary = v.agenda
       ? `On the agenda: ${v.agenda.map(i => `${i.id} (${i.how === 'votes' ? `most votes, ${i.votes}${i.tie ? `, drawn from a tie of ${i.tie}` : ''}` : `drawn at random, ${plural(i.votes, 'vote')}`})`).join(' and ')}. Next, everyone estimates the chance that each works.`
@@ -710,7 +778,7 @@ const STEPS = {
     const round = h.meeting.get(step.round);
     const ids = h.meeting.waitingOn(round);
     ctx.onStatus?.(`${and(ids)} ${ids.length === 1 ? 'seals' : 'seal'} round 1: the chance that each draft on the agenda works…`);
-    await together(ids, ctx, (id, c) => askApply(ask, estimatePrompt(h, id, round, ctx.app), raw => h.meeting.estimate(id, round.id, { estimates: estimatesOf(raw, round, true) }), c));
+    await together(ids, ctx, (id, c) => askApply(ask, estimatePrompt(h, id, round, ctx.app), raw => h.meeting.estimate(id, round.id, { estimates: estimatesOf(raw, round, true) }), c), round.invited.length);
     const v = h.meeting.view(OWNER, round.id);
     const summary = v.round1
       ? `${v.round1.map(r => `${round.work ? `${r.item}: ` : ''}${r.spread.low}% to ${r.spread.high}%, median ${r.spread.median}%`).join('; ')}. Nobody saw the others before sealing; now everyone sees every estimate and reason, without names.`
@@ -722,7 +790,7 @@ const STEPS = {
     const round = h.meeting.get(step.round);
     const ids = h.meeting.waitingOn(round);
     ctx.onStatus?.(`${and(ids)} ${ids.length === 1 ? 'reads' : 'read'} every estimate and ${ids.length === 1 ? 'says' : 'say'} what ${ids.length === 1 ? 'it' : 'they'} found…`);
-    await together(ids, ctx, (id, c) => askApply(ask, talkPrompt(h, id, round, ctx.app), raw => h.meeting.talk(id, round.id, { remarks: remarksOf(h, raw, round) }), c, 'quick'));
+    await together(ids, ctx, (id, c) => askApply(ask, talkPrompt(h, id, round, ctx.app), raw => h.meeting.talk(id, round.id, { remarks: remarksOf(h, raw, round) }), c), round.invited.length);
     const v = h.meeting.view(OWNER, round.id);
     return { agent: 'team', ref: round.id, title: `The talk: ${round.question}`, summary: v.remarks.length ? `${plural(v.remarks.length, 'remark')}, without names: ${v.remarks.map(r => r.text).join(' · ')}` : 'Nobody had anything to add.' };
   },
@@ -738,8 +806,8 @@ const STEPS = {
         /* Naming your own entry, or one that isn't there, is dropped rather than refused. */
         const moved = String(d.moved ?? 'none').trim();
         return h.meeting.reestimate(id, round.id, { estimates: estimatesOf(raw, round, false), moved: can.has(moved) ? moved : 'none' });
-      }, c, 'quick');
-    });
+      }, c);
+    }, round.invited.length);
     const v = h.meeting.view(OWNER, round.id);
     const done = !['round2'].includes(v.state);
     return {
@@ -754,7 +822,7 @@ const STEPS = {
     const exp = h.experiments.get(step.experiment);
     const ids = h.activeAgents().map(a => a.id);
     ctx.onStatus?.(`${and(ids)} each declare how ${exp.id} reaches customers…`);
-    const declared = await together(ids, ctx, (id, c) => askApply(ask, launchPrompt(h, id, exp, ctx.app), raw => (raw && typeof raw === 'object' ? raw : {}), c, 'quick'));
+    const declared = await together(ids, ctx, (id, c) => askApply(ask, launchPrompt(h, id, exp, ctx.app), raw => (raw && typeof raw === 'object' ? raw : {}), c));
     const details = carefulDeclaration(declared);
     const r = h.experiments.launch(ids[0], exp.id, details);
     const after = h.experiments.get(exp.id);
@@ -781,20 +849,34 @@ export async function runStep(h, ask, step, ctx = {}) {
 }
 
 /** Runs steps until the agents need the owner or data, the owner stops them, or max steps are done. A
-    meeting is five steps, so a run from an agreed PvE to a launch request takes about a dozen. */
-export async function run(h, ask, { signal, max = 30, onStep, onStatus, onText, save } = {}) {
+    meeting is five steps, so a run from an agreed PvE to a launch request takes about a dozen.
+    onProgress({ step, done, of }) says how many of the agents are done with the step. */
+export async function run(h, ask, { signal, max = 30, onStep, onStatus, onProgress, save } = {}) {
   const done = [];
   for (let i = 0; i < max; i++) {
     if (signal?.aborted) break;
     const step = nextStep(h);
     if (step.kind === 'wait') return { done, waiting: step };
     onStatus?.(describe(step));
-    const entry = await runStep(h, ask, step, { signal, onStatus, onText });
+    onProgress?.({ step, done: 0, of: 0 });
+    const entry = await runStep(h, ask, step, { signal, onStatus, onProgress: p => onProgress?.({ step, ...p }) });
     done.push(entry);
     await save?.();
     onStep?.(entry);
   }
   return { done, waiting: nextStep(h) };
+}
+
+/** About how many questions the agents ask Claude before they need the owner again: five for each agent
+    in a meeting (draft, vote, estimate, talk, estimate again) and one each for a launch. */
+export function questionsAhead(h) {
+  const step = nextStep(h);
+  if (step.kind === 'wait') return 0;
+  const n = h.agents().length ? h.activeAgents().length + toAdd(h).length : h.seats().size;
+  if (step.kind === 'launch') return n;
+  const left = { draft: 5, vote: 4, estimate: 3, talk: 2, reestimate: 1 }[step.kind] || 5;
+  const work = step.round ? h.meeting.get(step.round).work.kind : step.call ? step.call.work : latestAnalysis(h) ? 'experiment' : 'analysis';
+  return (left + (work === 'analysis' ? 5 : 0)) * n;
 }
 
 /** A line for the step that is about to run. */
@@ -819,6 +901,57 @@ export function retryLaunch(h, id) {
   const prev = app.launch[id] || {};
   app.launch[id] = { ...prev, retried: exp.blocked ? exp.blocked.at : null, extra: (prev.extra || 0) + 1 };
   saveApp(h, app);
+}
+
+/** Every explanation is tested or dropped, and the owner wants the team to look for new ones. */
+export function lookAgain(h) {
+  const app = appState(h);
+  const latest = latestAnalysis(h);
+  if (latest) app.again = latest.id;
+  saveApp(h, app);
+}
+
+/** The owner drops a test: one that waits for their yes, or one that runs. */
+export function dropTest(h, id, reason = '') {
+  return h.store.tx(() => {
+    const exp = h.experiments.get(id);
+    if (exp.status === 'awaiting_approval') h.approvals.decide(OWNER, exp.approval, 'reject', reason || 'Dropped');
+    return h.experiments.abort(OWNER, id, reason || 'Dropped by the owner.');
+  });
+}
+
+/** The version everyone gets once a test that ran has ended: the winner, or else version A, which was
+    there before it. null while it runs, and for a test that never started. */
+export function keeps(exp) {
+  if (!exp.startedAt || !ENDED.includes(exp.status)) return null;
+  const won = (exp.result && exp.result.winner) || null;
+  const v = exp.variants.find(x => x.id === won) || exp.variants[0];
+  return { version: v.id, name: v.name, won: !!won };
+}
+
+/** The owner says that everyone gets that version now, and the test is gone. */
+export function shownToAll(h, id) {
+  const k = keeps(h.experiments.get(id));
+  if (!k) throw new Error('This test hasn’t ended.');
+  h.store.tx(() => {
+    const app = appState(h);
+    app.shown[id] = k.version;
+    saveApp(h, app);
+    h.log(OWNER, 'experiment.adopted', id, { version: k.version });
+  });
+}
+
+/** The owner lets everything go on after a pause: the tests start again through the usual checks. What
+    can't start stays paused; returns why, as [{ id, reasons }]. */
+export function goOn(h, ids = null) {
+  if (h.stopped()) h.resume(OWNER);
+  const refused = [];
+  for (const e of h.store.all('experiment').filter(x => x.status === 'paused' && (!ids || ids.includes(x.id)))) {
+    const l = e.launch || {};
+    const r = h.experiments.launch(OWNER, e.id, { ...(l.details || {}), dailySpend: l.dailySpend || 0 });
+    if (r.blocked) refused.push({ id: e.id, reasons: r.blocked });
+  }
+  return refused;
 }
 
 /** Lets the team hold meetings on a decision it couldn't settle once more. */
@@ -849,6 +982,11 @@ export function todo(h) {
   const out = [];
   const app = appState(h);
   const next = nextStep(h);
+  /* Real people still see the versions of a test that has ended: that comes first. Once another test has
+     started, it is about that one. */
+  const ran = h.store.all('experiment').filter(e => e.startedAt).pop();
+  const after = ran && !app.shown[ran.id] && keeps(ran);
+  if (after) out.push({ kind: 'after', id: ran.id, text: `${ran.id} "${ran.title}" has ended: show everyone version ${after.version}`, ...after });
   if (next.kind === 'wait' && next.why === 'stuck') {
     const tried = meetingsOn(h, next.work, next.subject).filter(r => !(r.state === 'void' && r.replaced)).slice(-misses(h, next.work, next.subject));
     const last = tried[tried.length - 1];
@@ -859,8 +997,10 @@ export function todo(h) {
       tries: tried.length,
     });
   }
-  for (const a of h.approvals.list({ status: 'pending' })) out.push({ kind: 'approval', id: a.id, text: a.summary, reasons: a.reasons, by: a.requestedBy });
+  if (h.stopped()) out.push({ kind: 'stopped', id: 'stop', text: 'Everything is paused', reasons: [h.stopState().reason].filter(Boolean) });
+  for (const a of h.approvals.list({ status: 'pending' })) out.push({ kind: 'approval', id: a.id, text: a.summary, reasons: a.reasons, by: a.requestedBy, ...(a.type === 'launch' ? { experiment: a.subject } : {}) });
   const exps = h.store.all('experiment');
+  if (!h.stopped()) for (const e of exps.filter(x => x.status === 'paused')) out.push({ kind: 'paused', id: e.id, text: `${e.id} "${e.title}" is paused` });
   for (const e of exps.filter(x => x.status === 'draft')) {
     const n = dataNeeds(h, e);
     const block = blockedLaunch(app, e);
@@ -868,6 +1008,7 @@ export function todo(h) {
     else if (block && !(block.copy && rewritesLeft(h, app, e.id) > 0)) out.push({ kind: 'blocked', id: e.id, text: `The team couldn't launch ${e.id} "${e.title}"`, reasons: block.reasons });
   }
   for (const e of exps.filter(x => x.status === 'running')) out.push({ kind: 'running', id: e.id, text: `${e.id} "${e.title}" runs: bring in its real data as it comes` });
-  for (const t of h.tasks.list({ status: 'open' })) out.push({ kind: 'task', id: t.id, text: t.title, plan: t.plan, serves: t.serves, by: t.by });
+  for (const t of h.tasks.list({ status: 'open' })) out.push({ kind: 'task', id: t.id, text: t.title, plan: t.plan, serves: t.serves, by: t.by, ...(t.experiment ? { experiment: t.experiment } : {}) });
+  if (next.kind === 'wait' && next.why === 'tested') out.push({ kind: 'tested', id: next.analysis, text: 'Every explanation in the latest analysis has been tested' });
   return out;
 }

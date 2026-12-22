@@ -15,6 +15,8 @@
      growth (growth.js). Tag payments with the channel the customer came from, so growth can be funded.
    - id is the source's own id for the row. Without one, the row's time, metric, experiment, version,
      unit and channel identify it. The same row twice is skipped; a different value for it is refused.
+   - A correction is a new row with its own id, holding the difference. A count may go down that way too,
+     as long as the day's total for it stays 0 or more.
    An import is all or nothing: one bad row and nothing is imported. */
 import { need, clean, list, OWNER, SYSTEM, dayOf, plural } from './util.js';
 
@@ -140,6 +142,7 @@ export class Data {
       const batch = `import-${this.h.store.next('import')}`;
       const problems = [];
       const touched = new Set();
+      const lowered = [];
       let added = 0, duplicates = 0;
       input.forEach((raw, i) => {
         const problem = reason => problems.push({ row: i + 1, reason });
@@ -154,7 +157,8 @@ export class Data {
         if (!Number.isFinite(value) || String(raw.value ?? '').trim() === '') return problem('value is a number.');
         const cur = clean(raw.currency, 8).toUpperCase() || null;
         if (cur && cur !== currency) return problem(`Money is in ${currency}, the workspace currency, not ${cur}.`);
-        if (!cur && !(Number.isInteger(value) && value >= 0)) return problem('A count is a whole number, 0 or more. Money needs a currency.');
+        if (!cur && !Number.isInteger(value)) return problem('A count is a whole number, 0 or more. Money needs a currency.');
+        if (!cur && value < 0 && !clean(raw.id, 200)) return problem('A count is a whole number, 0 or more. To correct one downward, send the difference as a new row with its own id.');
         const unit = clean(raw.unit, 200) || null;
         const experiment = clean(raw.experiment, 40) || null;
         let version = clean(raw.version ?? raw.variant, 4).toUpperCase() || null;
@@ -166,6 +170,12 @@ export class Data {
           if (cur && !unit) return problem('Money for an experiment comes per unit (the person who paid), so profit per unit can be tested.');
           if (version && !exp.variants.some(v => v.id === version)) return problem(`${experiment} has versions ${exp.variants.map(v => v.id).join(', ')}, not ${version}.`);
           if (!version && !cur) return problem(`A count for ${experiment} needs its version.`);
+          /* People who count before it is clear what they do would look like people who do nothing. The
+             two days' room is for time zones and for days that aren't counted from midnight. */
+          const wait = exp.design.wait || 0, first = Date.parse(exp.startedAt) + wait * DAY;
+          if (wait && value > 0 && metric === (exp.objective.metric.per || 'exposures') && Date.parse(at) < first - 2 * DAY) {
+            return problem(`${metric} counts for ${experiment} only ${plural(wait, 'day')} after someone started, when it is clear what they did: from ${dayOf(new Date(first).toISOString())} on.`);
+          }
           if (!version) version = this.h.experiments.split(exp, unit);
           touched.add(experiment);
         } else if (version) {
@@ -179,7 +189,13 @@ export class Data {
         const outcome = this.h.store.observe({ source: sourceId, extId, at, metric, value, currency: cur, unit, experiment, variant: version, channel, via, batch, importedAt: now });
         if (outcome === 'conflict') return problem(`Row "${extId}" was imported before with a different value. Real-world data isn't overwritten: send a correction as a new row with its own id.`);
         if (outcome === 'duplicate') duplicates++; else added++;
+        if (!cur && value < 0) lowered.push({ row: i + 1, metric, day: dayOf(at), key: countKey({ at, metric, experiment, variant: version, channel }) });
       });
+      if (lowered.length && !problems.length) {
+        const totals = new Map();
+        for (const r of this.h.store.observations(sourceId)) if (r.currency == null) totals.set(countKey(r), (totals.get(countKey(r)) || 0) + r.value);
+        for (const l of lowered) if (totals.get(l.key) < 0) problems.push({ row: l.row, reason: `This would take ${l.metric} on ${l.day} below 0.` });
+      }
       need(!problems.length, `Nothing was imported: ${plural(problems.length, 'row')} can't be read. ${problems.slice(0, 5).map(p => `Row ${p.row}: ${p.reason}`).join(' ')}`);
       this.h.log(actor, 'data.imported', sourceId, { batch, added, duplicates, experiments: [...touched], note: clean(note, 300) });
       const expired = this.h.experiments.expire();
@@ -190,9 +206,10 @@ export class Data {
     });
   }
 
-  /** Rows from a file: JSON Lines (one object per line), a JSON array, or CSV with a header row. */
+  /** Rows from a file: JSON Lines (one object per line), a JSON array, or CSV with a header row. The
+      cells may also be split by semicolons or tabs, like a table pasted from a spreadsheet. */
   parse(text, name = '') {
-    const body = String(text).replace(/^﻿/, '').trim();
+    const body = String(text).replace(/^﻿/, '').replace(/^[\r\n ]+|\s+$/g, '');
     if (!body) return [];
     if (body.startsWith('[')) {
       try { return JSON.parse(body); } catch (e) { need(false, `The file isn't valid JSON: ${e.message}`); }
@@ -204,11 +221,12 @@ export class Data {
       });
     }
     const lines = body.split(/\r?\n/).filter(l => l.trim());
-    const header = csvLine(lines[0]).map(h => h.trim().toLowerCase());
+    const by = [',', ';', '\t'].map(d => [d, lines[0].split(d).length]).sort((a, b) => b[1] - a[1])[0][0];
+    const header = csvLine(lines[0], by).map(h => h.trim().toLowerCase());
     need(header.includes('at') && header.includes('metric') && header.includes('value'),
       `A CSV needs a header row with at least at, metric and value. Columns: ${COLUMNS.join(', ')}.`);
     return lines.slice(1).map(l => {
-      const cells = csvLine(l);
+      const cells = csvLine(l, by);
       return Object.fromEntries(header.map((h, i) => [h, cells[i] ?? '']).filter(([, v]) => v !== ''));
     });
   }
@@ -248,8 +266,11 @@ export class Data {
 
 function round(x) { return Math.round(x * 100) / 100; }
 
-/** One CSV line: commas, with double quotes around cells that contain them. */
-function csvLine(line) {
+/** What a count adds up with: the same metric, test, version and channel on the same day. */
+const countKey = r => [dayOf(r.at), r.metric, r.experiment || '', r.variant || '', r.channel || ''].join('|');
+
+/** One CSV line, split by commas or whatever `by` is, with double quotes around cells that contain it. */
+function csvLine(line, by = ',') {
   const out = [];
   let cell = '', quoted = false;
   for (let i = 0; i < line.length; i++) {
@@ -259,7 +280,7 @@ function csvLine(line) {
       else if (c === '"') quoted = false;
       else cell += c;
     } else if (c === '"') quoted = true;
-    else if (c === ',') { out.push(cell); cell = ''; }
+    else if (c === by) { out.push(cell); cell = ''; }
     else cell += c;
   }
   out.push(cell);

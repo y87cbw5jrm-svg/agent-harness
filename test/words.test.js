@@ -1,0 +1,303 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { OWNER } from '../src/harness.js';
+import { appState, saveApp, run, nextStep, todo, dropTest, goOn, lookAgain, questionsAhead, questionsAfter, interviewTurn, agree, reopen, keepPlan, keeps, shownToAll } from '../app/agents.js';
+import { metricText, nameOf, planView, planCopy, settled, plain, tidy, testView, brief, afterBrief, meetingView, stepView, story, todoView, whereText, thinkingView, sizeText, freedomText, growthViews, dayText, addDays, workTitle } from '../app/words.js';
+import { fakeClaude } from './fake-claude.js';
+import { clock, agreed, working, connect, started } from './business.js';
+
+const DAY = 86400000;
+
+/* What an owner should never have to read: ids, metric code and command lines. */
+const CODE = /\b(?:exp|task|round|analysis|finding|growth|approval|draft|remark|estimate)-[0-9a-f]+\b|\b[a-z][a-z0-9-]*:[RCP]\d\b|[<>]=|\b[a-z]+\/[a-z]+ (?:goes|[<>=])|\bharness [a-z]+ |\bundefined\b|\bnull\b|\bNaN\b|\[object/;
+const texts = x => (typeof x === 'string' ? [x] : Array.isArray(x) ? x.flatMap(texts) : x && typeof x === 'object' ? Object.entries(x).flatMap(([k, v]) => (['id', 'meeting', 'to', 'at', 'status', 'kind', 'experiment', 'test'].includes(k) ? [] : texts(v))) : []);
+
+/** Everything the page says about a business, checked for code. */
+function readable(h, when) {
+  const all = {
+    plan: planView(h), size: sizeText(h), freedom: freedomText(h), step: stepView(h, nextStep(h)), growth: growthViews(h),
+    todo: todo(h).map(x => todoView(h, x)), story: story(h), where: [whereText(h), whereText(h, { lasting: true })], thinking: thinkingView(h),
+    tests: h.store.all('experiment').map(e => testView(h, e.id)), meetings: h.meeting.all().map(r => meetingView(h, r.id)),
+  };
+  for (const [part, value] of Object.entries(all)) for (const t of texts(value)) assert.doesNotMatch(t, CODE, `${when}, ${part}: ${t}`);
+  return all;
+}
+
+test('limits and goals read the way people count', async () => {
+  const { h } = await working();
+  const says = {
+    'refunds/paid <= 5%': 'Refunds: at most 5 for every 100 paying customers',
+    'complaints/order < 0.5%': 'Complaints: less than 1 for every 200 orders',
+    'answered/asked >= 99.9%': 'Answered: at least 999 for every 1,000 asked',
+    'daily_spend <= 150': 'Spending: at most €150 a day',
+    'monthly_ad_spend <= 1250.5': 'Spending on ads: at most €1,250.50 a month',
+    'price <= 9.99': 'Price: at most €9.99',
+    'uptime >= 99%': 'Uptime: at least 99%',
+    'minutes_to_plan <= 3': 'Minutes to plan: at most 3',
+  };
+  for (const [metric, text] of Object.entries(says)) assert.equal(metricText(h, metric), text);
+  assert.equal(metricText(h, 'paid/trial: increase', 'preferences'), 'More paying customers for every 100 trials');
+  assert.equal(metricText(h, 'refunds/paid: decrease', 'preferences'), 'Fewer refunds for every 100 paying customers');
+  assert.equal(metricText(h, 'profit: increase', 'preferences'), 'More profit');
+  assert.equal(metricText(h, 'ad_spend: decrease', 'preferences'), 'Less spending on ads');
+  assert.equal(metricText(h, 'as low as we can'), 'as low as we can', 'what the harness can’t read is shown as written');
+  /* The words agreed in the interview come first. */
+  const app = appState(h);
+  app.words = { ...app.words, paid: 'betalende klanten' };
+  saveApp(h, app);
+  assert.equal(nameOf(h, 'paid'), 'betalende klanten');
+  assert.equal(metricText(h, 'refunds/paid <= 5%'), 'Refunds: at most 5 for every 100 betalende klanten');
+});
+
+test('days are the owner’s own, next to today', () => {
+  assert.equal(addDays('2027-02-28', 1), '2027-03-01');
+  assert.equal(addDays('2027-03-28', 1), '2027-03-29', 'also over a change of the clocks');
+  assert.equal(dayText('2027-03-01', '2027-03-01'), 'today');
+  assert.equal(dayText('2027-02-28', '2027-03-01'), 'yesterday');
+  assert.match(dayText('2027-02-26', '2027-03-01'), /^Fri,? 26 Feb$/);
+});
+
+test('nothing the owner reads holds an id, a metric or a command, from the plan to a result', async () => {
+  const now = clock();
+  const { h, ask } = await working({ uiKit: true }, now);
+  readable(h, 'agreed');
+  await run(h, ask, { onStep: e => { now.add(60000); readable(h, `after ${e.kind}`); } });
+  let all = readable(h, 'waiting for data');
+  assert.equal(all.todo[0].title, 'How will the numbers come in?');
+  assert.match(all.todo[0].text, /For each version it needs paying customers, trials, refunds and the money that comes in\./);
+  assert.deepEqual(all.meetings.map(m => [m.title, m.label, m.chosen]), [['What to test first', 'Decided', 'What to test first'], ['Which test to run next', 'Decided', 'A guided first week']]);
+  assert.match(all.meetings[1].decided, /^It got the most votes, and after talking the team gives it the better chance: 33 in 100, against 10 for the other\.$/);
+  assert.equal(all.meetings[1].proposals[0].chosen, true);
+  assert.deepEqual(all.meetings[1].chances[0].all, [20, 35, 45], 'the estimates are shown without saying whose they are');
+
+  connect(h);
+  await run(h, ask);
+  all = readable(h, 'waiting for a yes');
+  assert.equal(all.todo[0].title, 'Start “A guided first week”?');
+  assert.deepEqual(all.todo[0].points, ['The team is still new. Until its forecasts have proved right often enough, it asks you before every start.']);
+  const t = testView(h, 'exp-1');
+  assert.equal(t.goal, 'More paying customers for every 100 trials');
+  assert.match(t.size, /^It needs [\d,]+ trials for each version: about \d+ days if 100 come in a day\.$/);
+  assert.equal(t.versions[1].built, 'Built with shadcn/ui and Sonner');
+
+  h.approvals.decide(OWNER, todo(h).find(x => x.kind === 'approval').id, 'approve');
+  now.add(3 * DAY);
+  all = readable(h, 'running');
+  assert.deepEqual(all.tests[0].day.n, 4, 'the fourth day');
+  assert.match(all.where[0], /^“A guided first week” is running, day 4 of about \d+$/);
+  assert.equal(all.where[1], '“A guided first week” is running', 'the list of businesses keeps this for days, so it leaves the day out');
+  assert.deepEqual(all.tests[0].progress.map(p => [p.version, p.n]), [['A', 0], ['B', 0]]);
+  assert.ok(all.tests[0].progress.every(p => p.of === h.experiments.get('exp-1').design.perVariant));
+  assert.equal(all.tests[0].units, 'trials');
+  assert.equal(all.tests[0].after, null, 'nobody has won while it runs');
+  assert.deepEqual(all.thinking.ideas.map(i => [i.title, i.state]), [['No first plan', 'Running'], ['Price shock', 'Not tested yet']]);
+
+  const n = h.experiments.get('exp-1').design.perVariant;
+  const rows = [['A', 0.08], ['B', 0.14]].flatMap(([version, rate]) => [
+    { metric: 'trial', value: n }, { metric: 'paid', value: Math.round(n * rate) }, { metric: 'refunds', value: 1 },
+  ].map(r => ({ at: h.now().slice(0, 10), experiment: 'exp-1', version, ...r })));
+  const pay = ['A', 'B'].flatMap((version, i) => Array.from({ length: Math.round(n * [0.08, 0.14][i]) }, (_, k) => ({ at: h.now(), metric: 'payment', value: 6, currency: 'EUR', unit: `${version}${k}`, experiment: 'exp-1', version })));
+  h.data.ingest(OWNER, 'payments', pay);
+  h.data.ingest(OWNER, 'analytics', rows);
+  all = readable(h, 'decided');
+  assert.equal(all.tests[0].label, 'Version B won');
+  assert.equal(all.thinking.ideas[0].state, 'Version B won');
+  assert.match(all.tests[0].result, /^Version B won: 13\.\d+ paying customers for every 100 trials, against \d\.\d+ for version A\. Profit for every 100 trials: €[\d.]+ with version A, €[\d.]+ with version B\.$/);
+  assert.equal(all.story[0].text, '“A guided first week” is finished');
+  assert.equal(workTitle(h, 'analysis', 'finding-1'), 'What “A guided first week” showed');
+  assert.equal(stepView(h, nextStep(h)).title, 'What “A guided first week” showed');
+  await run(h, ask, { onStep: e => { now.add(60000); readable(h, `after the result, ${e.kind}`); } });
+});
+
+test('a blocked start, a pause, a dropped test and a stuck team read as what they mean', async () => {
+  const now = clock();
+  const blocked = await working({ urgentCopy: true }, now);
+  await run(blocked.h, blocked.ask);
+  connect(blocked.h);
+  await run(blocked.h, blocked.ask, { onStep: e => { now.add(1000); readable(blocked.h, `held back, ${e.kind}`); } });
+  assert.ok(story(blocked.h).some(e => e.text === '“A guided first week” was held back by the rules for starting' && /^Version B pushes people with “offer ends”, and nothing real is behind it\./.test(e.detail)));
+  assert.equal(workTitle(blocked.h, 'revision', 'exp-1'), 'What to change in “A guided first week”');
+
+  const stuck = await working({ passAnalysis: 9 }, clock());
+  await run(stuck.h, stuck.ask);
+  const seen = readable(stuck.h, 'stuck');
+  assert.equal(seen.todo[0].title, 'The team couldn’t agree');
+  assert.match(seen.todo[0].text, /^They met 2 times about “what to test first” and didn’t go ahead\.$/);
+
+  const { h, ask } = await working({}, now);
+  await started(h, ask);
+  now.add(DAY);
+  h.stop(OWNER, 'Holiday');
+  let all = readable(h, 'paused');
+  assert.equal(all.todo[0].title, 'Everything is paused');
+  assert.equal(all.story.filter(e => e.at === h.now()).length, 1, 'one act of the owner is one line');
+  assert.deepEqual(goOn(h), []);
+  assert.equal(h.experiments.get('exp-1').status, 'running');
+  now.add(DAY);
+  assert.equal(questionsAhead(h), 0, 'nothing to ask while the test runs');
+  dropTest(h, 'exp-1', 'We changed the price.');
+  all = readable(h, 'dropped');
+  assert.equal(all.tests[0].result, 'You ended it. We changed the price.');
+  assert.ok(questionsAhead(h) > 0);
+  lookAgain(h);
+  assert.equal(stepView(h, nextStep(h)).title, 'What to test first');
+});
+
+test('what the harness refuses is said in the plan’s own words', async () => {
+  const { h, ask } = await working();
+  await run(h, ask);
+  const exp = h.experiments.get('exp-1');
+  const said = h.experiments.dataBlocks(exp).map(m => plain(h, m));
+  assert.deepEqual(said, [
+    'Nobody brings in paying customers and trials yet, so this test could never show a result.',
+    'Nobody brings in refunds yet, so a limit in your plan couldn’t be checked.',
+    'Nobody brings in the money yet, so profit can’t be measured.',
+  ]);
+  const says = {
+    'At level 0 (New) launches wait for the owner. From level 1 the team can launch alone.': 'The team is still new. Until its forecasts have proved right often enough, it asks you before every start.',
+    'At level 1 (Trusted with tests) the team can commit 0 EUR a day alone; this would make 40 today.': 'It costs €40 a day, and the team may not spend money without asking you yet.',
+    'It can’t launch now: The owner has stopped the harness.': 'You paused everything.',
+    'The versions show different prices (6 EUR and 8 EUR). Price tests need the owner’s approval.': 'Different people would pay different prices (6 EUR and 8 EUR). That needs your yes.',
+    'The planned sample wasn’t reached within 30 days (A: 400 of 882, B: 390 of 882).': 'Too few people came in within 30 days (A: 400 of 882, B: 390 of 882).',
+    'There is no source "x". The owner adds one with: harness source add x --kind payments --provides payment,refund': 'There is no source “x”.',
+    'Version B uses "offer ends", backed by a declared deadline (Sunday at midnight). The owner confirms it is true.': 'Version B says “offer ends” (Sunday at midnight). Say yes only if that is true.',
+    'Version B uses Aceternity UI, which isn’t in the UI kit (business:C2: shadcn/ui, Sonner). Build it from the kit, or draft a change.': 'Version B is built with Aceternity UI, which your plan doesn’t include.',
+    'Version C uses 3 effects; the UI kit allows 1 a page (business:C2).': 'Version C has 3 effects on a page; your plan allows 1.',
+    'exp-1 is running.': '“A guided first week” is running.',
+  };
+  for (const [from, to] of Object.entries(says)) assert.equal(plain(h, from), to);
+  assert.equal(tidy(h, 'It breaks business:R1, says draft-0a1b2c3d about exp-1 "A guided first week".', { 'draft-0a1b2c3d': 'The price first' }),
+    'It breaks “People who pay stay glad they did”, says “The price first” about “A guided first week”.');
+});
+
+test('the plan and the building instructions can be copied as text', async () => {
+  const { h, ask } = await working({ uiKit: true });
+  await run(h, ask);
+  assert.match(planCopy(h), /^# Weekly meal planner\nWhat you offer: A subscription business that pays for itself[\s\S]*## Fixed limits\n- Advertising costs at most €150 a day\. \(Spending: at most €150 a day\)\n- Pages are built from one UI kit[^\n]* Pages are built with shadcn\/ui, Sonner and Lucide\. Animated effects come from Magic UI, at most 1 on a page\./);
+  const b = brief(h, 'exp-1');
+  assert.match(b, /## Version B: Guided week\nA guided first plan on day one/);
+  assert.match(b, /Every version works from start to finish, on a phone first/);
+  assert.match(b, /- paying customers\n- trials\n- refunds\n- money that came in/);
+  /* The split in the instructions is the harness's own. */
+  const code = b.slice(b.indexOf('async function versionFor'), b.indexOf('```\n\n## What to count'));
+  const versionFor = new Function(`${code}; return versionFor;`)();
+  const exp = h.experiments.get('exp-1');
+  for (let i = 0; i < 40; i++) assert.equal(await versionFor(`person-${i}`), h.experiments.split(exp, `person-${i}`));
+});
+
+test('the plan fills in part by part, and changing it can still be called off', async () => {
+  const done = h => settled(h).filter(p => p.done).map(p => p.label);
+  const ask = fakeClaude();
+  const h = await agreed(ask);
+  assert.deepEqual(settled(h).map(p => p.label), ['What you offer', 'Who it is for', 'What must always be true', 'What it may cost', 'What should get better']);
+  assert.deepEqual(done(h), ['What you offer'], 'after the first answer only the offer is clear');
+  assert.equal(whereText(h), 'Making the plan');
+  assert.equal(questionsAfter(h), 0, 'there is nothing to agree on yet');
+  await interviewTurn(h, ask, 'Busy families, €6 a month.');
+  assert.equal(done(h).length, 5);
+  assert.equal(questionsAfter(h), 30, 'three agents, two meetings, five questions each');
+  assert.equal(h.pve.root(), null, 'counting ahead agrees on nothing');
+  agree(h);
+  assert.equal(whereText(h), 'The team can go on');
+  assert.equal(questionsAhead(h), 30);
+
+  const before = planCopy(h), saved = h.pve.root().version;
+  reopen(h);
+  assert.equal(whereText(h), 'Changing the plan');
+  await interviewTurn(h, fakeClaude({ budget: 600 }), 'Ads at most €600 a day.');
+  assert.equal(questionsAfter(h), 120, 'a budget of 600 pays for twelve agents');
+  keepPlan(h);
+  assert.equal(whereText(h), 'The team can go on');
+  assert.equal(planCopy(h), before);
+  assert.equal(h.pve.root().version, saved, 'leaving it as it was makes no new version');
+  assert.equal(h.seats().size, 3);
+  assert.throws(() => keepPlan(new h.constructor({ now: h.now })), /no agreed plan yet/);
+});
+
+/** Brings in all of exp-1's numbers at once, with this share of trials paying per version. */
+function decide(h, share) {
+  const exp = h.experiments.get('exp-1'), n = exp.design.perVariant, at = h.now();
+  const paid = v => Math.round(n * share[v]);
+  h.data.ingest(OWNER, 'payments', ['A', 'B'].flatMap(version => Array.from({ length: paid(version) }, (_, k) => ({ at, metric: 'payment', value: 6, currency: 'EUR', unit: `${version}${k}`, experiment: 'exp-1', version }))));
+  h.data.ingest(OWNER, 'analytics', ['A', 'B'].flatMap(version => [['trial', n], ['paid', paid(version)], ['refunds', 0]].map(([metric, value]) => ({ at, metric, value, experiment: 'exp-1', version }))));
+  return h.experiments.get('exp-1');
+}
+
+test('after a test everyone gets one version: the winner, or what was there before', async () => {
+  const now = clock();
+  const { h, ask } = await working({}, now);
+  await run(h, ask);
+  assert.equal(keeps(h.experiments.get('exp-1')), null, 'a test that hasn’t started changes nothing for anyone');
+  await started(h, ask);
+  assert.throws(() => shownToAll(h, 'exp-1'), /hasn’t ended/);
+  now.add(20 * DAY);
+  assert.equal(decide(h, { A: 0.08, B: 0.16 }).result.winner, 'B');
+  assert.deepEqual(keeps(h.experiments.get('exp-1')), { version: 'B', name: 'Guided week', won: true });
+  const card = todoView(h, todo(h)[0]);
+  assert.equal(card.title, 'Show everyone version B');
+  assert.match(card.text, /^“A guided first week” is finished\. Version B won: .* From now on everyone gets “Guided week”, and the test can be taken out\.$/);
+  readable(h, 'a winner');
+
+  const todos = afterBrief(h, 'exp-1');
+  assert.match(todos, /^# A guided first week: the test has ended\n\nThis was an A\/B test for Weekly meal planner\. Version B won, so everyone gets it\./);
+  assert.match(todos, /## Version B: Guided week\nA guided first plan on day one\nText customers read: “Make your first plan now: it takes three minutes\.”/);
+  assert.match(todos, /- Show version B to everyone, also to people who had version A\.\n- Take out version A \(Control\), and the code that chose a version for each person \(versionFor\)\./);
+
+  /* The agents take it from there, whether or not the owner has said so yet. */
+  const asked = ask.calls.length;
+  await run(h, ask, { onStep: e => { now.add(1000); readable(h, `next, ${e.kind}`); } });
+  const design = ask.calls.slice(asked).find(c => c.includes('design one A/B test'));
+  assert.match(design, /exp-1 "A guided first week": concluded\. .* From then on everyone gets version B, "Guided week"\./);
+  assert.match(design, /The first is the control: what everyone gets now, with every version that won an earlier test in it/);
+  assert.equal(todo(h)[0].kind, 'after', 'it still waits, above the next yes');
+  assert.match(whereText(h), /^Waits for you: show everyone version B$/);
+  shownToAll(h, 'exp-1');
+  assert.ok(!todo(h).some(x => x.kind === 'after'));
+  assert.equal(story(h)[0].text, 'Everyone gets version B of “A guided first week” now');
+  assert.deepEqual(h.store.events().filter(e => e.type === 'experiment.adopted').map(e => [e.actor, e.subject, e.data]), [[OWNER, 'exp-1', { version: 'B' }]]);
+});
+
+test('without a winner everyone gets version A again, unless a newer test has started', async () => {
+  const now = clock();
+  const { h, ask } = await working({}, now);
+  await started(h, ask);
+  now.add(20 * DAY);
+  assert.equal(decide(h, { A: 0.08, B: 0.08 }).result.winner, null);
+  let card = todoView(h, todo(h)[0]);
+  assert.equal(card.title, 'Show everyone version A again');
+  assert.match(card.text, /^“A guided first week” is over\. .* Everyone gets “Control” again, and the test can be taken out\.$/);
+  assert.match(afterBrief(h, 'exp-1'), /Everyone gets version A again\.[\s\S]*- Take out version B \(Guided week\)/);
+  /* The next test replaces it on the page, so the card for the old one goes. */
+  await run(h, ask);
+  h.approvals.decide(OWNER, todo(h).find(x => x.kind === 'approval').id, 'approve');
+  assert.equal(h.experiments.get('exp-2').status, 'running');
+  assert.ok(!todo(h).some(x => x.kind === 'after'));
+  dropTest(h, 'exp-2', 'The page broke.');
+  assert.equal(todo(h)[0].id, 'exp-2');
+  card = todoView(h, todo(h)[0]);
+  assert.match(card.text, /^“A guided first week” is over\. You ended it\. The page broke\. Everyone gets “Control” again/);
+
+  /* A test dropped before it started was never shown to anyone. */
+  const early = await working({}, clock());
+  await run(early.h, early.ask);
+  connect(early.h);
+  await run(early.h, early.ask);
+  dropTest(early.h, 'exp-1');
+  assert.equal(early.h.experiments.get('exp-1').status, 'stopped');
+  assert.ok(!todo(early.h).some(x => x.kind === 'after'));
+});
+
+test('a test that waits for free trials to end says so, wherever its length is read', async () => {
+  const now = clock();
+  const { h, ask } = await working({ wait: 14 }, now);
+  await run(h, ask, { onStep: e => { now.add(1000); readable(h, `waiting, ${e.kind}`); } });
+  assert.match(ask.calls.find(c => c.includes('Task: vote.') && c.includes('Guided week')), /units per version at 100 a day: about 18 days and a wait of 14: people count 14 days after they start\./);
+  assert.match(ask.calls.find(c => c.includes('design one A/B test')), /- wait: how many days pass before it is clear whether someone does it: 14 when people pay after a 14-day free trial, 0 when they decide at once\./);
+  assert.equal(testView(h, 'exp-1').size, 'It needs 882 trials for each version: about 18 days if 100 come in a day. People count 14 days after they start, because only then it’s clear what they do. So it takes about 32 days in all.');
+  assert.match(brief(h, 'exp-1'), /every day and for each version\nCount each person 14 days after they started, not before: only then it’s clear what they did\.\n- paying customers/);
+  await started(h, ask);
+  const t = testView(h, 'exp-1');
+  assert.deepEqual([t.day, t.wait], [{ n: 1, of: 32 }, { days: 14, from: '2027-03-15' }]);
+  assert.equal(whereText(h), '“A guided first week” is running, day 1 of about 32');
+  readable(h, 'running with a wait');
+});

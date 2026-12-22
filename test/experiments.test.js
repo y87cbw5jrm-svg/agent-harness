@@ -209,6 +209,74 @@ test('launches wait for the owner below the launch level; the owner can approve 
   assert.equal(h.experiments.get(e.id).launch.by, 'team');
 });
 
+test('the owner’s reason for saying no reaches the team that rewrites the test', () => {
+  const { h } = workspace();
+  const e = readyTest(h);
+  h.approvals.decide(OWNER, h.experiments.launch('ana', e.id).waiting, 'reject', 'Say the price on the first page.');
+  h.experiments.revise('ana', e.id, { hypothesis: 'Showing the price from the start gets more trial users to pay.' });
+  const v = meet(h, 'revision', e.id);
+  assert.equal(v.context, 'The owner said no to its launch: Say the price on the first page.');
+  assert.equal(h.experiments.get(e.id).revision, 2);
+  h.experiments.revise('ben', e.id, { hypothesis: 'A clear price gets more trial users to pay.' });
+  assert.match(h.meeting.all().at(-1).context, /^Revision 2\. /, 'once it is rewritten, the reason is dealt with');
+});
+
+test('people count once it is clear what they do: counted too early, a real difference disappears', () => {
+  const rates = { A: { paid: 0.04 }, B: { paid: 0.055 } }; /* the change the test is designed to find */
+  const start = wait => {
+    const { h, clock } = workspace();
+    const e = readyTest(h, 'ana', { wait });
+    level0Launch(h);
+    h.experiments.launch('ana', e.id);
+    return { h, clock, id: e.id };
+  };
+  /* A free trial of 14 days, with trials counted as they start: in the first two weeks nobody can have paid. */
+  const early = start();
+  feed(early.h, early.id, { A: { paid: 0 }, B: { paid: 0 } }, { clock: early.clock, days: 14 });
+  assert.equal(feed(early.h, early.id, rates, { clock: early.clock }).result.winner, null);
+  /* The same trials, each counted on the day it ends. */
+  const { h, clock, id } = start(14);
+  clock.advance(14);
+  assert.equal(feed(h, id, rates, { clock }).result.winner, 'B');
+  assert.ok(Date.parse(h.now()) - Date.parse(h.experiments.get(id).startedAt) > 35 * DAY, 'and it takes that much longer');
+});
+
+test('a test with a wait says so, runs longer before it ends undecided, and counts nobody too early', () => {
+  const { h, clock } = workspace();
+  assert.throws(() => designTest(h, OWNER, { wait: 1.5 }), /wait is a whole number of days, up to 90/);
+  assert.equal(designTest(h).design.wait, undefined);
+  const e = readyTest(h, 'ana', { wait: 14 });
+  assert.equal(e.design.wait, 14);
+  assert.match(h.meeting.view(OWNER, e.meeting.id).drafts[0].text, /3156 per version, about 22 days and a wait of 14: people count 14 days after they start$/);
+  level0Launch(h);
+  h.experiments.launch('ana', e.id);
+  const row = (metric, value, extra) => ({ at: h.now(), metric, value, experiment: e.id, version: 'A', ...extra });
+  clock.advance(2);
+  assert.throws(() => h.data.ingest(OWNER, 'analytics', [row('trial', 5)]), new RegExp(`trial counts for ${e.id} only 14 days after someone started, when it is clear what they did: from 2027-01-18 on\\.`));
+  assert.equal(h.data.ingest(OWNER, 'analytics', [row('trial', 0)]).added, 1, 'a day with nobody is fine');
+  assert.equal(h.data.ingest(OWNER, 'payments', [row('payment', 6, { currency: 'EUR', unit: 'ann' })]).added, 1, 'and so is money that comes in sooner');
+  clock.advance(12);
+  assert.equal(h.data.ingest(OWNER, 'analytics', [row('trial', 5, { id: 'first' })]).added, 1);
+  /* 28 days at most, 14 of waiting and 2 for late data. */
+  clock.advance(29.9);
+  assert.equal(h.experiments.get(e.id).status, 'running');
+  assert.deepEqual(h.experiments.expire(), []);
+  clock.advance(0.1);
+  assert.match(h.experiments.expire()[0].result.reason, /wasn’t reached within 44 days/);
+});
+
+test('someone who got all their money back counts as a trial, not as a payer', () => {
+  const { h } = workspace();
+  const e = readyTest(h);
+  level0Launch(h);
+  h.experiments.launch('ana', e.id);
+  const pay = (id, value, unit) => ({ id, at: h.now(), metric: value > 0 ? 'payment' : 'refund', value, currency: 'EUR', unit, experiment: e.id, version: 'A' });
+  h.data.ingest(OWNER, 'analytics', [{ at: h.now(), metric: 'trial', value: 10, experiment: e.id, version: 'A' }]);
+  h.data.ingest(OWNER, 'payments', [pay('p1', 0.1, 'ann'), pay('p2', 0.2, 'ann'), pay('p3', 10, 'bob'), pay('r1', -0.3, 'ann')]);
+  const [a] = h.experiments.profit(h.experiments.load(e.id));
+  assert.deepEqual([a.units, a.payers, a.total], [10, 1, 10], 'also when the cents don’t add up to exactly 0');
+});
+
 test('profit is the gold standard: a version that wins on its metric but makes less money doesn’t win', () => {
   const { h, clock } = workspace();
   const e = readyTest(h, 'ana', {}, { probs: { ana: 80 } });

@@ -96,6 +96,20 @@ export class Tasks {
     return done;
   }
 
+  /** The owner says a finished task isn't done after all: it is open again. Its report stays in the log. */
+  reopen(actor, id) {
+    this.h.requireOwner(actor, 'Only the owner reopens a task.');
+    return this.h.store.tx(() => {
+      const t = this.get(id);
+      need(t.status !== 'open', `${id} is open already.`, 'conflict');
+      const { checks: _checks, note: _note, completedAt: _at, completedBy: _by, ...rest } = t;
+      const open = { ...rest, status: 'open' };
+      this.h.store.put('task', id, open, this.h.now());
+      this.h.log(OWNER, 'task.reopened', id, { was: t.status });
+      return open;
+    });
+  }
+
   /** What the team's meeting on a finished task decides. */
   forMeeting(id) {
     const t = this.get(id);

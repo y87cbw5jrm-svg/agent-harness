@@ -137,3 +137,22 @@ test('sums come out as SQLite’s, to the last digit', () => {
   assert.equal(sqlite.money[1].total, 1, 'and keeps the 1 between two huge amounts that cancel');
   assert.deepEqual(sums(new MemoryStore()), sqlite);
 });
+
+test('what one source sent comes back whole, in memory as in SQLite', () => {
+  const at = '2027-01-20T09:00:00.000Z';
+  const read = store => {
+    const h = new Harness({ store, now: () => at });
+    h.init(OWNER, { name: 'Shop' });
+    h.data.addSource(OWNER, { id: 'shop', kind: 'payments', provides: ['payment', 'orders'] });
+    h.data.addSource(OWNER, { id: 'ads', kind: 'ads', provides: ['ads'] });
+    h.data.ingest(OWNER, 'shop', [{ at: '2027-01-13', metric: 'payment', value: 6.5, currency: 'EUR', id: 'p2', unit: 'ann' }, { at: '2027-01-12', metric: 'orders', value: 3, id: 'o1', channel: 'referral' }]);
+    h.data.ingest(OWNER, 'ads', [{ at: '2027-01-13', metric: 'ads', value: -4, currency: 'EUR', id: 'a1' }]);
+    return [store.observations('shop'), store.observations('ads').map(r => r.id), store.observations('nobody')];
+  };
+  const sqlite = read(new Store());
+  assert.deepEqual(sqlite, [[
+    { id: 'p2', at: '2027-01-13T00:00:00.000Z', metric: 'payment', value: 6.5, currency: 'EUR', unit: 'ann', experiment: null, variant: null, channel: null },
+    { id: 'o1', at: '2027-01-12T00:00:00.000Z', metric: 'orders', value: 3, currency: null, unit: null, experiment: null, variant: null, channel: 'referral' },
+  ], ['a1'], []], 'in the order it came in');
+  assert.deepEqual(read(new MemoryStore()), sqlite);
+});

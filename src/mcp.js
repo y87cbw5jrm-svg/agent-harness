@@ -310,6 +310,7 @@ export function createServer(h, agentId) {
       mdeRelative: z.number().optional().describe('Or: the smallest change, in percent of the baseline'),
       dailyTraffic: z.number().describe('Units reaching the test per day, counted the way the objective counts them'),
       maxDays: z.number().int().optional(),
+      wait: z.number().int().optional().describe('Days before it is clear what someone does: 14 when people pay after a 14-day free trial, 0 (the default) when they decide at once. Each person counts only once those days are over, and the test runs that much longer'),
       guardrails: z.array(metricText).optional().describe('Extra guardrails, as rates'),
       analysis: z.string().optional(), explanation: z.string().optional(),
       tasks: z.array(z.object({ title: z.string(), plan: z.string().optional(), serves: z.array(ref).min(1) })).max(6).optional()

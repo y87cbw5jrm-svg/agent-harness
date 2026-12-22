@@ -12,7 +12,9 @@
    - offKit (with uiKit): the guided week is built with an effects library outside the kit, so the
      launch checks block it and the team rewrites it from the kit.
    - budget: the daily advertising budget in the PvE, 150 by default. It decides how many agents the
-     team has; agents after cas answer the way ana does, a little less sure. */
+     team has; agents after cas answer the way ana does, a little less sure.
+   - wordy: names and sentences as long as a real model tends to write them.
+   - wait: the days before it is clear whether someone pays, in every test design. */
 const text = input => (Array.isArray(input) ? input.map(t => t.content).join('\n\n') : String(input));
 
 const DRAFT = {
@@ -66,11 +68,12 @@ const TASKS = [
   { title: 'Count trials and payments per version', plan: 'Tag each trial with its version; export daily.', serves: ['P1', 'business:R1'] },
 ];
 
-function design(me, urgentCopy, ui) {
+function design(me, urgentCopy, ui, wait) {
+  const time = { dailyTraffic: 100, maxDays: 28, ...(wait ? { wait } : {}) };
   if (me === 'ben') {
     return {
       explanation: 'E2', title: 'The price from day one', hypothesis: 'If the price shows from day one, then fewer people cancel when the trial ends. Traffic is a guess.',
-      objective: 'P1', baseline: 8, mde: 4, dailyTraffic: 100, maxDays: 28,
+      objective: 'P1', baseline: 8, mde: 4, ...time,
       variants: built([
         { name: 'Control', description: 'The app as it is', copy: 'Plan your week in minutes.' },
         { name: 'Price shown', description: 'The price on every trial screen', copy: 'Plan your week in minutes. €6 a month after the 14-day trial.' },
@@ -80,7 +83,7 @@ function design(me, urgentCopy, ui) {
   }
   return {
     explanation: 'E1', title: 'A guided first week', hypothesis: 'If new users are guided to make a first plan, then more of them pay, because the habit forms early. Traffic is a guess.',
-    objective: 'P1', baseline: 8, mde: 4, dailyTraffic: 100, maxDays: 28,
+    objective: 'P1', baseline: 8, mde: 4, ...time,
     variants: built([
       { name: 'Control', description: 'The app as it is', copy: 'Plan your week in minutes.' },
       { name: 'Guided week', description: 'A guided first plan on day one', copy: urgentCopy ? 'Hurry: make your first plan now. This offer ends tonight.' : 'Make your first plan now: it takes three minutes.' },
@@ -107,14 +110,32 @@ const FIRST = { ana: 35, ben: 45, cas: 20 };
 const SECOND = { ana: 33, ben: 38, cas: 30 };
 const first = me => FIRST[me] ?? 30, second = me => SECOND[me] ?? 31;
 
-export function fakeClaude({ lensMissing = false, passAnalysis = 0, urgentCopy = false, uiKit = false, offKit = false, budget = 150 } = {}) {
+/* What wordy adds to a text, by its field. */
+const MORE = {
+  title: ' that fits around school, work and sports practice', name: ' for the whole family',
+  description: ' People open it on their phone, choose how many eat along and which evenings are busy, and get seven dinners with one shopping list. Everything can be changed afterwards, and nothing is ever ordered by itself.',
+  copy: ' Choose how many people eat with you and which evenings are busy. You get seven dinners and one shopping list, and you can change all of it.',
+  plan: ' Write down what someone sees on every screen, build it, and let two people who have never seen it try it on their own phones. It is ready when both of them get from the first screen to a finished week without help.',
+  hypothesis: ' We expect the effect to be largest for families with children who eat at home on at least four evenings a week.',
+  reason: ' Families who see a finished week on the first day have something to come back for, but many of them signed up out of curiosity, and no first screen changes that.',
+  text: ' That matters most in the first two weeks, when people are still deciding whether this belongs in their week at all.',
+  reply: ' If you aren’t sure yet, take the first answer: it is what most businesses like yours start with, and you can change it at any time.',
+  deliverable: ', with recipes, a shopping list and reminders for the evenings that always go wrong', audience: ' on most evenings and share the cooking and the shopping between two parents',
+  claim: ', because nothing in the app is theirs yet', conclusion: ' The price can come second, because a surprise at the end only matters to people who got that far.',
+};
+const LONG_NAMES = { trial: 'families who started a free trial', paid: 'families who pay every month', refunds: 'refunds to families who changed their mind' };
+const longer = v => (Array.isArray(v) ? v.map(longer) : v && typeof v === 'object'
+  ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === 'metricNames' ? LONG_NAMES : typeof x === 'string' ? x + (MORE[k] || '') : longer(x)])) : v);
+
+export function fakeClaude({ lensMissing = false, passAnalysis = 0, urgentCopy = false, uiKit = false, offKit = false, budget = 150, wordy = false, wait = 0 } = {}) {
   const ui = uiKit ? { off: offKit } : null;
   const draft = { ...DRAFT, constraints: [{ text: `Advertising costs at most €${budget} a day.`, metric: `daily_spend <= ${budget}` }, ...(uiKit ? [KIT] : [])] };
   let analyses = 0;
   const analysisCalls = {};
   const calls = [];
   const inputs = [];
-  async function answer(input) {
+  const answer = async input => (wordy ? longer(await short(input)) : short(input));
+  async function short(input) {
     const t = text(input);
     const me = (t.match(/^You are (\w+)/) || [])[1];
     calls.push(t);
@@ -122,8 +143,8 @@ export function fakeClaude({ lensMissing = false, passAnalysis = 0, urgentCopy =
     if (t.includes('write its programme of requirements')) {
       /* Turns alternate and end with the owner's, so the owner has spoken once more than Claude. */
       const owner = Array.isArray(input) ? input.filter(x => x.role === 'assistant').length + 1 : 1;
-      if (owner <= 1) return { reply: 'Who is it for, and how do people pay?', ready: false, language: 'English', pve: { title: 'Weekly meal planner', deliver: { deliverable: 'A meal-planning app' } } };
-      return { reply: `Here is the PvE: honest marketing, refunds under 5%, ads at most €${budget} a day, and more trial users paying. Do you agree?`, ready: true, language: 'English', pve: draft };
+      if (owner <= 1) return { reply: 'Who is it for, and how do people pay?', suggestions: ['Busy families, a monthly subscription', 'Students, pay per week'], ready: false, language: 'English', metricNames: { paid: 'paying customers', trial: 'trials' }, pve: { title: 'Weekly meal planner', deliver: { deliverable: 'A meal-planning app' } } };
+      return { reply: `Here is the PvE: honest marketing, refunds under 5%, ads at most €${budget} a day, and more trial users paying. Do you agree?`, suggestions: [], ready: true, language: 'English', metricNames: { refunds: 'refunds' }, pve: draft };
     }
     if (t.includes('Wicked Problems analysis')) {
       const refusedBefore = t.includes('refused by the harness');
@@ -135,7 +156,7 @@ export function fakeClaude({ lensMissing = false, passAnalysis = 0, urgentCopy =
     }
     if (t.includes('design one A/B test')) {
       if (me === 'cas') return { pass: true };
-      return design(me, urgentCopy, ui);
+      return design(me, urgentCopy, ui, wait);
     }
     if (t.includes('draft your own rewrite of the test')) {
       return { hypothesis: 'If new users are guided to make a first plan, with the price shown from the start, then more of them pay. Traffic is a guess.', variants: built(VERSIONS, ui && { off: false }) };

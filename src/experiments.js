@@ -8,7 +8,12 @@
 
    No peeking: the sample size is fixed when the test is designed, nobody decides before it is reached,
    and agents don't see interim results at all. A guardrail can stop a test early: that is a safety
-   stop, not a decision about the winner. Rates and probabilities in this API are percentages. */
+   stop, not a decision about the winner. Rates and probabilities in this API are percentages.
+
+   When it takes days before it is clear what someone does, like paying after a free trial, the design
+   says how many (wait). Each person then counts only once those days are over, on that day, and the test
+   runs that much longer. Counted on the day they start, the newest people would look like people who
+   don't pay, in every version, and a real difference would disappear. */
 import { need, clean, list, OWNER, SYSTEM, TEAM, percent, points, plural, perUnit, hashFraction } from './util.js';
 import { sampleSize, minDetectable, twoProportion, wilson, normInv, normCdf } from './stats.js';
 import { isRate, meets, formatMetric, parseMetric, REF } from './pve.js';
@@ -31,6 +36,8 @@ const IDS = ['A', 'B', 'C', 'D'];
 export const GUARDRAIL = { min: 50, breach: 0.99, controlWithin: 0.9, worse: 0.99, profit: 0.5, graceDays: 2 };
 /** An experiment in one of these states has ended. */
 export const ENDED = ['concluded', 'undecided', 'stopped'];
+/** How long a test takes, in words. */
+export const daysText = d => `about ${plural(d.days, 'day')}${d.wait ? ` and a wait of ${d.wait}: people count ${plural(d.wait, 'day')} after they start` : ''}`;
 const DAY = 86400000;
 const cents = x => Math.round(x * 100) / 100;
 /** A rate's name without its goal: paid/trial. */
@@ -150,11 +157,13 @@ export class Experiments {
     need(Number.isFinite(dailyTraffic) && dailyTraffic > 0, 'Give dailyTraffic: how many units reach this test each day, counted the way the objective counts them.');
     const maxDays = spec.maxDays != null ? Number(spec.maxDays) : 28;
     need(Number.isInteger(maxDays) && maxDays >= 1 && maxDays <= 365, 'maxDays is a whole number of days, up to 365.');
+    const wait = spec.wait != null ? Number(spec.wait) : 0;
+    need(Number.isInteger(wait) && wait >= 0 && wait <= 90, 'wait is a whole number of days, up to 90: how long it takes before it is clear what someone does, like the length of a free trial.');
     const comparisons = vs.length - 1;
     const alphaPer = alpha / comparisons;
     const perVariant = sampleSize(baseline, target, { alpha: alphaPer, power });
     const days = Math.ceil((perVariant * vs.length) / dailyTraffic);
-    const design = { baseline, mde, target, alpha, alphaPerComparison: alphaPer, power, dailyTraffic, maxDays, perVariant, days };
+    const design = { baseline, mde, target, alpha, alphaPerComparison: alphaPer, power, dailyTraffic, maxDays, perVariant, days, ...(wait ? { wait } : {}) };
     let status = 'draft', advice = null;
     if (days > maxDays) {
       status = 'underpowered';
@@ -197,7 +206,7 @@ export class Experiments {
   /** The team's meeting picked this design: it becomes the team's test. */
   adopt(d) {
     const exp = this.insert(d, TEAM);
-    return { kind: 'experiment', id: exp.id, note: `${exp.id}, "${exp.title}": ${exp.design.perVariant} per version, about ${exp.design.days} days.` };
+    return { kind: 'experiment', id: exp.id, note: `${exp.id}, "${exp.title}": ${exp.design.perVariant} per version, ${daysText(exp.design)}.` };
   }
 
   /** What the team's meeting on its next test decides. */
@@ -216,7 +225,8 @@ export class Experiments {
     const exp = this.get(id);
     return {
       question: `How should ${exp.id}, "${exp.title}", be rewritten?`,
-      context: exp.blocked ? `Its launch was blocked: ${exp.blocked.reasons.join(' ')}` : `Revision ${exp.revision || 1}. ${exp.hypothesis}`,
+      context: exp.blocked ? `Its launch was blocked: ${exp.blocked.reasons.join(' ')}`
+        : exp.rejected && exp.rejected.note ? `The owner said no to its launch: ${exp.rejected.note}` : `Revision ${exp.revision || 1}. ${exp.hypothesis}`,
     };
   }
 
@@ -257,6 +267,7 @@ export class Experiments {
     exp.hypothesis = d.hypothesis;
     exp.revision = (exp.revision || 1) + 1;
     delete exp.blocked;
+    delete exp.rejected;
     this.save(exp);
     this.h.log(by, 'experiment.revised', id, { revision: exp.revision });
     for (const r of this.h.meeting.linked(id)) {
@@ -449,13 +460,13 @@ export class Experiments {
     return [...out];
   }
 
-  /** A test that runs past its days plus the grace period ends undecided: its data never came in.
-      Days paused don't count. Returns what ended: [{ experiment, status, result }]. */
+  /** A test that runs past its days, its wait and the grace period ends undecided: its data never came
+      in. Days paused don't count. Returns what ended: [{ experiment, status, result }]. */
   expire() {
     const now = Date.parse(this.h.now());
     const out = [];
     for (const e of this.h.store.all('experiment').filter(x => x.status === 'running')) {
-      const days = Math.max(e.design.days, e.design.maxDays) + GUARDRAIL.graceDays;
+      const days = Math.max(e.design.days, e.design.maxDays) + (e.design.wait || 0) + GUARDRAIL.graceDays;
       if (now < Date.parse(e.startedAt) + (e.pausedMs || 0) + days * DAY) continue;
       const exp = this.load(e.id);
       if (this.reached(exp) && !this.stale(exp).length) {
@@ -596,7 +607,7 @@ export class Experiments {
       if (!p) continue;
       p.sum += r.total;
       p.squares += r.total * r.total;
-      p.payers++;
+      if (cents(r.total) !== 0) p.payers++; /* money corrected or refunded to nothing is nobody's money */
     }
     return exp.variants.map(v => {
       const n = this.units(exp, v.id), p = per[v.id];
@@ -757,7 +768,7 @@ export class Experiments {
       design: {
         baseline: +(exp.design.baseline * 100).toFixed(3), smallestChange: +(exp.design.mde * 100).toFixed(3),
         perVersion: exp.design.perVariant, days: exp.design.days, dailyTraffic: exp.design.dailyTraffic,
-        maxDays: exp.design.maxDays, alpha: exp.design.alpha, power: exp.design.power,
+        maxDays: exp.design.maxDays, ...(exp.design.wait ? { wait: exp.design.wait } : {}), alpha: exp.design.alpha, power: exp.design.power,
       },
       rounds: this.h.meeting.all().filter(r => r.link && r.link.experiment === id).map(r => ({ id: r.id, question: r.question, state: r.state })),
       revision: exp.revision || 1,

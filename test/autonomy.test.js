@@ -166,5 +166,10 @@ test('tasks are the team’s, serve the PvE, and report every binding check hone
   meet(h, 'task', t.id, { p: 80 });
   assert.equal(h.tasks.get(t.id).status, 'failed');
   assert.equal(h.pve.trace().summary.failing, 1);
+  assert.throws(() => h.tasks.reopen('ana', t.id), /Only the owner reopens a task/);
+  assert.equal(h.tasks.reopen(OWNER, t.id).status, 'open');
+  assert.equal(h.tasks.get(t.id).checks, undefined, 'its report is in the log, not on the open task');
+  assert.deepEqual(h.store.events().filter(e => e.type === 'task.reopened').map(e => [e.subject, e.data]), [[t.id, { was: 'failed' }]]);
+  assert.throws(() => h.tasks.reopen(OWNER, t.id), /is open already/);
   assert.equal(h.tasks.complete(OWNER, t.id, { checks: [{ ref: 'business:R1', result: 'pass', evidence: 'I read the refunds myself.' }] }).checks[0].checkedBy, 'person');
 });

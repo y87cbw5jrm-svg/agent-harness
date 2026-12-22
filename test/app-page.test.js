@@ -1,295 +1,404 @@
-/* The app page in a real browser, from a prompt to real data. Claude, the database and the viewer are
-   stand-ins for the artifact's capabilities: the fake Claude answers the page's real prompts, and the
-   database lives in this test, so it survives a reload. Skipped where Playwright isn't installed.
+/* The app page in a real browser, the way its owner uses it: on a phone, from an idea to a test that is
+   finished with real numbers, and through what can go wrong on the way. browser.js holds the stand-ins
+   for Claude, the database and the viewer. Skipped where Playwright isn't installed.
 
    APP_SHOTS=<folder> also saves screenshots at phone and desktop widths, light and dark. */
-import { test } from 'node:test';
+import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, dirname } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-import { build } from 'esbuild';
-import { buildApp } from '../app/build.js';
+import { open, agreedBusiness, shooter, noBrowser } from './browser.js';
 
-const here = dirname(fileURLToPath(import.meta.url));
-let chromium = null;
-try { ({ chromium } = createRequire(import.meta.url)('playwright')); } catch { /* not installed */ }
-
-/* What the artifact gives the page: claude.use('sample' | 'db' | 'user'). */
-const MOCK = `(() => {
-  const answer = window.__fakeClaude(window.__faults || { lensMissing: true });
-  const wait = ms => new Promise(r => setTimeout(r, ms));
-  const cancelled = () => ({ code: 'cancelled', message: 'Cancelled.' });
-  async function json(input, o = {}) {
-    if (o.signal && o.signal.aborted) throw cancelled();
-    window.__asked = (window.__asked || 0) + 1;
-    if (window.__failNext) { window.__failNext = false; await wait(20); throw { code: 'rate_limited', message: 'Busy.' }; }
-    const value = await answer(input);
-    const text = JSON.stringify(value);
-    for (let i = 1; i <= 3; i++) {
-      await wait(window.__delay || 25);
-      if (o.signal && o.signal.aborted) throw cancelled();
-      if (o.onText) o.onText({ text: text.slice(0, Math.ceil(text.length * i / 3)), delta: '' });
-    }
-    return value;
-  }
-  const sample = (input, o) => json(input, o).then(v => ({ text: JSON.stringify(v), truncated: false, modelTierApplied: 'default' }));
-  sample.json = json;
-  const snap = (path, data) => ({ id: path.split('/').pop(), exists: data != null, data: () => (data == null ? undefined : Object.freeze(JSON.parse(data))) });
-  const listeners = new Set();
-  const changed = () => { for (const l of listeners) l(); };
-  const doc = path => ({
-    path, id: path.split('/').pop(),
-    get: async () => snap(path, await window.__db('get', path)),
-    set: async d => { await window.__db('set', path, JSON.stringify(d)); changed(); },
-    delete: async () => { await window.__db('delete', path); changed(); },
-    collection: name => collection(path + '/' + name),
-  });
-  const query = (docs, fromCache) => ({ docs, size: docs.length, empty: !docs.length, docChanges: () => [], metadata: { fromCache, hasPendingWrites: false } });
-  const collection = path => ({
-    path, doc: id => doc(path + '/' + id),
-    get: async () => query((await window.__db('list', path)).map(([p, d]) => snap(p, d)), false),
-    /* Like the real store: first an unconfirmed, empty copy, then what is stored, then every change. */
-    onSnapshot(next, error) {
-      const run = async () => { try { next(query((await window.__db('list', path)).map(([p, d]) => snap(p, d)), false)); } catch (e) { if (error) error(e); } };
-      setTimeout(() => next(query([], true)), 0);
-      setTimeout(() => { listeners.add(run); run(); }, 60);
-      return () => listeners.delete(run);
-    },
-  });
-  const user = { id: async () => 'viewer-1', isOwner: async () => true, canEdit: async () => true, can: async () => true };
-  window.claude = { use: async name => (name === 'sample' ? sample : name === 'db' ? { doc, collection } : name === 'user' ? user : null) };
-})();`;
-
-async function open(faults) {
-  const dir = mkdtempSync(join(tmpdir(), 'harness-app-'));
-  const { out } = await buildApp({ out: join(dir, 'index.html') });
-  const fake = (await build({
-    stdin: { contents: "import { fakeClaude } from './fake-claude.js'; window.__fakeClaude = fakeClaude;", resolveDir: here },
-    bundle: true, format: 'iife', platform: 'browser', write: false, logLevel: 'silent',
-  })).outputFiles[0].text;
-
-  const stored = new Map();
-  const db = (op, path, data) => {
-    if (op === 'get') return stored.get(path) ?? null;
-    if (op === 'set') {
-      if (Buffer.byteLength(data) > 262144) throw new Error('resource_exhausted: a document is at most 256 KiB');
-      stored.set(path, data);
-      return null;
-    }
-    if (op === 'delete') { stored.delete(path); return null; }
-    const depth = path.split('/').length + 1;
-    return [...stored.keys()].filter(k => k.startsWith(`${path}/`) && k.split('/').length === depth).sort().map(k => [k, stored.get(k)]);
-  };
-
-  const browser = await chromium.launch();
-  const problems = [];
-  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
-  await context.exposeFunction('__db', db);
-  await context.addInitScript({ content: `${fake}\n${faults ? `window.__faults = ${JSON.stringify(faults)};` : ''}\n${MOCK}` });
-  await context.route(/fonts\.(googleapis|gstatic)\.com/, r => r.fulfill({ status: 200, contentType: 'text/css', body: '' }));
-  const page = await context.newPage();
-  page.on('console', m => { if (m.type() === 'error') problems.push(m.text()); });
-  page.on('pageerror', e => problems.push(e.message));
-  const close = async () => { await browser.close(); rmSync(dir, { recursive: true, force: true }); };
-  return { page, url: pathToFileURL(out).href, stored, problems, close };
+/* Nothing an owner reads may look like code: no metric names, ids, comparisons or leaked values. */
+const CODE = /\b[a-z]+_[a-z_]+\b|\b(?:exp|task|round|analysis|finding|growth)-\d+\b|\b(?:draft|remark|estimate)-[0-9a-f]{8}\b|[<>]=|\bbusiness:[A-Z]\d|paid\/trial|\bundefined\b|\bNaN\b|\[object|\bnull\b/;
+async function plainWords(page, where) {
+  const text = await page.locator('body').innerText();
+  assert.doesNotMatch(text, CODE, `${where} reads like code`);
+  return text;
 }
 
-/* From the prompt to an agreed PvE, the quick way. */
-async function agreedBusiness(page, url) {
-  await page.goto(url);
-  await page.locator('#list', { hasText: 'None yet' }).waitFor();
-  await page.fill('#idea', 'A weekly meal-planning app for busy families. A free trial, then €6 a month.');
-  await page.click('#start');
-  await page.locator('#send:enabled').waitFor();
-  await page.fill('#say', 'Busy families who cook at home. 14 days free, then €6 a month.');
-  await page.click('#send');
-  await page.locator('#chat .msg.claude', { hasText: 'Do you agree' }).waitFor();
-  await page.click('#pve button[data-act=agree]');
-  await page.locator('#work').waitFor();
-}
-
-/* Screenshots at phone and desktop widths, light and dark, with APP_SHOTS=<folder>. Never sideways scrolling. */
-function shooter(page) {
-  const shots = process.env.APP_SHOTS;
-  const noSideways = async label => {
-    const w = await page.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth]);
-    assert.ok(w[0] <= w[1], `${label}: the page scrolls sideways (${w[0]} > ${w[1]})`);
-  };
-  return async name => {
-    if (!shots) return;
-    for (const [width, tag] of [[390, 'phone'], [1280, 'desktop']]) {
-      for (const scheme of ['light', 'dark']) {
-        await page.setViewportSize({ width, height: 900 });
-        await page.emulateMedia({ colorScheme: scheme });
-        await noSideways(`${name} ${tag} ${scheme}`);
-        await page.screenshot({ path: join(shots, `${name}-${tag}-${scheme}.png`), fullPage: true });
-      }
-    }
-    await page.setViewportSize({ width: 1280, height: 900 });
-    await page.emulateMedia({ colorScheme: 'light' });
-  };
-}
-
-test('the app page: a prompt, the PvE interview, the agents at work, data, and a reload', { skip: !chromium && 'Playwright isn’t installed' }, async () => {
-  const { page, url, stored, problems, close } = await open();
-  const shoot = shooter(page);
+/* Opens a page, runs the steps and closes it. On a failure the screen's text comes with it. */
+async function using(faults, options, steps) {
+  const app = await open(faults, options);
   try {
-    const text = sel => page.locator(sel).innerText();
+    await steps({ ...app, text: sel => app.page.locator(sel).innerText(), shoot: shooter(app.page), wait: (sel, hasText) => app.page.locator(sel, hasText ? { hasText } : {}).first().waitFor() });
+  } catch (e) {
+    const screen = await app.page.locator('body').innerText().catch(() => '(closed)');
+    throw new Error(`${e.message}\n${(e.stack || '').split('\n').filter(l => l.includes('app-page.test.js')).join('\n')}\n\nOn the screen:\n${screen}\n\nConsole: ${app.problems.join('\n')}`);
+  } finally {
+    await app.close();
+  }
+}
 
+const cell = (day, version, field) => `[id="n|${day}|exp-1|${version}|${field}"]`;
+const today = page => page.evaluate(() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; });
+const speed = (page, ms) => page.evaluate(x => { window.__delay = x; }, ms);
+
+describe('the app page', { concurrency: 3, skip: noBrowser }, () => {
+  it('leads someone with only an idea to a running test: the plan, the team, the yes and the first numbers', () => using(undefined, {}, async ({ page, url, stored, problems, text, shoot, wait }) => {
     await page.goto(url);
-    await page.locator('#list', { hasText: 'None yet' }).waitFor();
+    await wait('#list', 'None yet');
     await shoot('home');
-
-    /* The prompt starts the interview. */
-    await page.fill('#idea', 'A weekly meal-planning app for busy families. A free trial, then €6 a month.');
     await page.click('#start');
-    await page.locator('#chat .msg.claude', { hasText: 'Who is it for' }).waitFor();
-    assert.ok(await page.locator('#live').count() || await page.locator('#send:enabled').count(), 'the reply streams in');
-    await page.locator('#send:enabled').waitFor();
-    assert.match(await text('#pve'), /Draft PvE[\s\S]*Weekly meal planner/);
-    assert.ok(await page.locator('#pve button[data-act=agree]').isDisabled(), 'a draft the harness can’t accept can’t be agreed');
-    assert.match(await text('#pve'), /Before you can agree/);
+    await wait('#toast', 'Describe your idea first');
+    await page.click('#idea-1');
+    assert.equal(await page.inputValue('#idea'), 'Bookkeeping help for freelancers');
 
-    /* Claude is busy once; the answer isn't lost, and Try again sends it. */
-    await page.evaluate(() => { window.__failNext = true; });
-    await page.fill('#say', 'Busy families who cook at home. 14 days free, then €6 a month; cancelling takes one click.');
-    await page.click('#send');
-    await page.locator('#chat .problem', { hasText: 'Claude is busy' }).waitFor();
-    await page.locator('#send:enabled').waitFor();
-    assert.match(await page.inputValue('#say'), /Busy families/, 'the answer stays in the box');
-    await page.click('button[data-act=retry-talk]');
-    await page.locator('#chat .msg.claude', { hasText: 'Do you agree' }).waitFor();
-    await page.locator('#send:enabled').waitFor();
-    assert.ok(await page.locator('#agree-talk').isVisible(), 'the PvE can be agreed from the chat too');
-    assert.equal(await page.inputValue('#say'), '');
+    /* The interview: what to do about Claude's permission question shows until Claude answers. */
+    await page.fill('#idea', 'A weekly meal-planning app for busy families. A free trial, then €6 a month.');
+    await speed(page, 300);
+    await page.click('#start');
+    await wait('#permission', 'choose Allow');
+    await wait('#b-answer-0', 'Busy families, a monthly subscription');
+    assert.equal(await page.locator('#permission').count(), 0);
+    assert.match(await text('#draft'), /The plan so far\s*1 of 5 settled/);
+    assert.equal(await page.locator('#b-agree').count(), 0, 'an unfinished plan can’t be agreed on');
+    await plainWords(page, 'the first question');
+    await shoot('question');
+
+    /* Claude is busy once: the tapped answer isn't lost. */
+    await page.evaluate(() => { window.__failNext = true; window.__delay = 20; });
+    await page.click('#b-answer-0');
+    await wait('#chat', 'Claude is busy');
+    await page.click('#b-retry-talk');
+    await wait('#agree-card', 'The plan is complete');
     assert.equal(await page.locator('#chat .msg.owner').count(), 2);
-    assert.match(await text('#pve'), /refunds\/paid <= 5%/);
-    assert.match(await text('#pve'), /Claude thinks this is complete/);
-    await shoot('interview');
-    await page.click('#pve button[data-act=agree]');
-    await page.locator('#work').waitFor();
-    assert.match(await text('#pve'), /Version 1, agreed/);
-    assert.match(await text('#runbar'), /Next: Adding the agents/);
-    assert.equal(await page.locator('#pve-box').getAttribute('open'), '', 'the PvE is open beside the work on a wide screen');
-    await page.setViewportSize({ width: 390, height: 900 });
-    await page.waitForFunction(() => !document.getElementById('pve-box').open, null, { timeout: 3000 });
-    await page.setViewportSize({ width: 1280, height: 900 });
-    await page.waitForFunction(() => document.getElementById('pve-box').open, null, { timeout: 3000 });
+    assert.match(await text('#draft'), /People who pay stay glad they did\.\s*Refunds: at most 5 for every 100 paying customers/);
+    assert.match(await text('#draft'), /More paying customers for every 100 trials/);
+    assert.match(await text('#agree-card'), /about 30 questions to Claude/);
+    await plainWords(page, 'the plan');
+    await shoot('plan');
 
-    /* The agents run; Stop ends a run between Claude's answers, and nothing is lost. */
-    await page.evaluate(() => { window.__delay = 150; });
-    await page.click('button[data-act=run]');
-    await page.locator('#log', { hasText: 'Three agents joined' }).waitFor();
-    await page.click('button[data-act=stop]');
-    await page.locator('button[data-act=run]').waitFor();
-    assert.match(await text('#runbar'), /Next: (A meeting|Drafting): What is going on in the business, and what should the team test first\?/);
-    await page.evaluate(() => { window.__delay = 10; });
-    await page.click('button[data-act=run]');
-    await page.locator('#runbar', { hasText: 'waiting for you' }).waitFor({ timeout: 20000 });
-    const log = await page.locator('#log').textContent();
-    const analysis = 'What is going on in the business, and what should the team test first?';
-    const design = 'Which test does the team run next?';
-    for (const line of ['Three agents joined', ...['Everyone drafted', 'The team voted', 'Round 1 sealed', 'The talk', 'The team decided'].flatMap(x => [`${x}: ${analysis}`, `${x}: ${design}`])]) assert.ok(log.includes(line), line);
-    assert.doesNotMatch(log, /\b(ana|ben|cas) (analysed|designed|planned|answered)/, 'nobody owns a piece of work');
-    assert.match(await text('#tests'), /A guided first week[\s\S]*The team picked it in round-2\.[\s\S]*The team’s forecast that B wins: 35% before the talk, 33% after/);
-    const meetings = await page.locator('#meetings').textContent();
-    assert.match(meetings, /Went ahead\s*Test design\s*round-2[\s\S]*Went ahead\s*Analysis\s*round-1/, 'the newest meeting first');
-    assert.match(meetings, /The team goes ahead with draft-\w+\. It had the most votes/);
-    assert.match(meetings, /2 drafted the same/, 'identical drafts merge');
-    assert.match(meetings, /Refunds must stay under 5%/, 'what was said in the talk');
-    const said = await page.locator('#meet-round-2 .item').allTextContents();
-    assert.ok(said.length >= 4 && said.every(o => !/\b(ana|ben|cas)\b/.test(o)), 'drafts, estimates and the talk carry no names');
-    assert.match(await text('#todo'), /Connect your data for exp-1[\s\S]*Build the guided first week/);
-    await shoot('agents');
+    /* Agreeing starts the team. Stop stops it, and what is done stays. */
+    await speed(page, 250);
+    await page.click('#b-agree');
+    await wait('#now-title', 'What to test first');
+    await wait('.stages .now', 'Vote');
+    await shoot('working');
+    await page.click('#b-stop');
+    await wait('#b-go');
+    assert.match(await text('#panel'), /The team can go on\s*Next: what to test first/);
+    assert.equal(await page.evaluate(() => window.__most) <= 2, true, 'never more than two questions at once');
+    await speed(page, 5);
+    await page.click('#b-go');
+    await wait('h2', 'How will the numbers come in?');
+    assert.match(await text('#where'), /^Waits for you: how will the numbers come in\?$/);
+    assert.match(await text('#tab-today'), /Today 1/);
+    await plainWords(page, 'the question about numbers');
 
-    /* The owner connects real data; the team asks to launch; the owner approves. */
-    await page.click('button[data-act=prefill][data-kind=analytics]');
-    assert.equal(await page.inputValue('#src-provides'), 'paid, trial, refunds');
-    await page.click('#source-form button[type=submit]');
-    await page.locator('#source-result', { hasText: 'Connected analytics' }).waitFor();
-    await page.click('button[data-act=prefill][data-kind=payments]');
-    await page.click('#source-form button[type=submit]');
-    await page.locator('#source-result', { hasText: 'Connected payments' }).waitFor();
-    assert.match(await text('#runbar'), /Next: The team asks to launch exp-1/);
-    await page.click('button[data-act=run]');
-    await page.locator('#todo button[data-act=approve]').waitFor();
-    assert.match(await text('#todo'), /Launch "A guided first week"/);
-    await page.click('#todo button[data-act=approve]');
-    await page.locator('#todo', { hasText: 'runs: bring in its real data' }).waitFor();
+    /* The meetings show what was proposed, the votes and what was said, never who. */
+    await page.click('#tab-team');
+    const meeting = await text('#at-round-2');
+    assert.match(meeting, /Decided\s*Which test to run next\s*A guided first week[\s\S]*9 votes[\s\S]*What they expect[\s\S]*20 to 45 in 100, then 33[\s\S]*What they said\s[\s\S]*Refunds must stay under 5%/);
+    assert.doesNotMatch(meeting, /\b(ana|ben|cas)\b/i);
+    assert.match(await text('#panel'), /3 agents\s*Ana, Ben, Cas\s*Your budget of €150 a day pays for 3 agents/);
+    await plainWords(page, 'the team');
+    await shoot('team');
 
-    /* Real data comes in. */
-    const today = new Date().toISOString().slice(0, 10);
-    await page.click('button[data-act=open-import]');
-    await page.selectOption('#import-source', 'analytics');
-    await page.fill('#import-text', `at,metric,value,experiment,version\n${today},trial,12,exp-1,A\n${today},trial,11,exp-1,B`);
-    await page.click('#import-form button[type=submit]');
-    await page.locator('#import-result', { hasText: 'Imported 2 rows' }).waitFor();
-    await page.selectOption('#import-source', 'payments');
-    await page.fill('#import-text', `at,metric,value,currency,unit,experiment\n${today},payment,6,EUR,family-81,exp-1`);
-    await page.click('#import-form button[type=submit]');
-    await page.locator('#import-result', { hasText: 'Imported 1 rows' }).waitFor();
-    assert.match(await text('#money'), /€6\.00[\s\S]*profit, last 28 days/);
-    assert.match(await text('#tests'), /A: 12 of [\d,]+ \(\d+%\) · B: 11 of/);
-    await page.fill('#import-text', `at,metric,value\n${today},trial,x`);
-    await page.click('#import-form button[type=submit]');
-    await page.locator('#import-result.problem', { hasText: 'Nothing was imported' }).waitFor();
-    await shoot('data');
+    /* Typing the numbers in is one tap; then the team asks for a yes. */
+    await page.click('#tab-today');
+    await page.click('#b-type-in');
+    await wait('h2', 'Start “A guided first week”?');
+    await plainWords(page, 'the question to start');
 
-    /* Everything is saved: home, reload, open. */
-    const steps = await page.locator('#log .card').count();
-    await page.click('#back');
-    await page.locator('#list', { hasText: 'Weekly meal planner' }).waitFor();
+    /* The building instructions can be copied, also where the browser refuses. */
+    await page.click('#b-copy-brief-exp-1');
+    await wait('#toast', 'Copied');
+    assert.match(await page.evaluate(() => window.__copied), /Version B: Guided week[\s\S]*async function versionFor\(id\)/);
+    await page.evaluate(() => { window.__noCopy = true; });
+    await page.click('#b-copy-brief-exp-1');
+    await wait('#copy-box[open]');
+    assert.match(await page.inputValue('#copy-text'), /versionFor/);
+    await page.click('#copy-box button');
+
+    /* Ticking work off can be undone. */
+    await page.check('#task-task-1');
+    await wait('#story', 'You finished “Build the guided first week”');
+    await page.uncheck('#task-task-1');
+    await wait('#story', '“Build the guided first week” is open again');
+
+    /* Asking for a change needs a reason, and the team works on it by itself. */
+    await page.click('[id="b-ask-change:exp-1"]');
+    await page.click('[data-act=send-back]');
+    await wait('#toast', 'Say what should be different');
+    await page.fill('#change-exp-1', 'Show the price from the start.');
+    await page.click('[data-act=send-back]');
+    await wait('blockquote', '€6 a month after the 14-day trial');
+    await wait('[id="b-ask-start:exp-1"]');
+    await shoot('approval');
+
+    /* Starting with work open asks once. */
+    await page.click('[id="b-ask-start:exp-1"]');
+    await wait('#panel', '2 things on the list aren’t ticked off yet. Is everything ready?');
+    await page.click('[data-act=approve]');
+    await wait('h2', '“A guided first week” is running');
+
+    /* The numbers for a day: a likely slip is asked about, and the profit shows beside the name. */
+    const day = await today(page);
+    await page.click('[data-act=fill]');
+    await wait('#day-form h2', 'Numbers for today');
+    const values = { trial: ['1200', '11'], paid: ['1', '2'], '@in': ['6', '12,00'] };
+    for (const [field, [a, b]] of Object.entries(values)) { await page.fill(cell(day, 'A', field), a); await page.fill(cell(day, 'B', field), b); }
+    await page.locator(cell(day, 'A', 'trial')).press('Enter');
+    assert.equal(await page.evaluate(() => document.activeElement.id), `n|${day}|exp-1|B|trial`, 'Enter goes on, and never saves half a day');
+    await page.click('[data-act=save-day]');
+    await wait('#day-form', '1,200 trials for version A in one day is far more than the 50 the team expected.');
+    await page.fill(cell(day, 'A', 'trial'), '12');
+    assert.equal(await page.locator('#day-form', { hasText: 'far more' }).count(), 0, 'the question goes when the number changes');
+    await page.click('[data-act=save-day]');
+    await wait('#day-form .good', 'Saved the numbers for today.');
+    assert.match(await text('#profit'), /€18\s*profit in 4 weeks/);
+    assert.equal(await page.inputValue(cell(day, 'B', '@in')), '12');
+    await plainWords(page, 'the numbers');
+    await shoot('numbers');
+
+    /* The test, and who sees which version. */
+    await page.click('#tab-tests');
+    assert.match(await text('#at-exp-1'), /Running\s*A guided first week[\s\S]*12 of 882 trials[\s\S]*11 of 882 trials/);
+    await page.click('#who-exp-1 summary');
+    await page.fill('#person-exp-1', 'sam@example.com');
+    await page.press('#person-exp-1', 'Enter');
+    await wait('#who-exp-1 [role=status]', /sam@example\.com sees version [AB]\./);
+    await plainWords(page, 'the tests');
+    await shoot('tests');
+
+    /* The plan, and a pause for everything. */
+    await page.click('#tab-plan');
+    await shoot('plan-agreed');
+    await page.click('#b-pause');
+    assert.equal(await text('#where'), 'Everything is paused');
+    await page.click('#b-go-on');
+    assert.match(await text('#where'), /“A guided first week” is running, day 1 of about 18/);
+
+    /* Back leads to the list, and a reload comes back to the same business. */
+    await wait('#saved', /^Saved$/);
     await page.reload();
-    await page.locator('#list button[data-act=open]').click();
-    await page.locator('#work').waitFor();
-    assert.equal(await page.locator('#log .card').count(), steps);
-    assert.match(await text('#money'), /€6\.00/);
-    assert.match(await text('#biz-name'), /Weekly meal planner/);
-    assert.ok([...stored.keys()].some(k => k.startsWith('data/users/viewer-1/') && k.includes('/chunks/')), 'saved in the viewer’s private space, in chunks');
+    await wait('#tab-plan[aria-selected=true]');
+    await page.click('#back');
+    await wait('#list', /Weekly meal planner\s*“A guided first week” is running\s*Profit in 4 weeks: €18\. Saved today/);
+    assert.equal(await page.evaluate(() => document.querySelector('#home').firstElementChild.id), 'mine', 'a returning owner sees the businesses first');
+    await shoot('home-again');
+    await page.click('[data-act=open]');
+    await wait('h2', '“A guided first week” is running');
+    await page.goBack();
+    await wait('#list [data-act=open]');
+    await page.goForward();
+    await wait('#tabs');
+    assert.ok([...stored.keys()].some(k => k.startsWith('data/users/viewer-1/') && k.includes('/chunks/')), 'saved in the viewer’s private space');
 
-    /* Delete asks first, then removes every document. */
-    await page.click('button[data-act=delete]');
-    await page.click('button[data-act=delete-yes]');
-    await page.locator('#list', { hasText: 'None yet' }).waitFor();
+    /* Deleting asks first, then removes every document. */
+    await page.click('#tab-plan');
+    await page.click('#b-ask-delete');
+    await wait('#panel', 'Delete this business?');
+    await page.click('#b-delete');
+    await wait('#list', 'None yet');
     assert.equal(stored.size, 0);
     assert.deepEqual(problems, [], 'no errors in the console');
-  } finally {
-    await close();
-  }
-});
+  }));
 
-test('the app page: a decision the team can’t settle waits for the owner, who lets the team meet on it again', { skip: !chromium && 'Playwright isn’t installed' }, async () => {
-  const { page, url, problems, close } = await open({ passAnalysis: 2, uiKit: true, budget: 250 });
-  try {
-    const text = sel => page.locator(sel).innerText();
+  it('goes on day after day until the numbers decide, and the team picks what comes next', () => using(undefined, {}, async ({ page, url, problems, text, shoot, wait }) => {
+    const at = async iso => { await page.clock.setFixedTime(new Date(iso)); await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); };
+    await page.clock.setFixedTime(new Date('2027-03-01T18:00:00+01:00'));
     await agreedBusiness(page, url);
-    assert.match(await text('#pve'), /Pages are built from one UI kit[\s\S]*UI kit: shadcn\/ui Sonner Lucide\s+Effects, at most 1 a page: Magic UI/, 'the PvE shows the kit the pages are built from');
-    await page.evaluate(() => { window.__delay = 5; });
-    await page.click('button[data-act=run]');
-    await page.locator('#runbar', { hasText: 'You decide' }).waitFor({ timeout: 30000 });
-    const todo = await text('#todo');
-    assert.match(todo, /The team couldn't settle "What is going on in the business, and what should the team test first\?"/);
-    assert.match(todo, /Nobody drafted anything, so there was nothing to decide/);
-    assert.match(todo, /The team met on it 2 times without going ahead/);
-    await shooter(page)('stuck');
-    const log = await page.locator('#log').textContent();
-    assert.match(log, /Five agents joined: ana, ben, cas, dex and eli[\s\S]*The business budget of 250 EUR a day \(business:C1\) pays for 5 agents, one for every 50 EUR\./, 'the budget of 250 EUR a day seats five');
-    assert.equal((log.match(/Everyone passed, so there was nothing to decide/g) || []).length, 2);
-    assert.match(await page.locator('#meetings').textContent(), /Cancelled\s*Analysis\s*round-2[\s\S]*Nobody drafted anything[\s\S]*Cancelled\s*Analysis\s*round-1/);
+    await speed(page, 2);
+    await page.click('#b-type-in', { timeout: 20000 });
+    await page.click('[id="b-ask-start:exp-1"]', { timeout: 20000 });
+    await page.click('[data-act=approve]');
+    await wait('h2', '“A guided first week” is running');
 
-    await page.click('#todo button[data-act=retry-work]');
-    await page.locator('#runbar', { hasText: 'Next: A meeting: What is going on in the business' }).waitFor();
-    await page.click('button[data-act=run]');
-    await page.locator('#runbar', { hasText: 'waiting for you' }).waitFor({ timeout: 30000 });
-    assert.match(await text('#todo'), /Connect your data for exp-1/);
-    assert.equal((await text('#tests')).match(/Built from shadcn\/ui Sonner/g).length, 2, 'each version says what it is built from');
-    await shooter(page)('kit');
-    assert.match(await page.locator('#meetings').textContent(), /Went ahead\s*Test design\s*round-4[\s\S]*Went ahead\s*Analysis\s*round-3/);
+    /* Four days later the missing days wait, the oldest first. */
+    await at('2027-03-05T09:00:00+01:00');
+    await wait('#panel', 'Numbers are missing for 4 days.');
+    assert.match(await text('#tab-today'), /Today 1/);
+    await page.click('[data-act=fill]');
+    const fill = async (day, a, b) => {
+      for (const [version, [trial, paid, money]] of [['A', a], ['B', b]]) {
+        await page.fill(cell(day, version, 'trial'), String(trial));
+        await page.fill(cell(day, version, 'paid'), String(paid));
+        await page.fill(cell(day, version, '@in'), String(money));
+      }
+      await page.fill(`[id="n|${day}|rest||cost"]`, '20');
+      await page.click('[data-act=save-day]');
+    };
+    await wait('#day-form h2', /Numbers for Mon,? 1 Mar/);
+    await fill('2027-03-01', [240, 19, 114], [240, 40, 240]);
+    await wait('#day-form .good', 'Now the next one.');
+    await wait('#day-form h2', /Numbers for Tue,? 2 Mar/);
+    await shoot('missing-days');
+    await fill('2027-03-02', [240, 20, 120], [240, 38, 228]);
+    await wait('#day-form h2', /Numbers for Wed,? 3 Mar/);
+    /* More people paid than came: refused in words, and nothing typed is lost. */
+    await fill('2027-03-03', [2, 500, 3000], [240, 41, 246]);
+    await wait('#day-form [role=alert]', 'Version A would have more');
+    assert.equal(await page.inputValue(cell('2027-03-03', 'B', 'paid')), '41');
+    await fill('2027-03-03', [240, 18, 108], [240, 41, 246]);
+    await wait('#day-form h2', 'Numbers for yesterday');
+
+    /* The last numbers finish the test, so the page asks to look once more; then the team goes on. */
+    await fill('2027-03-04', [240, 21, 126], [240, 39, 234]);
+    await wait('#day-form', 'These numbers finish “A guided first week”. Look at them once more');
+    await page.click('[data-act=save-day][data-sure=yes]');
+    await wait('#toast', '“A guided first week” is finished.');
+    await wait('[id="b-ask-start:exp-2"]');
+    await wait('#story', /“A guided first week” is finished\s*Version B won/);
+
+    /* Every customer gets the winner now, and whoever built the test hears how. */
+    assert.match(await text('#where'), /^Waits for you: show everyone version B$/);
+    assert.match(await text('#panel'), /^Show everyone version B\s*“A guided first week” is finished\. Version B won: 16\.\d+ paying customers for every 100 trials, against 8\.\d+ for version A\.[^\n]* From now on everyone gets “Guided week”, and the test can be taken out\./);
+    await shoot('after');
+    await page.click('#b-copy-after-exp-1');
+    await wait('#toast', 'Copied');
+    assert.match(await page.evaluate(() => window.__copied), /Take out version A \(Control\), and the code that chose a version for each person/);
+    await page.click('#b-shown-exp-1');
+    await wait('#story', 'Everyone gets version B of “A guided first week” now');
+    assert.match(await text('#where'), /^Waits for you: start “A guided first week”\?$/);
+    await plainWords(page, 'the next question');
+    await page.click('#tab-tests');
+    assert.match(await text('#at-exp-1'), /From then on everyone gets version B, “Guided week”\./);
+    assert.match(await text('#at-exp-1'), /Version B won\s*A guided first week\s*Version B won: 16\.\d+ paying customers for every 100 trials, against 8\.\d+ for version A\. Profit for every 100 trials/);
+    await shoot('result');
+
+    /* What the money did, and a day changed afterwards. */
+    await page.click('#tab-numbers');
+    assert.match(await text('#panel'), /Came in\s*€1,416\s*Went out\s*€80\s*Profit\s*€1,336/);
+    assert.match(await text('.weeks'), /1 Mar to 7 Mar|\d+ \w+ to \d+ \w+\s*€1,336/);
+    await page.locator('.days button', { hasText: /Mon,? 1 Mar/ }).click();
+    assert.equal(await page.inputValue('[id="n|2027-03-01|rest||cost"]'), '20');
+    await wait('#day-form', 'What you filled in for “A guided first week” stays as it is, because the result depends on it.');
+    await page.fill('[id="n|2027-03-01|rest||cost"]', '50');
+    await page.click('[data-act=save-day]');
+    await wait('#profit', '€1,306');
+
+    /* A file from somewhere else, with a slip in it first. */
+    await page.click('#file-box summary');
+    await page.fill('#import-from', 'Web shop');
+    await page.fill('#import-text', 'at;metric;value;currency\n2027-03-04;payment;x;EUR');
+    await page.click('#b-import');
+    await wait('#file-box [role=alert]');
+    await page.fill('#import-text', 'at;metric;value;currency\n2027-03-04;payment;12,50;EUR');
+    await page.click('#b-import');
+    await wait('#file-box .good', 'Brought in 1 row.');
+    await wait('#profit', '€1,318.50');
+    await plainWords(page, 'the numbers');
+    await shoot('money');
     assert.deepEqual(problems, [], 'no errors in the console');
-  } finally {
-    await close();
-  }
+  }));
+
+  it('keeps what is typed and saved when something goes wrong', () => using(undefined, { width: 1280, height: 900 }, async ({ page, url, db, text, wait, another }) => {
+    /* The viewer doesn't allow Claude: say what to do, and offer nothing that can't work. */
+    await page.goto(url);
+    await wait('#list', 'None yet');
+    await page.evaluate(() => { window.__deny = true; });
+    await page.fill('#idea', 'Bike repairs at home.');
+    await page.click('#start');
+    await wait('#chat .card', 'open it again, and choose Allow');
+    assert.equal(await page.locator('#b-retry-talk').count(), 0);
+    await wait('#saved', /^Saved$/);
+    await page.reload();
+    await wait('#chat', 'Claude hasn’t answered this yet.');
+    await page.click('#b-retry-talk');
+    await wait('#b-answer-any');
+
+    /* A new version of the page: an answer being typed comes back. */
+    await page.fill('#say', 'Families, and they pay per');
+    db.hot = await page.evaluate(() => { const was = JSON.stringify(window.__snapshot()); localStorage.clear(); window.dispatchEvent = () => true; return was; });
+    await page.reload();
+    await wait('#b-answer-any');
+    assert.equal(await page.inputValue('#say'), 'Families, and they pay per');
+    /* And when a phone unloads the page in the background, too. */
+    await page.fill('#say', 'Families, and they pay per month');
+    await page.reload();
+    await wait('#b-answer-any');
+    assert.equal(await page.inputValue('#say'), 'Families, and they pay per month');
+
+    /* Saving fails: it says so, the business stays in the page, and saving again works. */
+    db.down = true;
+    await page.press('#say', 'Enter');
+    await wait('#notice', 'Saving didn’t work.');
+    await wait('#agree-card');
+    await page.click('#back');
+    await wait('#list', 'Only on this page: not saved');
+    await page.click('[data-act=open]');
+    await wait('#agree-card');
+    db.down = false;
+    await page.click('#notice-do');
+    await wait('#saved', /^Saved$/);
+    assert.equal(await page.locator('#notice').isVisible(), false);
+
+    /* Another device was first: nothing is overwritten, and the newest version is one tap away. */
+    const other = await another();
+    await other.goto(page.url());
+    await other.locator('#agree-card').waitFor();
+    await other.evaluate(() => { window.__delay = 2; });
+    await other.click('#b-agree');
+    await other.locator('#b-type-in').waitFor({ timeout: 20000 });
+    await other.locator('#saved', { hasText: /^Saved$/ }).waitFor();
+    await page.fill('#say', 'Cancelling takes one click.');
+    await page.click('#send');
+    await wait('#notice', 'changed in another tab or on another device');
+    await page.click('#notice-do');
+    await wait('h2', 'How will the numbers come in?');
+    assert.match(await text('#tab-today'), /Today 1/);
+  }));
+
+  it('fits a team of twelve and texts as long as Claude writes them, and never asks Claude too much at once', () => using({ budget: 600, wordy: true, uiKit: true, wait: 14 }, {}, async ({ page, url, problems, text, shoot, wait }) => {
+    await agreedBusiness(page, url);
+    await speed(page, 1);
+    await page.locator('#b-type-in').waitFor({ timeout: 40000 });
+    assert.ok(await page.evaluate(() => window.__asked) > 120, 'two meetings of twelve');
+    assert.ok(await page.evaluate(() => window.__most) <= 2, 'two questions at a time');
+    await page.click('#tab-team');
+    assert.match(await text('#panel'), /12 agents\s*Ana, Ben, Cas, Dex, Eli, Fay, Gus, Hal, Ivy, Jon, Kai, Lou/);
+    await page.locator('[id="why-round-2-0"] summary').click();
+    await plainWords(page, 'a meeting of twelve');
+    await shoot('long-team');
+    await page.click('#tab-today');
+    await page.click('#b-type-in');
+    await wait('[id="b-ask-start:exp-1"]');
+    await shoot('long-approval');
+    await page.click('[id="b-ask-start:exp-1"]');
+    await wait('#panel', 'So it takes about 32 days in all.');
+    await page.click('[data-act=approve]');
+    await wait('#toast', /^Started\. The first people count on \w{3},? \d+ \w{3}\.$/);
+    assert.match(await text('#panel'), /Day 1 of about 32\.[\s\S]*The first people count on \w{3},? \d+ \w{3}, 14 days after they started: only then it’s clear what they do\. Until then there’s nothing to fill in for this test\./);
+    await page.click('#tab-numbers');
+    await wait('#day-form', /has nothing to fill in for this day\. People count 14 days after they started, the first ones on \w{3},? \d+ \w{3}\./);
+    await plainWords(page, 'waiting for the free trials to end');
+    await shoot('long-numbers');
+    await page.click('#tab-tests');
+    await plainWords(page, 'a long test');
+    await shoot('long-tests');
+    await page.click('#tab-plan');
+    await shoot('long-plan');
+    assert.deepEqual(problems, []);
+  }));
+
+  it('works without a place to save, and says so', () => using(undefined, { without: ['db'] }, async ({ page, url, problems, wait }) => {
+    await agreedBusiness(page, url);
+    await wait('#notice', 'can’t be saved in this view');
+    await page.click('#back');
+    await wait('#list', 'Only on this page: not saved');
+    await page.click('[data-act=open]');
+    await wait('#tabs');
+    assert.deepEqual(problems, []);
+  }));
+
+  it('lets the owner decide when the team can’t agree, and shows what pages are built with', () => using({ passAnalysis: 2, uiKit: true, budget: 250 }, { width: 1280, height: 900 }, async ({ page, url, problems, text, shoot, wait }) => {
+    await agreedBusiness(page, url);
+    await speed(page, 2);
+    await page.locator('h2', { hasText: 'The team couldn’t agree' }).waitFor({ timeout: 20000 });
+    assert.match(await text('#panel'), /They met 2 times about “what to test first” and didn’t go ahead\./);
+    await plainWords(page, 'the stuck team');
+    await shoot('stuck');
+    await page.click('#tab-team');
+    assert.match(await text('#panel'), /5 agents\s*Ana, Ben, Cas, Dex, Eli\s*Your budget of €250 a day pays for 5 agents, one for every €50\./);
+    assert.equal((await page.locator('#panel').innerText()).match(/No decision/g).length, 2);
+    await page.click('#tab-today');
+    await page.click('[data-act=retry-work]');
+    await page.locator('#b-type-in').waitFor({ timeout: 20000 });
+    await page.click('#tab-plan');
+    assert.match(await text('#panel'), /Pages are built with shadcn\/ui, Sonner and Lucide\. Animated effects come from Magic UI, at most 1 on a page\./);
+    await page.click('#tab-tests');
+    assert.equal((await text('#at-exp-1')).match(/Built with shadcn\/ui and Sonner/g).length, 2, 'each version says what it is built with');
+    await shoot('kit');
+    assert.deepEqual(problems, [], 'no errors in the console');
+  }));
 });

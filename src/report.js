@@ -4,6 +4,7 @@
 import { OWNER, TEAM, money, perUnit, plural, and } from './util.js';
 import { formatMetric } from './pve.js';
 import { formatKit } from './ui.js';
+import { daysText } from './experiments.js';
 import { EVIDENCE_KINDS, STAGES } from './meeting.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -163,7 +164,7 @@ export function renderReport(h) {
     return `<div class="card"><p>${badge(e.status.replace('_', ' '), STATE[e.status])}<b>${esc(e.title)}</b> <span class="id">${esc(e.id)}</span></p>
       <p class="sub">${esc(e.hypothesis)}</p>
       <p class="sub">Objective ${esc(v.objective.ref)} <code>${esc(v.objective.metric)}</code> · guardrails ${v.guardrails.map(g => `<code>${esc(g.metric)}</code>`).join(' ') || 'none'} ·
-      ${v.design.perVersion.toLocaleString('en-US')} per version, about ${v.design.days} days · designed by ${esc(who(e.createdBy))}${v.meeting ? ` in ${esc(v.meeting.id)}` : ''} · launched by ${esc(e.launch ? who(e.launch.by) : '–')}</p>
+      ${v.design.perVersion.toLocaleString('en-US')} per version, ${esc(daysText(v.design))} · designed by ${esc(who(e.createdBy))}${v.meeting ? ` in ${esc(v.meeting.id)}` : ''} · launched by ${esc(e.launch ? who(e.launch.by) : '–')}</p>
       ${v.advice ? `<p>${badge('advice', 'amber')}${esc(v.advice)}</p>` : ''}${v.stop ? `<p>${badge('stopped', 'red')}${esc(v.stop.reason)}</p>` : ''}${progress}${result}</div>`;
   }).join('') : '<p class="mut">None yet.</p>'}</section>`);
 

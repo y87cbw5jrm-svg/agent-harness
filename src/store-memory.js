@@ -256,6 +256,13 @@ export class MemoryStore {
     return 'added';
   }
 
+  /** Every row one source sent, oldest first: [{ id, at, metric, value, currency, unit, experiment, variant, channel }]. */
+  observations(source) {
+    return this.obs.filter(r => source != null && r.source === source).map(r => ({
+      id: r.extId, at: r.at, metric: r.metric, value: r.value, currency: r.currency, unit: r.unit, experiment: r.experiment, variant: r.variant, channel: r.channel,
+    }));
+  }
+
   /** Weekly totals per channel and metric, from (inclusive) to (exclusive): [{ channel, metric, money, week, total, positive, sq }]. */
   channelWeeks(from, to) {
     const rows = this.obs.filter(r => r.channel != null && inRange(r.at, from, to));
