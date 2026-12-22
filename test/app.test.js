@@ -317,9 +317,9 @@ test('a business saves in chunks named by content, writes only what changed, and
   await run(h, ask);
   const { db, docs, writes } = fakeDb();
   const saver = new Saver(db, 'u1');
-  const first = await saver.save('b-1', h.store, { name: 'Weekly meal planner', stage: 'Real data', profit: '€18' });
+  const first = await saver.save('b-1', h.store, { name: 'Weekly meal planner', stage: 'Real data', profit: '€18', turn: 'live', team: 3 });
   assert.ok(first.written > 3);
-  assert.deepEqual((await saver.list()).map(b => [b.id, b.name, b.stage, b.profit]), [['b-1', 'Weekly meal planner', 'Real data', '€18']]);
+  assert.deepEqual((await saver.list()).map(b => [b.id, b.name, b.stage, b.profit, b.turn, b.team]), [['b-1', 'Weekly meal planner', 'Real data', '€18', 'live', 3]]);
   writes.length = 0;
   h.log(OWNER, 'note', '', {});
   const second = await saver.save('b-1', h.store, { name: 'Weekly meal planner', stage: 'Real data' });

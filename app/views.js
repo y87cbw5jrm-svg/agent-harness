@@ -1,12 +1,14 @@
 /* What the page shows, as HTML made from the business and the state of the screen. Nothing here changes
    either. The words come from words.js and the day's form from numbers.js; this gives them their place:
-   what the owner has to do first, how much the business earns, and behind that the tests, the numbers,
-   the team's meetings and the plan. Everything put into the HTML is escaped unless it is HTML itself. */
+   the flow, with what the owner has to do first joined to it, how much the business earns, and behind
+   that the tests, the numbers, the team's meetings and the plan. The drawings come from art.js.
+   Everything put into the HTML is escaped unless it is HTML itself. */
 import { OWNER } from '../src/harness.js';
 import { plural, and } from '../src/util.js';
-import { appState, checkDraft, nextStep, todo, questionsAhead } from './agents.js';
+import { appState, checkDraft, nextStep, todo, questionsAhead, NAMES } from './agents.js';
+import { crew, face, icon, me } from './art.js';
 import {
-  amount, cap, currencyOf, dayText, freedomText, growthViews, localDay, meetingView, nameOf, onDay, openTasks, plain, planView, settled,
+  amount, cap, currencyOf, dayText, flowView, freedomText, growthViews, localDay, meetingView, nameOf, onDay, openTasks, plain, planView, settled,
   sizeText, stepView, story, testView, thinkingView, tidy, todoView, whenText,
 } from './words.js';
 import { dayForm, filledDays, openDays, sourcesView, typesIn, lateFiles } from './numbers.js';
@@ -20,27 +22,38 @@ export const html = (parts, ...values) => new Html(parts.reduce((out, p, i) => o
 const raw = text => new Html(text);
 
 /** A button the page's one click handler knows: what it does, and to what. */
-function button(act, label, { id = '', kind = '', off = false, ...data } = {}) {
+function button(act, label, { id = '', kind = '', off = false, pic = '', ...data } = {}) {
   const extra = Object.entries({ id, ...data }).filter(([, v]) => v !== '').map(([k, v]) => ` data-${k}="${esc(v)}"`).join('');
-  return raw(`<button type="button" id="b-${esc([act, id, data.tab, data.day, data.n].filter(x => x !== undefined && x !== '').join('-'))}"${kind ? ` class="${kind}"` : ''} data-act="${act}"${extra}${off ? ' disabled' : ''}>${esc(label)}</button>`);
+  return raw(`<button type="button" id="b-${esc([act, id, data.tab, data.day, data.n].filter(x => x !== undefined && x !== '').join('-'))}"${kind ? ` class="${kind}"` : ''} data-act="${act}"${extra}${off ? ' disabled' : ''}>${pic ? icon(pic) : ''}${esc(label)}</button>`);
 }
+/** An icon on its colour. Colours have one meaning: what you do, what the team does, real people, a result. */
+const tile = (pic, tone = '', done = false) => html`<span class="tile ${tone}">${raw(icon(pic))}${done ? html`<span class="tick">${raw(icon('check'))}</span>` : ''}</span>`;
+/** The letter of a test's version: outlined for the one to compare with, filled for a new one. */
+const letter = (id, fresh) => html`<span class="letter ${fresh ? 'new' : ''}">${id}</span>`;
 const row = (...buttons) => html`<div class="row">${buttons}</div>`;
 const list = (points, cls = 'points') => (points && points.length ? html`<ul class="${cls}">${points.map(p => html`<li>${p}</li>`)}</ul>` : '');
 const pill = (label, tone) => html`<span class="pill ${tone}">${label}</span>`;
 /** A part that folds away. It stays as the owner left it. */
 const fold = (ui, id, title, body, { open = false, cls = '' } = {}) => html`<details id="${id}" class="${cls}" ${raw((id in ui.opened ? ui.opened[id] : open) ? 'open' : '')}><summary>${title}</summary><div class="fold">${body}</div></details>`;
-const meter = (label, value, of, text) => html`<div class="meter"><div class="meter-top"><span>${label}</span><span>${text}</span></div>
-  <div class="track" role="img" aria-label="${label}: ${text}"><i style="width:${Math.max(0, Math.min(100, Math.round((value / of) * 100)))}%"></i></div></div>`;
+const meter = (label, value, of, text, says = label) => html`<div class="meter"><div class="meter-top"><b>${label}</b><span>${text}</span></div>
+  <div class="track" role="img" aria-label="${says}: ${text}"><i style="width:${Math.max(0, Math.min(100, Math.round((value / of) * 100)))}%"></i></div></div>`;
 
 /* ---------- the list of businesses ---------- */
 
+const TURN = { you: 'Your turn', live: 'Running', paused: 'Paused' };
+
 export function homeList(items, state) {
   const late = ['slow', 'error'].includes(state) ? html`<p class="small mut">This list may be out of date: your saved businesses can’t be reached right now.</p>` : '';
-  return html`${late}${items.map(b => html`<article class="card biz-card"><div><h3>${b.name || 'A business'}</h3><p>${b.stage}</p>
-    <p class="small mut">${b.profit ? `Profit in 4 weeks: ${b.profit}. ` : ''}${b.savedAt ? `Saved ${lowFirst(whenText(b.savedAt, new Date().toISOString()))}` : 'Only on this page: not saved'}</p></div>
-    ${button('open', 'Open', { id: b.id, kind: 'primary' })}</article>`)}`;
+  /* While the plan is being made there is no team yet, and what an earlier version saved doesn't say. */
+  const top = b => (TURN[b.turn] || b.team ? html`<div class="top">${TURN[b.turn] ? pill(TURN[b.turn], b.turn) : html`<span></span>`}${b.team ? raw(crew(NAMES.slice(0, b.team), '', 5)) : ''}</div>` : '');
+  return html`${late}${items.map(b => html`<article class="card biz-card">${top(b)}
+    <div><h3>${b.name || 'A business'}</h3><p>${b.stage}</p></div>
+    ${b.profit ? html`<p class="fig"><b>${b.profit}</b> profit in 4 weeks</p>` : ''}
+    <div class="foot"><span class="small mut">${b.savedAt ? `Saved ${when(b.savedAt, new Date().toISOString())}` : 'Only on this page: not saved'}</span>${button('open', 'Open', { id: b.id, kind: b.turn === 'you' ? 'primary' : '', pic: 'on' })}</div></article>`)}`;
 }
 const lowFirst = s => (s ? s[0].toLowerCase() + s.slice(1) : s);
+/** A moment inside a sentence: today and yesterday get a small letter, a weekday keeps its capital. */
+const when = (iso, now) => whenText(iso, now).replace(/^(To|Yester)day/, lowFirst);
 
 /* ---------- making the plan ---------- */
 
@@ -52,32 +65,34 @@ export function chatView(h, ui) {
   const complete = !!app.draft && !app.problems.length && !talking;
   const tap = !talking && !ui.problem && last.role === 'claude';
   const quiet = !talking && !ui.problem && last.role === 'owner'; /* stopped, or closed before the answer came */
-  return html`${app.turns.map(t => html`<div class="msg ${t.role === 'owner' ? 'owner' : 'claude'}">${t.text}</div>`)}
+  const taps = !tap ? [] : [...(last.suggestions || []).map((s, i) => button('answer', s, { n: i, text: s, pic: 'up', off: !ui.claude })),
+    ...(complete && app.ready ? [] : [button('answer', 'I don’t know, you choose', { n: 'any', text: 'I don’t know. Choose what usually works best, and tell me what you chose.', pic: 'up', off: !ui.claude })])];
+  return html`${app.turns.map(t => (t.role === 'owner' ? html`<div class="msg owner">${t.text}</div>` : html`<div class="by">${raw(me())}<div class="msg claude">${t.text}</div></div>`))}
     ${talking && ui.busy.said ? html`<div class="msg owner">${ui.busy.said}</div>` : ''}
-    ${talking ? html`<div class="msg claude ${ui.busy.text ? '' : 'wait'}" id="live">${ui.busy.text || 'Claude is thinking…'}</div>${ui.busy.text ? '' : permission(ui)}` : ''}
+    ${talking ? html`<div class="by busy">${raw(me())}<div class="msg claude ${ui.busy.text ? '' : 'wait'}" id="live">${ui.busy.text || 'Claude is thinking…'}</div></div>${ui.busy.text ? '' : permission(ui)}` : ''}
     ${ui.problem && !talking ? html`<div class="card you"><p>${ui.problem}</p>${ui.denied ? '' : row(button('retry-talk', 'Try again', { kind: 'primary' }))}</div>` : ''}
     ${quiet ? html`<div class="card you"><p>Claude hasn’t answered this yet.</p>${row(button('retry-talk', 'Ask Claude', { kind: 'primary', off: !ui.claude }))}</div>` : ''}
-    ${tap ? html`<div class="answers" role="group" aria-label="Answers to tap">${(last.suggestions || []).map((s, i) => button('answer', s, { n: i, text: s, off: !ui.claude }))}
-      ${complete && app.ready ? '' : button('answer', 'I don’t know, you choose', { n: 'any', text: 'I don’t know. Choose what usually works best, and tell me what you chose.', off: !ui.claude })}</div>` : ''}
+    ${taps.length ? html`<div class="answers" role="group" aria-label="Answers to tap">${taps}</div>` : ''}
     ${complete ? html`<div class="card you" id="agree-card"><h2>${app.ready ? 'The plan is complete' : 'You can agree on this plan'}</h2>
       <p>Read it, and say so if something should be different. Once you agree, the team starts and works by itself until it needs you.</p>
       ${ui.ahead ? html`<p class="small mut">That takes about ${ui.ahead} questions to Claude, on your own usage. You can stop it at any time.</p>` : ''}
-      ${row(button('agree', 'Agree and start the team', { kind: 'primary', off: !ui.claude }), ui.phone ? button('read-plan', 'Read the plan') : '')}</div>` : ''}`;
+      ${row(button('agree', 'Agree and start the team', { kind: 'primary', pic: 'check', off: !ui.claude }), ui.phone ? button('read-plan', 'Read the plan') : '')}</div>` : ''}`;
 }
 
 /** Claude's own question whether this page may use it can hide behind other things: say what to do. */
 const permission = ui => (ui.granted ? '' : html`<p class="small" id="permission">If Claude asks whether this page may use your account, choose Allow. Without it nothing here can think.</p>`);
 
 const items = xs => xs.map(x => html`<li><b>${x.text}</b>${x.measure ? html`<span>${x.measure}</span>` : ''}${x.kit ? html`<span>${x.kit}</span>` : ''}${x.check ? html`<span class="mut">How to check: ${x.check}</span>` : ''}</li>`);
-const part = (title, xs) => (xs.length ? html`<h3>${title}</h3><ul class="items">${items(xs)}</ul>` : '');
+const part = (pic, tone, title, body) => html`<section class="part">${tile(pic, tone)}<div><h3>${title}</h3>${body}</div></section>`;
+const points = (pic, tone, title, xs) => (xs.length ? part(pic, tone, title, html`<ul class="items">${items(xs)}</ul>`) : '');
 
 function planBody(h) {
   const p = planView(h);
   if (!p) return html`<p class="mut">It takes shape here as you answer.</p>`;
   return html`<dl class="offer">${p.offer.map(([k, v]) => html`<div><dt>${k}</dt><dd>${v}</dd></div>`)}</dl>
-    ${part('Must always be true', p.must)}${part('Fixed limits', p.limits)}${part('What the team improves', p.better)}
-    ${p.decided.length ? html`<h3>What you decided</h3><ul class="items">${p.decided.map(d => html`<li><b>${d.label}</b><span>${d.value}</span></li>`)}</ul>` : ''}
-    ${p.check ? html`<h3>How to check the work</h3><p>${p.check}</p>` : ''}`;
+    ${points('must', 'you', 'Must always be true', p.must)}${points('limit', 'you', 'Fixed limits', p.limits)}${points('better', 'team', 'What the team improves', p.better)}
+    ${p.decided.length ? part('yes', 'you', 'What you decided', html`<ul class="items">${p.decided.map(d => html`<li><b>${d.label}</b><span>${d.value}</span></li>`)}</ul>`) : ''}
+    ${p.check ? part('eye', '', 'How to check the work', html`<p>${p.check}</p>`) : ''}`;
 }
 
 /** The plan while it is being made, beside the conversation. */
@@ -110,29 +125,43 @@ export function forOwner(h) {
 /** How many things wait, for the mark on the tab. */
 export const waitingCount = h => forOwner(h).filter(x => x.asks).length;
 
+/** The flow a business goes round in: five stations joined by lines, the team on the one where it is now,
+    and a line from there to what has to be done. The stations behind it lead to their place in the app. */
+export function flowStrip(h, ui) {
+  const step = ui.busy && ui.busy.kind === 'run' ? ui.busy.step || { kind: 'team' } : null;
+  const stations = flowView(h, { step, asks: forOwner(h).some(x => x.kind === 'running' && x.asks) });
+  const at = stations.findIndex(s => s.state === 'now'), now = stations[at];
+  const mood = step ? 'busy' : now.tag === 'Paused' ? 'asleep' : now.id === 'win' && todo(h)[0].won ? 'happy' : '';
+  const inside = s => html`${tile(s.id, s.state === 'next' ? '' : s.by, s.state === 'done')}<span class="about">${s.state === 'now' ? pill(s.tag, s.tone) : html`<span class="tag">${s.tag}</span>`}<b>${s.title}</b></span>`;
+  return html`<ol class="flow" id="line" style="--at:${at}" aria-label="Where this business is">${stations.map((s, i) => html`<li class="${s.state}" ${raw(s.state === 'now' ? 'aria-current="step"' : '')}>${i ? wire(i, s.state) : ''}
+    ${s.state === 'now' ? raw(crew(h.activeAgents().map(a => a.id), mood)) : ''}${s.to ? html`<button type="button" class="node" id="b-flow-${s.id}" data-act="see" data-tab="${s.to[0]}" data-id="${s.to[1] || ''}">${inside(s)}</button>` : html`<div class="node">${inside(s)}</div>`}</li>`)}<li class="into ${at < 3 ? 'straight' : ''}" aria-hidden="true"></li></ol>`;
+}
+/** The line from the station before: down to every second one, and up again. */
+const wire = (i, state) => raw(`<svg class="wire ${i % 2 ? 'down' : 'up'} ${state === 'next' ? 'later' : ''}" viewBox="0 0 40 32" aria-hidden="true"><path d="${i % 2 ? 'M0 0h9a11 11 0 0 1 11 11v10a11 11 0 0 0 11 11h9' : 'M0 32h9a11 11 0 0 0 11-11v-10a11 11 0 0 1 11-11h9'}"/><circle cx="0" cy="${i % 2 ? 0 : 32}" r="4"/><circle cx="40" cy="${i % 2 ? 32 : 0}" r="4"/></svg>`);
+
 const stages = s => (s.stages ? html`<ol class="stages" aria-label="Where the meeting is">${s.stages.map((label, i) => html`<li class="${i < s.at ? 'done' : i === s.at ? 'now' : ''}" ${raw(i === s.at ? 'aria-current="step"' : '')}>${label}</li>`)}</ol>` : '');
 
 function working(h, ui) {
   const s = ui.busy.step ? stepView(h, ui.busy.step) : { title: 'The team starts', doing: '', stages: null };
-  return html`<section class="card now" aria-labelledby="now-title"><p class="small mut">The team is working</p><h2 id="now-title">${s.title}</h2>
+  return html`<section class="card now" aria-labelledby="now-title"><h2 id="now-title">${s.title}</h2>
     ${stages(s)}<p>${s.doing}</p>
     <p class="small mut"><span id="count">${ui.busy.of ? `${ui.busy.done} of ${ui.busy.of} agents ready. ` : ''}</span><span id="elapsed"></span></p>${permission(ui)}
-    ${row(button('stop', 'Stop', { off: ui.busy.stopping }))}
+    ${row(button('stop', 'Stop', { pic: 'stop', off: ui.busy.stopping }))}
     <p class="small mut">Keep this page open. If you close it, the team goes on from here when you come back.</p></section>`;
 }
 
 function goCard(h, ui, next) {
   const s = stepView(h, next);
   if (ui.problem) {
-    return html`<section class="card you"><h2>The team stopped halfway</h2><p>${ui.problem}</p>${ui.denied ? '' : row(button('go', 'Try again', { kind: 'primary', off: !ui.claude }))}
+    return html`<section class="card you"><h2>The team stopped halfway</h2><p>${ui.problem}</p>${ui.denied ? '' : row(button('go', 'Try again', { kind: 'primary', pic: 'again', off: !ui.claude }))}
       <p class="small mut">What was done is saved.</p></section>`;
   }
   return html`<section class="card you"><h2>The team can go on</h2><p>Next: ${lowFirst(s.title)}.</p>
-    ${row(button('go', 'Let the team go on', { kind: 'primary', off: !ui.claude }))}
+    ${row(button('go', 'Let the team go on', { kind: 'primary', pic: 'play', off: !ui.claude }))}
     <p class="small mut">About ${questionsAhead(h)} questions to Claude, on your own usage. It works by itself until it needs you.</p></section>`;
 }
 
-const versions = t => html`<div class="versions">${t.versions.map(v => html`<div class="version"><p class="small mut">${v.id}: ${lowFirst(v.role)}</p><h4>${v.name}</h4><p>${v.description}</p>
+const versions = t => html`<div class="versions">${t.versions.map((v, i) => html`<div class="version"><p class="role">${letter(v.id, i)}<span>${v.role}</span></p><h4>${v.name}</h4><p>${v.description}</p>
   ${v.copy ? html`<blockquote>${v.copy}</blockquote>` : ''}${v.price ? html`<p>${v.price}</p>` : ''}${v.built ? html`<p class="small mut">${v.built}</p>` : ''}</div>`)}</div>`;
 
 const chanceLine = t => (t.chance ? html`<p>The team gives the new version a chance of ${t.chance.after} in 100 to win.</p>${t.meeting ? button('see', 'See how they decided', { tab: 'team', id: t.meeting, kind: 'link' }) : ''}` : '');
@@ -143,7 +172,7 @@ function buildList(h, id, { title = 'First, get it ready' } = {}) {
   return html`<h3>${title}</h3>
     ${tasks.length ? html`<ul class="tasks">${tasks.map(t => html`<li><label><input type="checkbox" id="task-${t.id}" data-task="${t.id}" ${raw(t.status === 'open' ? '' : 'checked')}><span><b>${t.title}</b>${t.plan ? html`<span class="mut">${tidy(h, t.plan)}</span>` : ''}</span></label></li>`)}</ul>` : ''}
     <p>The agents can’t build it themselves. Give these instructions to whoever does: someone you know, or Claude in a new chat.</p>
-    ${row(button('copy-brief', 'Copy the instructions', { id }))}`;
+    ${row(button('copy-brief', 'Copy the instructions', { id, pic: 'copy' }))}`;
 }
 
 function approvalCard(h, ui, x) {
@@ -159,7 +188,7 @@ function approvalCard(h, ui, x) {
       ${row(button('send-back', 'Send it back to the team', { id: x.id, exp: t.id, kind: 'primary' }), button('never-mind', 'Never mind'))}`
     : drop ? html`<p><b>Drop this test?</b> The team then looks for another one.</p>${row(button('drop', 'Drop it', { id: t.id, kind: 'primary' }), button('never-mind', 'Keep it'))}`
     : sure ? html`<p><b>${open === 1 ? 'One thing on the list isn’t' : `${open} things on the list aren’t`} ticked off yet. Is everything ready?</b> The days count from the start, so without working versions the test runs out of time.</p>${row(button('approve', 'Yes, start it', { id: x.id, exp: t.id, kind: 'primary' }), button('never-mind', 'Not yet'))}`
-      : row(open ? button('ask', 'Start the test', { id: `start:${t.id}`, kind: 'primary' }) : button('approve', 'Start the test', { id: x.id, exp: t.id, kind: 'primary' }), button('ask', 'Ask for a change', { id: `change:${t.id}` }), button('ask', 'Drop it', { id: `drop:${t.id}`, kind: 'link' }))}</section>`;
+      : row(open ? button('ask', 'Start the test', { id: `start:${t.id}`, kind: 'primary', pic: 'play' }) : button('approve', 'Start the test', { id: x.id, exp: t.id, kind: 'primary', pic: 'play' }), button('ask', 'Ask for a change', { id: `change:${t.id}`, pic: 'edit' }), button('ask', 'Drop it', { id: `drop:${t.id}`, kind: 'link' }))}</section>`;
 }
 
 function dataCard(h, ui, x) {
@@ -167,11 +196,11 @@ function dataCard(h, ui, x) {
   return html`<section class="card you"><h2>${v.title}</h2><p>${v.text}</p>
     ${ui.asking === 'file' ? html`<label for="file-from">Where will the file come from?</label><input id="file-from" data-keep autocomplete="off" placeholder="Stripe, your web shop, a spreadsheet">
       ${row(button('expect-file', 'Use this', { kind: 'primary' }), button('never-mind', 'Never mind'))}`
-    : html`${row(button('type-in', 'I’ll type them in', { kind: 'primary' }), button('ask', 'They come in a file', { id: 'file' }))}
+    : html`${row(button('type-in', 'I’ll type them in', { kind: 'primary', pic: 'edit' }), button('ask', 'They come in a file', { id: 'file', pic: 'file' }))}
       <p class="small mut">Typing takes a minute at the end of each day: how many people came, how many paid, and how much.</p>`}</section>`;
 }
 
-const progress = t => (t.progress ? html`<div class="meters">${t.progress.map(p => meter(`Version ${p.version}`, p.n, p.of, `${p.n.toLocaleString('en-US')} of ${p.of.toLocaleString('en-US')} ${t.units}`))}</div>` : '');
+const progress = t => (t.progress ? html`<div class="meters">${t.progress.map((p, i) => meter(letter(p.version, i), p.n, p.of, `${p.n.toLocaleString('en-US')} of ${p.of.toLocaleString('en-US')} ${t.units}`, `Version ${p.version}`))}</div>` : '');
 
 function runningCard(h, ui, x) {
   const t = testView(h, x.id);
@@ -182,10 +211,10 @@ function runningCard(h, ui, x) {
   const files = sourcesView(h).some(s => s.on);
   const early = t.wait && today < t.wait.from;
   return html`<section class="card ${x.asks ? 'you' : ''}"><h2>“${t.title}” is running</h2>
-    <p>Day ${t.day.n} of about ${t.day.of}.${t.waitsForNumbers ? ' Enough people came in; the result waits for the newest numbers.' : ''}</p>${progress(t)}
+    ${t.waitsForNumbers ? html`<p>Enough people came in; the result waits for the newest numbers.</p>` : ''}${progress(t)}
     ${early ? html`<p>The first people count ${onDay(t.wait.from, today)}, ${plural(t.wait.days, 'day')} after they started: only then it’s clear what they do. Until then there’s nothing to fill in for this test.</p>` : ''}
-    ${typed && !early ? html`<p>${late || (t.wait && today === t.wait.from ? 'The first people count today. Fill in the numbers at the end of the day, or tomorrow.' : t.day.n > 1 ? 'All days up to today are filled in.' : 'Fill in the numbers for today at the end of the day, or tomorrow.')}</p>${row(button('fill', days.length ? `Fill in ${dayText(days[0], today)}` : 'Fill in today', { day: days[0] || today, kind: days.length ? 'primary' : '' }))}` : ''}
-    ${files ? html`<p>${x.files.length ? `The newest numbers from ${and(x.files)} are more than two days old.` : 'Bring in the newest file as it comes.'}</p>${row(button('see', 'Bring in a file', { tab: 'numbers', id: 'file-box', kind: x.files.length && !days.length ? 'primary' : '' }))}` : ''}
+    ${typed && !early ? html`<p>${late || (t.wait && today === t.wait.from ? 'The first people count today. Fill in the numbers at the end of the day, or tomorrow.' : t.day.n > 1 ? 'All days up to today are filled in.' : 'Fill in the numbers for today at the end of the day, or tomorrow.')}</p>${row(button('fill', days.length ? `Fill in ${dayText(days[0], today)}` : 'Fill in today', { day: days[0] || today, kind: days.length ? 'primary' : '', pic: 'edit' }))}` : ''}
+    ${files ? html`<p>${x.files.length ? `The newest numbers from ${and(x.files)} are more than two days old.` : 'Bring in the newest file as it comes.'}</p>${row(button('see', 'Bring in a file', { tab: 'numbers', id: 'file-box', pic: 'file', kind: x.files.length && !days.length ? 'primary' : '' }))}` : ''}
     ${openTasks(h, t.id).length ? buildList(h, t.id, { title: 'Still to do' }) : ''}</section>`;
 }
 
@@ -195,15 +224,16 @@ function todoCard(h, ui, x) {
   if (x.kind === 'running') return runningCard(h, ui, x);
   const v = todoView(h, x);
   const actions = {
-    after: () => html`<p class="small mut">Whoever built it can do that. Give them the instructions.</p>${row(button('shown', 'Done', { id: x.id, kind: 'primary' }), button('copy-after', 'Copy the instructions', { id: x.id }))}`,
-    stuck: () => row(button('retry-work', 'Let the team try again', { id: x.id, kind: 'primary' }), button('see', 'Look at the plan', { tab: 'plan' })),
-    blocked: () => row(button('retry-launch', 'Let the team try again', { id: x.id, kind: 'primary' }), button('drop', 'Drop this test', { id: x.id, kind: 'link' })),
-    stopped: () => row(button('go-on', 'Let everything go on', { kind: 'primary' })),
-    paused: () => row(button('go-on', 'Let it go on', { id: x.id, kind: 'primary' }), button('drop', 'End this test', { id: x.id, kind: 'link' })),
+    after: () => html`<p class="small mut">Whoever built it can do that. Give them the instructions.</p>${row(button('shown', 'Done', { id: x.id, kind: 'primary', pic: 'check' }), button('copy-after', 'Copy the instructions', { id: x.id, pic: 'copy' }))}`,
+    stuck: () => row(button('retry-work', 'Let the team try again', { id: x.id, kind: 'primary', pic: 'again' }), button('see', 'Look at the plan', { tab: 'plan' })),
+    blocked: () => row(button('retry-launch', 'Let the team try again', { id: x.id, kind: 'primary', pic: 'again' }), button('drop', 'Drop this test', { id: x.id, kind: 'link' })),
+    stopped: () => row(button('go-on', 'Let everything go on', { kind: 'primary', pic: 'play' })),
+    paused: () => row(button('go-on', 'Let it go on', { id: x.id, kind: 'primary', pic: 'play' }), button('drop', 'End this test', { id: x.id, kind: 'link' })),
     tested: () => row(button('look-again', 'Look for new ideas', { kind: 'primary' }), button('see', 'See what was tested', { tab: 'tests' })),
     task: () => html`<ul class="tasks"><li><label><input type="checkbox" id="task-${x.id}" data-task="${x.id}"><span><b>Done</b></span></label></li></ul>`,
   }[x.kind];
-  return html`<section class="card you"><h2>${v.title}</h2>${v.text ? html`<p>${v.text}</p>` : ''}${list(v.points)}${actions ? actions() : ''}</section>`;
+  /* A win is worth a moment. */
+  return html`<section class="card you">${x.won ? html`<div class="glow cheer">${raw(crew(h.activeAgents().slice(0, 5).map(a => a.id), 'happy'))}</div>` : ''}<h2>${v.title}</h2>${v.text ? html`<p>${v.text}</p>` : ''}${list(v.points)}${actions ? actions() : ''}</section>`;
 }
 
 /** The profit over four weeks, from the numbers that came in. '' while nobody brings the money in. */
@@ -233,7 +263,7 @@ function storyView(h, ui) {
   if (!all.length) return '';
   const shown = ui.more.story ? all : all.slice(0, 5);
   const now = h.now();
-  return html`<section class="story"><h2>What happened</h2><ol id="story">${shown.map((e, i) => html`<li class="${e.tone || ''}"><p><b>${e.text}</b></p>${e.detail ? html`<p>${e.detail}</p>` : ''}
+  return html`<section class="card story"><h2>What happened</h2><ol id="story">${shown.map((e, i) => html`<li class="${e.tone || ''}"><p><b>${e.text}</b></p>${e.detail ? html`<p>${e.detail}</p>` : ''}
     <p class="small mut">${whenText(e.at, now)} ${e.to && e.to[1] ? button('see', LINKS[e.to[0]], { tab: e.to[0], id: e.to[1], n: i, kind: 'link' }) : ''}</p></li>`)}</ol>
     ${all.length > 5 ? button('more', ui.more.story ? 'Show less' : `Show ${all.length > 40 ? 'more' : `${all.length - 5} more`}`, { id: 'story', kind: 'link' }) : ''}</section>`;
 }
@@ -258,7 +288,7 @@ function testCard(h, ui, id) {
   const live = ['running', 'paused'].includes(t.status);
   const who = ui.person[id];
   const end = ui.asking === `end:${id}`;
-  return html`<article class="card test" id="at-${id}">${pill(t.label, t.tone)}<h2>${t.title}</h2>
+  return html`<article class="card test" id="at-${id}"><p>${pill(t.label, t.tone)}</p><h2>${t.title}</h2>
     ${t.result ? html`<p class="big">${t.result}</p>` : ''}${t.after ? html`<p>From then on everyone gets version ${t.after.version}, “${t.after.name}”.</p>` : ''}<p>${t.idea}</p>
     ${t.day ? html`<p>Day ${t.day.n} of about ${t.day.of}.</p>` : ''}${progress(t)}
     ${t.soFar ? fold(ui, `far-${id}`, 'How it goes so far', html`<ul class="items">${t.soFar.map(s => html`<li><b>Version ${s.version}</b><span>${s.text}</span></li>`)}</ul>
@@ -295,8 +325,8 @@ function weeks(h) {
   if (!m.weeks.some(w => w.in || w.out)) return '';
   const top = Math.max(0, ...rows.map(w => w.profit)), low = Math.min(0, ...rows.map(w => w.profit)), span = top - low || 1;
   const short = d => new Date(`${d}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
-  return html`<table class="weeks"><caption>Profit per week</caption><thead class="sr"><tr><th>Week</th><th>Profit</th><th></th></tr></thead><tbody>${rows.map(w => html`<tr title="${amount(w.in, m.currency)} in, ${amount(Math.abs(w.out), m.currency)} out"><th scope="row">${short(w.from)} to ${short(w.to)}</th>
-    <td class="num">${amount(w.profit, m.currency)}</td><td class="plot" aria-hidden="true"><i class="zero" style="left:${(-low / span) * 100}%"></i><i class="${w.profit < 0 ? 'neg' : 'pos'}" style="left:${((Math.min(0, w.profit) - low) / span) * 100}%;width:${(Math.abs(w.profit) / span) * 100}%"></i></td></tr>`)}</tbody></table>`;
+  return html`<section class="card"><table class="weeks"><caption>Profit per week</caption><thead class="sr"><tr><th>Week</th><th>Profit</th><th></th></tr></thead><tbody>${rows.map(w => html`<tr title="${amount(w.in, m.currency)} in, ${amount(Math.abs(w.out), m.currency)} out"><th scope="row">${short(w.from)} to ${short(w.to)}</th>
+    <td class="num">${amount(w.profit, m.currency)}</td><td class="plot" aria-hidden="true"><i class="zero" style="left:${(-low / span) * 100}%"></i><i class="${w.profit < 0 ? 'neg' : 'pos'}" style="left:${((Math.min(0, w.profit) - low) / span) * 100}%;width:${(Math.abs(w.profit) / span) * 100}%"></i></td></tr>`)}</tbody></table></section>`;
 }
 
 const field = (id, label, value, { money = false, sr = false } = {}) => html`<label class="${sr ? 'sr' : ''}" for="${id}">${label}</label><input id="${id}" data-keep data-day inputmode="${money ? 'decimal' : 'numeric'}" autocomplete="off" value="${value}">`;
@@ -314,7 +344,7 @@ function dayView(h, ui) {
     ${open.length ? html`<p>${open.length === 1 && open[0] === day ? 'This day isn’t filled in yet.' : 'Not filled in yet:'}</p>${open.length === 1 && open[0] === day ? '' : html`<div class="row">${open.slice(0, 8).map(d => button('day', cap(dayText(d, today)), { day: d, kind: d === day ? 'on' : '' }))}</div>`}` : ''}
     <div class="pick"><label for="day">Day</label><input id="day" type="date" max="${today}" value="${day}"></div>
     ${f.tests.map(t => html`<fieldset><legend>“${t.title}”</legend><div class="grid" style="--n:${t.versions.length}">
-      ${t.versions.map(v => html`<p class="small"><b>${v.id}</b> ${v.name}</p>`)}
+      ${t.versions.map((v, i) => html`<p class="role">${letter(v.id, i)}<span>${v.name}</span></p>`)}
       ${t.fields.map(x => html`<p class="what">${x.label}</p>${t.versions.map(v => html`<div>${field(id(`${t.id}|${v.id}|${x.id}`), `${x.label}, version ${v.id}`, f.values[`${t.id}|${v.id}|${x.id}`], { money: x.money, sr: true })}</div>`)}`)}</div>
       <p class="small mut">${t.wait ? `Count people ${plural(t.wait, 'day')} after they started, with everything they have paid by then. The money is shared evenly over who paid.` : 'Money in is everything that version’s people paid that day. It is shared evenly over who paid.'}</p></fieldset>`)}
     ${f.early.map(t => html`<p>“${t.title}” has nothing to fill in for this day. People count ${plural(t.wait, 'day')} after they started, the first ones ${onDay(t.from, today)}.</p>`)}
@@ -326,7 +356,7 @@ function dayView(h, ui) {
     <p class="small mut">Leave a field empty for 0. You can change a day later.</p>
     ${ui.error.day ? html`<p role="alert" class="bad">${ui.error.day}</p>` : ''}
     ${ui.odd.length ? html`<div role="alert">${ui.odd.map(o => html`<p><b>${o}</b></p>`)}<p>Is that right?</p></div>${row(button('save-day', 'Yes, save it', { day, sure: 'yes', kind: 'primary' }), button('never-mind', 'Change it'))}`
-    : row(button('save-day', `Save the numbers for ${name}`, { day, kind: 'primary' }))}</section>`;
+    : row(button('save-day', `Save the numbers for ${name}`, { day, kind: 'primary', pic: 'check' }))}</section>`;
 }
 
 function fileView(h, ui) {
@@ -338,11 +368,11 @@ function fileView(h, ui) {
     <p class="small" role="status">${ui.file ? `${ui.file.name} is ready to bring in.` : ''}</p>
     <label for="import-text">Or paste a table</label><textarea id="import-text" rows="5" data-keep autocapitalize="none" spellcheck="false" placeholder="at, metric, value, …"></textarea>
     ${ui.error.file ? html`<p role="alert" class="bad">${ui.error.file}</p>` : ''}${ui.note.file ? html`<p role="status" class="good">${ui.note.file}</p>` : ''}
-    ${row(button('import', 'Bring it in', { kind: 'primary' }))}
+    ${row(button('import', 'Bring it in', { kind: 'primary', pic: 'file' }))}
     <h3>What the table needs</h3><p>A row for each number, with a first line that names the columns. Rows that are already here are skipped.</p>
     <ul class="items"><li><b>at</b><span>The day, like ${localDay(h.now())}</span></li><li><b>metric</b><span>${countable(h)}</span></li><li><b>value</b><span>The number. Money that went out has a minus sign.</span></li>
       <li><b>currency</b><span>Only for money: ${currencyOf(h)}</span></li><li><b>unit</b><span>Who paid, for money from a test</span></li><li><b>experiment and version</b><span>Which test and version it belongs to</span></li><li><b>channel</b><span>Where people came from, if you know it</span></li></ul>
-    ${row(button('copy-example', 'Copy an example'))}`, { cls: 'card', open: !typesIn(h) && sources.length > 0 });
+    ${row(button('copy-example', 'Copy an example', { pic: 'copy' }))}`, { cls: 'card', open: !typesIn(h) && sources.length > 0 });
 }
 const countable = h => {
   const names = [...new Set(h.store.all('experiment').flatMap(e => h.experiments.metricsNeeded(e)).map(m => nameOf(h, m)))];
@@ -355,9 +385,9 @@ export function numbersView(h, ui) {
   const cur = h.policy().currency;
   const days = filledDays(h).slice(0, ui.more.days ? 60 : 7);
   return html`<div class="two"><div class="main">${typed ? dayView(h, ui) : html`<section class="card"><h2>Keep the numbers here</h2><p>Only real numbers count for the team, and profit counts most. Fill in what came in and went out at the end of each day.</p>
-      ${row(button('type-in', 'I’ll type them in', { kind: 'primary' }))}</section>`}${fileView(h, ui)}</div>
+      ${row(button('type-in', 'I’ll type them in', { kind: 'primary', pic: 'edit' }))}</section>`}${fileView(h, ui)}</div>
     <div class="side">${profitTile(h)}${weeks(h)}
-      ${days.length ? html`<section><h2>Days you filled in</h2><ul class="days">${days.map(d => html`<li>${button('day', cap(dayText(d.day, today)), { day: d.day, n: 'done', kind: 'link' })}<span class="num">${amount(d.in, cur)} in</span><span class="num">${amount(Math.abs(d.out), cur)} out</span></li>`)}</ul>
+      ${days.length ? html`<section class="card"><h2>Days you filled in</h2><ul class="days">${days.map(d => html`<li>${button('day', cap(dayText(d.day, today)), { day: d.day, n: 'done', kind: 'link' })}<span class="num">${amount(d.in, cur)} in</span><span class="num">${amount(Math.abs(d.out), cur)} out</span></li>`)}</ul>
         ${filledDays(h).length > 7 ? button('more', ui.more.days ? 'Show less' : 'Show more', { id: 'days', kind: 'link' }) : ''}</section>` : ''}</div></div>`;
 }
 
@@ -376,7 +406,7 @@ function meetingCard(h, ui, id, first) {
     ${m.decided ? html`<p><b>${m.decided}</b></p>` : ''}
     ${m.live && p ? html`<p>${[p.drafted && `${p.drafted} proposed`, p.passed && `${p.passed} had no proposal`, p.voted && `${p.voted} voted`, p.round1 && `${p.round1} estimated`, p.talked && `${p.talked} discussed`].filter(Boolean).join(', ') || 'It has just begun'}. Nobody sees the others’ work until everyone is done.</p>` : ''}
     ${m.proposals.length ? html`<h3>The proposals</h3><ul class="votes">${m.proposals.map(x => html`<li><b>${x.title}</b>${x.text ? html`<span>${x.text}</span>` : ''}${x.same > 1 ? html`<span class="small mut">${x.same} agents proposed this.</span>` : ''}
-      ${x.votes == null || !m.votes ? '' : html`<span class="bar"><i style="width:${(x.votes / most) * 100}%"></i><span>${plural(x.votes, 'vote')}</span></span>`}</li>`)}</ul>` : ''}
+      ${x.votes == null || !m.votes ? '' : html`<span class="score"><i style="width:${(x.votes / most) * 100}%"></i><span>${plural(x.votes, 'vote')}</span></span>`}</li>`)}</ul>` : ''}
     ${m.chances.length ? html`<h3>What they expect</h3><p class="small mut">${m.chanceOf}, on a line from 0 to 100. Each dot is one agent, before they talked${m.chances.some(c => c.after != null) ? '; the mark is what they settled on after' : ''}.</p>
       ${m.chances.map(c => html`<div class="chance"><p><b>${c.title}</b>: ${c.before.low === c.before.high ? c.before.low : `${c.before.low} to ${c.before.high}`} in 100${c.after == null ? '' : `, then ${c.after}`}</p>${strip(c)}${fold(ui, `why-${id}-${m.chances.indexOf(c)}`, 'Why they think so', list(c.reasons))}</div>`)}` : ''}
     ${m.said.length ? html`<h3>What they said</h3>${list(m.said)}` : ''}${m.outcome ? html`<p><b>${m.outcome}</b></p>` : ''}`, { open: first, cls: 'card' })}</div>`;
@@ -388,17 +418,19 @@ function fullLog(h, ui) {
 }
 
 export function teamView(h, ui) {
-  const agents = h.activeAgents().map(a => cap(a.id));
+  const agents = h.activeAgents().map(a => a.id);
   const t = h.autonomy.team(), p = h.policy();
   const next = p.levels.find(l => l.level === t.earned + 1);
   const rounds = h.meeting.all().map(r => r.id).reverse();
   const shown = ui.more.meetings ? rounds : rounds.slice(0, 8);
-  return html`<div class="two"><div class="main"><h2>Their meetings</h2>
+  const mood = ui.busy && ui.busy.kind === 'run' ? 'busy' : h.stopped() ? 'asleep' : '';
+  return html`<section class="card us"><div><h2>${agents.length ? plural(agents.length, 'agent') : 'The team'}</h2><p>${sizeText(h)}</p>
+      <p class="mut small">Nobody is in charge. They decide everything together, and nobody sees who said what.</p></div>
+    ${agents.length ? html`<ul class="faces ${mood}">${agents.map((id, i) => html`<li>${raw(face(id, i, agents.length))}<span>${cap(id)}</span></li>`)}</ul>` : ''}</section>
+    <div class="two"><div class="main"><h2>Their meetings</h2>
       ${rounds.length ? shown.map((id, i) => meetingCard(h, ui, id, i === 0)) : html`<section class="card"><p>They haven’t met yet. The team decides everything in a meeting: each agent proposes something in private, they vote without names, estimate how likely it is to work, discuss it and decide.</p></section>`}
       ${rounds.length > 8 ? button('more', ui.more.meetings ? 'Show less' : `Show all ${rounds.length} meetings`, { id: 'meetings', kind: 'link' }) : ''}</div>
-    <div class="side"><section class="card"><h2>${agents.length ? plural(agents.length, 'agent') : 'The team'}</h2>${agents.length ? html`<p>${agents.join(', ')}</p>` : ''}<p>${sizeText(h)}</p>
-      <p class="mut small">Nobody is in charge. They decide everything together, and nobody sees who said what.</p></section>
-      <section class="card"><h2>What they may do alone</h2><p>${freedomText(h)}</p>${next ? meter('Forecasts checked', t.record.resolved || 0, next.minResolved, `${t.record.resolved || 0} of ${next.minResolved}`) : ''}</section>
+    <div class="side"><section class="card"><h2>What they may do alone</h2><p>${freedomText(h)}</p>${next ? meter('Forecasts checked', t.record.resolved || 0, next.minResolved, `${t.record.resolved || 0} of ${next.minResolved}`) : ''}</section>
       ${fold(ui, 'log', `The full log: ${h.store.eventCount().toLocaleString('en-US')} events`, html`<p class="small mut">Everything that happened, as the harness wrote it down. Nothing in it is ever changed.</p>${fullLog(h, ui)}`, { cls: 'card' })}</div></div>`;
 }
 
@@ -408,14 +440,27 @@ export function planTab(h, ui) {
   const p = planView(h);
   const off = !!ui.busy;
   return html`<div class="two"><div class="main"><section class="legend"><h2>${p.title}</h2>${planBody(h)}
-      ${row(button('reopen', 'Change the plan', { off: off || !ui.claude }), button('copy-plan', 'Copy the plan'))}
-      <p class="small mut">Version ${p.version}. You agreed on it ${lowFirst(whenText(p.agreedAt, h.now()))}.</p></section></div>
+      ${row(button('reopen', 'Change the plan', { pic: 'edit', off: off || !ui.claude }), button('copy-plan', 'Copy the plan', { pic: 'copy' }))}
+      <p class="small mut">Version ${p.version}. You agreed on it ${when(p.agreedAt, h.now())}.</p></section></div>
     <div class="side"><section class="card"><h2>What the plan does</h2><p>It is the programme of requirements (<span lang="nl">programma van eisen</span>). Everything the team does has to serve something in it, and it never breaks what must be true or a fixed limit. Only you can change it.</p></section>
-      <section class="card">${h.stopped() ? html`<h2>Everything is paused</h2>${row(button('go-on', 'Let everything go on', { kind: 'primary' }))}`
-    : html`<h2>Pause everything</h2><p>Every test stops counting, and the team does nothing until you let it go on.</p>${row(button('pause', 'Pause everything'))}`}</section>
+      <section class="card">${h.stopped() ? html`<h2>Everything is paused</h2>${row(button('go-on', 'Let everything go on', { kind: 'primary', pic: 'play' }))}`
+    : html`<h2>Pause everything</h2><p>Every test stops counting, and the team does nothing until you let it go on.</p>${row(button('pause', 'Pause everything', { pic: 'pause' }))}`}</section>
       <section class="card">${ui.asking === 'delete' ? html`<h2>Delete this business?</h2><p>The plan, the tests and all its numbers go. This can’t be undone.</p>${row(button('delete', 'Delete it', { kind: 'primary' }), button('never-mind', 'Keep it'))}`
-    : html`<h2>Delete this business</h2>${row(button('ask', 'Delete it', { id: 'delete', off }))}`}</section></div></div>`;
+    : html`<h2>Delete this business</h2>${row(button('ask', 'Delete it', { id: 'delete', pic: 'bin', off }))}`}</section></div></div>`;
 }
 
 export const TABS = [['today', 'Today', todayView], ['tests', 'Tests', testsView], ['numbers', 'Numbers', numbersView], ['team', 'Team', teamView], ['plan', 'Plan', planTab]];
+
+/** The toolbar with the tabs. n: how many things wait on the first. */
+export const tabBar = (tab, n) => TABS.map(([id, label]) => html`<button type="button" role="tab" id="tab-${id}" data-act="tab" data-tab="${id}" aria-controls="panel" aria-selected="${tab === id}" tabindex="${tab === id ? 0 : -1}">${raw(icon(id))}<span>${label}</span>${id === 'today' && n ? html` <span class="count">${n}<span class="sr"> waiting for you</span></span>` : ''}</button>`).join('');
+
+/* How a business goes, for someone who starts one: the same stations as in its flow. */
+const HOW = [
+  ['plan', 'you', 'You', 'Make a plan with Claude', 'What you offer, what must never go wrong, what it may cost and what should get better.'],
+  ['meet', 'team', 'The team', 'Decides what to try', 'The agents hold meetings: each proposes something, they vote, and they go ahead with the best chance. A bigger budget gets a bigger team.'],
+  ['yes', 'you', 'You', 'Say yes before anything starts', 'You get instructions for building it, for yourself, for someone you know or for Claude in a new chat.'],
+  ['people', 'live', 'Real people', 'Try the versions', 'At the end of each day you fill in how many came, how many paid, and how much.'],
+  ['win', 'good', 'The numbers', 'Decide which one wins', 'What really works stays, and profit counts most. Then the team picks the next thing to try.'],
+];
+export const howView = () => html`${HOW.map(([id, by, tag, title, text], i) => html`<li>${i ? html`<i class="turn"></i>${wire(i, 'done')}` : ''}<div class="node">${tile(id, by)}<span class="about">${pill(tag, by)}<b>${title}</b><span>${text}</span></span>${id === 'meet' ? raw(crew(NAMES.slice(0, 3))) : ''}</div></li>`)}`;
 

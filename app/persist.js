@@ -47,7 +47,7 @@ async function each(items, limit, fn) {
 }
 
 const listOf = snap => snap.docs.filter(d => d.exists && d.data()?.kind === 'business')
-  .map(d => { const m = d.data(); return { id: d.id, name: String(m.name || ''), stage: String(m.stage || ''), profit: String(m.profit || ''), savedAt: String(m.savedAt || '') }; })
+  .map(d => { const m = d.data(); return { id: d.id, name: String(m.name || ''), stage: String(m.stage || ''), profit: String(m.profit || ''), turn: String(m.turn || ''), team: Number(m.team) || 0, savedAt: String(m.savedAt || '') }; })
   .sort((a, b) => b.savedAt.localeCompare(a.savedAt));
 
 export class SaveConflict extends Error {
@@ -96,7 +96,7 @@ export class Saver {
     return MemoryStore.load(fromParts(map));
   }
 
-  /** Saves the workspace. meta (name, stage, profit) goes in the manifest, for the list. */
+  /** Saves the workspace. meta (name, stage, profit, turn, team) goes in the manifest, for the list. */
   async save(bid, store, meta = {}) {
     const before = this.known.get(bid) || { rev: null, chunks: new Set() };
     const now = await this.manifest(bid).get();
@@ -107,7 +107,7 @@ export class Saver {
     for (const [cid, t] of fresh) await this.chunk(bid, cid).set({ t });
     const rev = randomHex(8);
     await this.manifest(bid).set({
-      kind: 'business', format: 1, name: String(meta.name || ''), stage: String(meta.stage || ''), profit: String(meta.profit || ''), rev, savedAt: new Date().toISOString(),
+      kind: 'business', format: 1, name: String(meta.name || ''), stage: String(meta.stage || ''), profit: String(meta.profit || ''), turn: String(meta.turn || ''), team: Number(meta.team) || 0, rev, savedAt: new Date().toISOString(),
       parts: Object.fromEntries(named.map(([name, list]) => [name, list.map(p => p.id).join(' ')])),
     });
     const keep = new Set(named.flatMap(([, list]) => list.map(p => p.id)));

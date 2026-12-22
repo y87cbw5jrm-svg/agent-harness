@@ -2,7 +2,8 @@
    finished with real numbers, and through what can go wrong on the way. browser.js holds the stand-ins
    for Claude, the database and the viewer. Skipped where Playwright isn't installed.
 
-   APP_SHOTS=<folder> also saves screenshots at phone and desktop widths, light and dark. */
+   Every "shoot" checks that the page fits four widths and that each text can be read, in light and dark.
+   APP_SHOTS=<folder> also saves those screens as pictures. */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { open, agreedBusiness, shooter, noBrowser } from './browser.js';
@@ -72,16 +73,23 @@ describe('the app page', { concurrency: 3, skip: noBrowser }, () => {
     await page.click('#b-agree');
     await wait('#now-title', 'What to test first');
     await wait('.stages .now', 'Vote');
+    await wait('#flow .now', /^\s*Team at work\s*What to test first\s*$/);
+    assert.equal(await page.locator('#flow .crew.busy .face').count(), 3, 'the whole team is on it');
     await shoot('working');
     await page.click('#b-stop');
     await wait('#b-go');
+    assert.match(await text('#flow .now'), /^Ready to go on\s*What to test first$/);
     assert.match(await text('#panel'), /The team can go on\s*Next: what to test first/);
     assert.equal(await page.evaluate(() => window.__most) <= 2, true, 'never more than two questions at once');
     await speed(page, 5);
     await page.click('#b-go');
     await wait('h2', 'How will the numbers come in?');
     assert.match(await text('#where'), /^Waits for you: how will the numbers come in\?$/);
-    assert.match(await text('#tab-today'), /Today 1/);
+    assert.match(await text('#tab-today'), /^Today\s*1\s*waiting for you$/);
+    /* On a phone the flow is wider than the screen: where the business is, is in the middle. */
+    assert.match(await text('#flow .now'), /^Your turn\s*Choose how the numbers come in$/);
+    const [left, right] = await page.evaluate(() => { const r = document.querySelector('#flow .now').getBoundingClientRect(); return [r.left, window.innerWidth - r.right]; });
+    assert.ok(left > 0 && Math.abs(left - right) <= 2, `the station now is in the middle: ${left} and ${right}`);
     await plainWords(page, 'the question about numbers');
 
     /* The meetings show what was proposed, the votes and what was said, never who. */
@@ -89,7 +97,8 @@ describe('the app page', { concurrency: 3, skip: noBrowser }, () => {
     const meeting = await text('#at-round-2');
     assert.match(meeting, /Decided\s*Which test to run next\s*A guided first week[\s\S]*9 votes[\s\S]*What they expect[\s\S]*20 to 45 in 100, then 33[\s\S]*What they said\s[\s\S]*Refunds must stay under 5%/);
     assert.doesNotMatch(meeting, /\b(ana|ben|cas)\b/i);
-    assert.match(await text('#panel'), /3 agents\s*Ana, Ben, Cas\s*Your budget of €150 a day pays for 3 agents/);
+    assert.deepEqual(await page.evaluate(() => [document.querySelectorAll('#panel .face').length, document.querySelectorAll('[id^=at-round] .face').length]), [3, 0], 'the faces show the team, never who said what');
+    assert.match(await text('#panel'), /^3 agents\s*Your budget of €150 a day pays for 3 agents[^\n]*\s*Nobody is in charge[^\n]*\s*Ana\s*Ben\s*Cas\s*Their meetings/);
     await plainWords(page, 'the team');
     await shoot('team');
 
@@ -130,6 +139,16 @@ describe('the app page', { concurrency: 3, skip: noBrowser }, () => {
     await wait('#panel', '2 things on the list aren’t ticked off yet. Is everything ready?');
     await page.click('[data-act=approve]');
     await wait('h2', '“A guided first week” is running');
+
+    /* What is behind the business in its flow leads to its place. */
+    assert.match(await text('#flow'), /^Agreed\s*The plan\s*The team chose\s*A guided first week\s*You said yes\s*Started today\s*Running\s*Day 1 of about 18\s*The numbers\s*Decide which one wins$/);
+    await page.click('#b-flow-meet');
+    await wait('#tab-tests[aria-selected=true]');
+    assert.equal(await page.locator('#flow').isVisible(), false, 'the flow is on the first tab only');
+    await page.click('#tab-today');
+    await page.click('#b-flow-plan');
+    await wait('#panel', 'Must always be true');
+    await page.click('#tab-today');
 
     /* The numbers for a day: a likely slip is asked about, and the profit shows beside the name. */
     const day = await today(page);
@@ -173,9 +192,15 @@ describe('the app page', { concurrency: 3, skip: noBrowser }, () => {
     await page.reload();
     await wait('#tab-plan[aria-selected=true]');
     await page.click('#back');
-    await wait('#list', /Weekly meal planner\s*“A guided first week” is running\s*Profit in 4 weeks: €18\. Saved today/);
+    await wait('#list', /^\s*Running\s*Weekly meal planner\s*“A guided first week” is running\s*€18 profit in 4 weeks\s*Saved today, \d\d:\d\d\s*Open\s*$/);
     assert.equal(await page.evaluate(() => document.querySelector('#home').firstElementChild.id), 'mine', 'a returning owner sees the businesses first');
     await shoot('home-again');
+
+    /* What an earlier version of the page saved has no turn and no team yet: its card starts with the name. */
+    for (const [path, saved] of stored) if (!path.includes('/chunks/')) { const { turn, team, ...earlier } = JSON.parse(saved); assert.deepEqual([turn, team], ['live', 3]); stored.set(path, JSON.stringify(earlier)); }
+    await page.reload();
+    await wait('#list', /^\s*Weekly meal planner\s*“A guided first week” is running\s*€18 profit in 4 weeks/);
+    assert.equal(await page.locator('.biz-card .top').count(), 0);
     await page.click('[data-act=open]');
     await wait('h2', '“A guided first week” is running');
     await page.goBack();
@@ -207,7 +232,8 @@ describe('the app page', { concurrency: 3, skip: noBrowser }, () => {
     /* Four days later the missing days wait, the oldest first. */
     await at('2027-03-05T09:00:00+01:00');
     await wait('#panel', 'Numbers are missing for 4 days.');
-    assert.match(await text('#tab-today'), /Today 1/);
+    assert.match(await text('#tab-today'), /^Today\s*1\s*waiting for you$/);
+    assert.match(await text('#flow .now'), /^Your turn\s*Day 4 of about 18$/);
     await page.click('[data-act=fill]');
     const fill = async (day, a, b) => {
       for (const [version, [trial, paid, money]] of [['A', a], ['B', b]]) {
@@ -243,6 +269,8 @@ describe('the app page', { concurrency: 3, skip: noBrowser }, () => {
     /* Every customer gets the winner now, and whoever built the test hears how. */
     assert.match(await text('#where'), /^Waits for you: show everyone version B$/);
     assert.match(await text('#panel'), /^Show everyone version B\s*“A guided first week” is finished\. Version B won: 16\.\d+ paying customers for every 100 trials, against 8\.\d+ for version A\.[^\n]* From now on everyone gets “Guided week”, and the test can be taken out\./);
+    assert.match(await text('#flow .now'), /^Your turn\s*Version B for everyone$/);
+    assert.equal(await page.locator('#flow .crew.happy').count(), 1, 'the team is glad about it');
     await shoot('after');
     await page.click('#b-copy-after-exp-1');
     await wait('#toast', 'Copied');
@@ -336,7 +364,7 @@ describe('the app page', { concurrency: 3, skip: noBrowser }, () => {
     await wait('#notice', 'changed in another tab or on another device');
     await page.click('#notice-do');
     await wait('h2', 'How will the numbers come in?');
-    assert.match(await text('#tab-today'), /Today 1/);
+    assert.match(await text('#tab-today'), /^Today\s*1\s*waiting for you$/);
   }));
 
   it('fits a team of twelve and texts as long as Claude writes them, and never asks Claude too much at once', () => using({ budget: 600, wordy: true, uiKit: true, wait: 14 }, {}, async ({ page, url, problems, text, shoot, wait }) => {
@@ -346,7 +374,7 @@ describe('the app page', { concurrency: 3, skip: noBrowser }, () => {
     assert.ok(await page.evaluate(() => window.__asked) > 120, 'two meetings of twelve');
     assert.ok(await page.evaluate(() => window.__most) <= 2, 'two questions at a time');
     await page.click('#tab-team');
-    assert.match(await text('#panel'), /12 agents\s*Ana, Ben, Cas, Dex, Eli, Fay, Gus, Hal, Ivy, Jon, Kai, Lou/);
+    assert.match(await text('#panel'), /^12 agents\s[\s\S]*\sAna\s*Ben\s*Cas\s*Dex\s*Eli\s*Fay\s*Gus\s*Hal\s*Ivy\s*Jon\s*Kai\s*Lou\s*Their meetings/);
     await page.locator('[id="why-round-2-0"] summary').click();
     await plainWords(page, 'a meeting of twelve');
     await shoot('long-team');
@@ -358,7 +386,8 @@ describe('the app page', { concurrency: 3, skip: noBrowser }, () => {
     await wait('#panel', 'So it takes about 32 days in all.');
     await page.click('[data-act=approve]');
     await wait('#toast', /^Started\. The first people count on \w{3},? \d+ \w{3}\.$/);
-    assert.match(await text('#panel'), /Day 1 of about 32\.[\s\S]*The first people count on \w{3},? \d+ \w{3}, 14 days after they started: only then it’s clear what they do\. Until then there’s nothing to fill in for this test\./);
+    assert.match(await text('#flow .now'), /^\+7\s*Running\s*Day 1 of about 32$/, 'a big team shows five faces and how many more');
+    assert.match(await text('#panel'), /The first people count on \w{3},? \d+ \w{3}, 14 days after they started: only then it’s clear what they do\. Until then there’s nothing to fill in for this test\./);
     await page.click('#tab-numbers');
     await wait('#day-form', /has nothing to fill in for this day\. People count 14 days after they started, the first ones on \w{3},? \d+ \w{3}\./);
     await plainWords(page, 'waiting for the free trials to end');
@@ -389,7 +418,7 @@ describe('the app page', { concurrency: 3, skip: noBrowser }, () => {
     await plainWords(page, 'the stuck team');
     await shoot('stuck');
     await page.click('#tab-team');
-    assert.match(await text('#panel'), /5 agents\s*Ana, Ben, Cas, Dex, Eli\s*Your budget of €250 a day pays for 5 agents, one for every €50\./);
+    assert.match(await text('#panel'), /^5 agents\s*Your budget of €250 a day pays for 5 agents, one for every €50\.[\s\S]*Ana\s*Ben\s*Cas\s*Dex\s*Eli\s*Their meetings/);
     assert.equal((await page.locator('#panel').innerText()).match(/No decision/g).length, 2);
     await page.click('#tab-today');
     await page.click('[data-act=retry-work]');

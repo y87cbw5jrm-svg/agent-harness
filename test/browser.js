@@ -142,6 +142,36 @@ export async function agreedBusiness(page, url) {
 
 /** Screenshots at phone and desktop widths, light and dark, with APP_SHOTS=<folder>. Never sideways
     scrolling, at any of the widths people have. */
+/** Every text on the page that is hard to read: too little contrast with what is behind it (less than 4.5
+    to 1, or 3 to 1 when it is large), or smaller than 13 pixels. */
+const hardToRead = () => {
+  const rgba = c => { const m = /rgba?\(([^)]+)\)/.exec(c); if (!m) return { r: 0, g: 0, b: 0, a: 0 }; const [r, g, b, a = 1] = m[1].split(/[ ,/]+/).map(Number); return { r, g, b, a }; };
+  const over = (top, under) => ({ r: top.r * top.a + under.r * (1 - top.a), g: top.g * top.a + under.g * (1 - top.a), b: top.b * top.a + under.b * (1 - top.a), a: 1 });
+  const light = c => { const [r, g, b] = [c.r, c.g, c.b].map(v => (v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4)); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+  const behind = el => {
+    const layers = [];
+    for (let p = el; p; p = p.parentElement) {
+      const s = getComputedStyle(p);
+      /* A card with a coloured line around it has its own colour as a gradient of one colour. */
+      const plain = /^linear-gradient\((rgb[^)]*\))(?: 0%)?, \1/.exec(s.backgroundImage);
+      const c = plain ? rgba(plain[1]) : rgba(s.backgroundColor);
+      if (c.a) layers.push(c);
+      if (c.a === 1) break;
+    }
+    return layers.reduceRight((under, top) => over(top, under), { r: 255, g: 255, b: 255, a: 1 });
+  };
+  const out = new Set(), texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  while (texts.nextNode()) {
+    const text = texts.currentNode.data.trim(), el = texts.currentNode.parentElement;
+    if (!text || el.closest('.sr, script, style, svg, [hidden], option, button:disabled') || !el.getBoundingClientRect().width) continue;
+    const s = getComputedStyle(el), size = parseFloat(s.fontSize), back = behind(el), says = `“${text.slice(0, 40)}”`;
+    const [a, b] = [light(over(rgba(s.color), back)), light(back)].sort((x, y) => y - x), contrast = (a + 0.05) / (b + 0.05);
+    if (contrast < (size >= 24 || (size >= 18.66 && s.fontWeight >= 700) ? 3 : 4.5)) out.add(`${says} has a contrast of ${contrast.toFixed(1)}`);
+    if (size < 13) out.add(`${says} is ${size}px`);
+  }
+  return [...out];
+};
+
 export function shooter(page) {
   const shots = process.env.APP_SHOTS;
   const back = page.viewportSize();
@@ -153,14 +183,27 @@ export function shooter(page) {
         return [document.documentElement.scrollWidth, [...document.body.querySelectorAll('*')].filter(el => { const r = el.getBoundingClientRect(); return r.width && r.right > w + 1 && !inScroller(el) && !el.closest('.sr'); }).map(el => `${el.tagName} ${el.id || el.className}`).slice(0, 3)];
       });
       if (wide > width || over.length) throw new Error(`${name} at ${width}px: wider than the screen (${wide}): ${over.join(', ')}`);
-      const cut = await page.evaluate(() => { const t = document.getElementById('tabs'); return t && t.offsetParent ? t.scrollWidth - t.clientWidth : 0; });
+      const cut = await page.evaluate(() => { const t = document.getElementById('tabs'); return t ? Math.max(0, ...[t, ...t.children].map(x => x.scrollWidth - x.clientWidth)) : 0; });
       if (cut > 1) throw new Error(`${name} at ${width}px: the tabs need ${cut}px more than there is`);
-      if (!shots || !tag) continue;
+      /* The tabs float over the page: at its end nothing stays below them. */
+      const under = await page.evaluate(() => {
+        const t = document.getElementById('tabs'), y = window.scrollY;
+        if (!t || !t.offsetParent && getComputedStyle(t).display === 'none') return 0;
+        window.scrollTo(0, document.documentElement.scrollHeight);
+        const end = Math.max(...[...document.querySelectorAll('#panel .card, #panel .legend')].map(c => c.getBoundingClientRect().bottom));
+        const over = end - t.getBoundingClientRect().top;
+        window.scrollTo(0, y);
+        return over;
+      });
+      if (under > 0) throw new Error(`${name} at ${width}px: the tabs cover the last ${Math.round(under)}px of the page`);
+      if (!tag) continue;
       for (const scheme of ['light', 'dark']) {
-        await page.emulateMedia({ colorScheme: scheme });
-        await page.screenshot({ path: join(shots, `${name}-${tag}-${scheme}.png`), fullPage: true });
+        await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
+        const hard = await page.evaluate(hardToRead);
+        if (hard.length) throw new Error(`${name} at ${width}px, ${scheme}: ${hard.slice(0, 5).join('; ')}`);
+        if (shots) await page.screenshot({ path: join(shots, `${name}-${tag}-${scheme}.png`), fullPage: true });
       }
-      await page.emulateMedia({ colorScheme: 'light' });
+      await page.emulateMedia({ colorScheme: 'light', reducedMotion: null });
     }
     await page.setViewportSize(back);
   };

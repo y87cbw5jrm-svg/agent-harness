@@ -82,6 +82,13 @@ harness's own rule, none of it is progress. Real agents connect over MCP and mak
 An app in Claude, for an owner who starts with nothing but an idea, on a phone or a computer. It speaks in
 the plan's own words, without ids, metric names or commands, and shows first what waits for the owner.
 
+Each business is a flow: five cards joined by lines, from the plan, what the team chose, your yes and the
+real people to the numbers that decide. What is done has a tick and leads to its place. Where the business
+is now is lit up, says whose turn it is, and is joined to the card with what to do. The agents are there as
+faces: they look around while the team works, sleep when everything is paused and smile when a test is won.
+They stand for the team as a whole, so a meeting never shows one. Each colour means one thing: yellow is
+yours, blue the team's, pink real people, green a good result and red a problem.
+
 1. **You describe the business.** Claude asks one question at a time, with answers to tap, and fills in
    the plan beside the conversation: what you offer, who it is for, what must always be true, what it may
    cost and what should get better. That plan is the PvE, with the UI kit your pages will be built from.
@@ -577,6 +584,9 @@ app/views.js          the app: what each part of the page shows
 app/main.js           the app: what happens when the owner taps something
 app/persist.js        the app: saving businesses in the artifact's database, in chunks
 app/page.html         the app: the page's layout and styles
+app/art.js            the app: the agents' faces, the icons and the lines of the flow
+app/icons.js          the app: the icons, from Lucide (ISC and MIT licences; the page carries both notices)
+app/glow.webp         the app: the gradient behind the first question, made for this page
 app/build.js          bundles the harness and the app into one HTML page
 examples/             the demo and an example PvE
 bench/                simulations that measure the decision rules; see BENCHMARKS.md

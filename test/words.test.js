@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { OWNER } from '../src/harness.js';
 import { appState, saveApp, run, nextStep, todo, dropTest, goOn, lookAgain, questionsAhead, questionsAfter, interviewTurn, agree, reopen, keepPlan, keeps, shownToAll } from '../app/agents.js';
-import { metricText, nameOf, planView, planCopy, settled, plain, tidy, testView, brief, afterBrief, meetingView, stepView, story, todoView, whereText, thinkingView, sizeText, freedomText, growthViews, dayText, addDays, workTitle } from '../app/words.js';
+import { metricText, nameOf, planView, planCopy, settled, plain, tidy, testView, brief, afterBrief, meetingView, stepView, story, todoView, whereText, thinkingView, sizeText, freedomText, growthViews, dayText, addDays, workTitle, flowView, turnOf } from '../app/words.js';
 import { fakeClaude } from './fake-claude.js';
 import { clock, agreed, working, connect, started } from './business.js';
 
@@ -16,7 +16,7 @@ const texts = x => (typeof x === 'string' ? [x] : Array.isArray(x) ? x.flatMap(t
 function readable(h, when) {
   const all = {
     plan: planView(h), size: sizeText(h), freedom: freedomText(h), step: stepView(h, nextStep(h)), growth: growthViews(h),
-    todo: todo(h).map(x => todoView(h, x)), story: story(h), where: [whereText(h), whereText(h, { lasting: true })], thinking: thinkingView(h),
+    todo: todo(h).map(x => todoView(h, x)), flow: [flowView(h), ...(nextStep(h).kind === 'wait' ? [flowView(h, { asks: true })] : [flowView(h, { step: nextStep(h) })])], story: story(h), where: [whereText(h), whereText(h, { lasting: true })], thinking: thinkingView(h),
     tests: h.store.all('experiment').map(e => testView(h, e.id)), meetings: h.meeting.all().map(r => meetingView(h, r.id)),
   };
   for (const [part, value] of Object.entries(all)) for (const t of texts(value)) assert.doesNotMatch(t, CODE, `${when}, ${part}: ${t}`);
@@ -255,6 +255,44 @@ test('after a test everyone gets one version: the winner, or what was there befo
   assert.ok(!todo(h).some(x => x.kind === 'after'));
   assert.equal(story(h)[0].text, 'Everyone gets version B of “A guided first week” now');
   assert.deepEqual(h.store.events().filter(e => e.type === 'experiment.adopted').map(e => [e.actor, e.subject, e.data]), [[OWNER, 'exp-1', { version: 'B' }]]);
+});
+
+test('the flow shows what is done, where the business is now and whose turn it is', async () => {
+  const now = clock();
+  const { h, ask } = await working({}, now);
+  const at = o => flowView(h, o).map(s => (s.state === 'now' ? `> ${s.tag}: ${s.title}` : `${s.state === 'done' ? 'done' : 'later'} ${s.tag}: ${s.title}`));
+  assert.deepEqual(at(), ['done Agreed: The plan', '> Ready to go on: Putting the team together', 'later You: Say yes to start it', 'later Real people: Try the versions', 'later The numbers: Decide which one wins']);
+  assert.equal(at({ step: nextStep(h) })[1], '> Team at work: Putting the team together');
+  assert.equal(turnOf(h), 'you');
+
+  await run(h, ask);
+  assert.deepEqual(at().slice(1, 3), ['done The team chose: A guided first week', '> Your turn: Choose how the numbers come in']);
+  assert.deepEqual(flowView(h).map(s => s.to), [['plan'], ['tests', 'exp-1'], null, null, null], 'what is done leads to its place');
+  connect(h);
+  await run(h, ask);
+  assert.equal(at()[2], '> Your turn: Get it ready and start it');
+  h.approvals.decide(OWNER, todo(h).find(x => x.kind === 'approval').id, 'approve');
+  assert.deepEqual(at().slice(2, 4), ['done You said yes: Started today', '> Running: Day 1 of about 18']);
+  assert.equal(at({ asks: true })[3], '> Your turn: Day 1 of about 18', 'the owner has numbers to fill in');
+  assert.equal(turnOf(h), 'live', 'in the list a running test is running, whatever the day asks');
+
+  h.stop(OWNER, 'Paused by the owner.');
+  assert.equal(at()[3], '> Paused: Day 1 of about 18');
+  assert.equal(turnOf(h), 'paused');
+  goOn(h);
+  now.add(20 * DAY);
+  decide(h, { A: 0.08, B: 0.16 });
+  assert.match(at()[1], /^> Ready to go on: What “A guided first week” showed$/, 'the team goes round again');
+  await run(h, ask);
+  assert.deepEqual(at().slice(3), ['done Real people: Tried the versions', '> Your turn: Version B for everyone']);
+  shownToAll(h, 'exp-1');
+  assert.equal(at()[2], '> Your turn: Get it ready and start it', 'the next test');
+
+  const stuck = await working({ passAnalysis: 2 }, clock());
+  await run(stuck.h, stuck.ask);
+  assert.deepEqual([turnOf(stuck.h), flowView(stuck.h)[1].tag, flowView(stuck.h)[1].title], ['you', 'Your turn', 'What to test first']);
+  reopen(stuck.h);
+  assert.equal(turnOf(stuck.h), 'you', 'the plan is the owner’s');
 });
 
 test('without a winner everyone gets version A again, unless a newer test has started', async () => {

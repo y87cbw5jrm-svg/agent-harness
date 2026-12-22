@@ -1,6 +1,6 @@
-/* Builds the app into one HTML page: app/main.js and the harness it imports are bundled for the
-   browser and put inline in app/page.html, at /*APP*\/. The result, app/dist/index.html, is the page
-   that is published as the artifact.
+/* Builds the app into one HTML page. app/main.js and the harness it imports are bundled for the browser
+   and put in app/page.html at its APP mark; the picture app/glow.webp goes into the styles at the GLOW
+   mark. The result, app/dist/index.html, is the page that is published as the artifact.
 
      node app/build.js          builds app/dist/index.html
      node app/build.js --check  builds it and fails if the bundle still needs Node */
@@ -39,9 +39,11 @@ export async function buildApp({ out = join(here, 'dist', 'index.html'), minify 
   const js = result.outputFiles[0].text;
   /* Inline, the script must not close its own element or open an HTML comment. */
   const safe = js.replace(/<\/(script)/gi, '<\\/$1').replace(/<!--/g, '<\\!--');
-  const page = readFileSync(join(here, 'page.html'), 'utf8');
-  if (!page.includes('/*APP*/')) throw new Error('app/page.html has no /*APP*/ placeholder.');
-  const html = page.replace('/*APP*/', () => safe);
+  let html = readFileSync(join(here, 'page.html'), 'utf8');
+  for (const [mark, text] of [['/*GLOW*/', `data:image/webp;base64,${readFileSync(join(here, 'glow.webp'), 'base64')}`], ['/*APP*/', safe]]) {
+    if (!html.includes(mark)) throw new Error(`app/page.html has no ${mark} placeholder.`);
+    html = html.replace(mark, () => text);
+  }
   mkdirSync(dirname(out), { recursive: true });
   writeFileSync(out, html);
   return { out, bytes: Buffer.byteLength(html), script: Buffer.byteLength(safe) };

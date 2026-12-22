@@ -6,7 +6,7 @@ import { OWNER } from '../src/harness.js';
 import { money, plural, and } from '../src/util.js';
 import { parseMetric } from '../src/pve.js';
 import { parseKit } from '../src/ui.js';
-import { appState, looseDoc, nextStep, todo, keeps } from './agents.js';
+import { ACTIVE, appState, looseDoc, nextStep, todo, keeps } from './agents.js';
 
 const DAY = 86400000;
 export const cap = s => (s ? s[0].toUpperCase() + s.slice(1) : '');
@@ -510,6 +510,55 @@ export function whereText(h, { lasting = false } = {}) {
   if (x.kind !== 'running') return `Waits for you: ${low(todoView(h, x).title)}`;
   const t = testView(h, x.id);
   return `“${t.title}” is running${lasting ? '' : `, day ${t.day.n} of about ${t.day.of}`}`;
+}
+
+/* What the owner does at the station where a test gets its yes. */
+const YES = { data: 'Choose how the numbers come in', approval: 'Get it ready and start it', blocked: 'Fix what stands in the way' };
+
+/** The five stations every test passes, and where this business is: what is behind it, what happens now and
+    whose turn it is, and what comes next. step: what the agents do at this moment, if they are at work.
+    asks: a running test waits for numbers from the owner. Each station leads to its place in the app. */
+export function flowView(h, { step = null, asks = false } = {}) {
+  const next = nextStep(h);
+  const does = step || (next.kind !== 'wait' ? next : null);
+  const waiting = todo(h), first = waiting.find(x => x.kind !== 'task') || waiting[0] || {};
+  let at = 1, exp = null;
+  if (does) {
+    const work = does.round ? h.meeting.get(does.round).work : does.call ? { kind: does.call.work, subject: does.call.subject } : null;
+    exp = does.kind === 'launch' ? h.experiments.get(does.experiment) : work && work.kind === 'revision' ? h.experiments.get(work.subject) : null;
+    at = does.kind === 'launch' ? 2 : 1;
+  } else if (first.kind === 'after') {
+    exp = h.experiments.get(first.id);
+    at = 4;
+  } else {
+    exp = h.store.all('experiment').filter(e => ACTIVE.includes(e.status)).pop() || null;
+    at = !exp || first.kind === 'stuck' ? 1 : ['running', 'paused'].includes(exp.status) ? 3 : 2;
+  }
+  const t = exp && testView(h, exp.id);
+  const [turn, tone] = h.stopped() || (at === 3 && exp.status === 'paused') ? ['Paused', '']
+    : step ? ['Team at work', 'team'] : does ? ['Ready to go on', 'you']
+      : first.kind && (first.kind !== 'running' || asks) ? ['Your turn', 'you'] : at === 3 ? ['Running', 'live'] : ['Done for now', ''];
+  const choosing = does ? stepView(h, does).title : first.kind === 'stuck' ? workTitle(h, ...first.id.split(/:(.*)/s)) : first.kind === 'tested' ? 'Look for new ideas' : 'What to test next';
+  const stations = [
+    { id: 'plan', by: 'you', done: ['Agreed', 'The plan'], to: ['plan'] },
+    { id: 'meet', by: 'team', done: ['The team chose', exp && exp.title], now: exp ? exp.title : choosing, to: exp ? ['tests', exp.id] : ['team'] },
+    { id: 'yes', by: 'you', done: ['You said yes', exp && exp.startedAt ? `Started ${dayText(localDay(exp.startedAt), localDay(h.now()))}` : ''], now: does ? 'A last check before the start' : YES[first.kind] || 'Start it', next: ['You', 'Say yes to start it'], to: ['tests', exp && exp.id] },
+    { id: 'people', by: 'live', done: ['Real people', 'Tried the versions'], now: t && t.day ? `Day ${t.day.n} of about ${t.day.of}` : '', next: ['Real people', 'Try the versions'], to: ['numbers'] },
+    { id: 'win', by: 'good', now: at === 4 ? `Version ${first.version} for everyone` : '', next: ['The numbers', 'Decide which one wins'], to: ['tests', exp && exp.id] },
+  ];
+  return stations.map((s, i) => {
+    const state = i < at ? 'done' : i === at ? 'now' : 'next';
+    const [tag, title] = state === 'now' ? [turn, s.now] : s[state];
+    return { id: s.id, by: s.by, state, tag, tone: state === 'now' ? tone : '', title, to: state === 'done' ? s.to.filter(Boolean) : null };
+  });
+}
+
+/** Whose turn it is, for the list of businesses: you, live (a test runs), paused or ''. Like everything in
+    that list it has to stay true while the business is closed, so it leaves out what one day changes. */
+export function turnOf(h) {
+  if (!appState(h).agreedAt) return 'you';
+  const now = flowView(h).find(s => s.state === 'now');
+  return now.tag === 'Paused' ? 'paused' : now.tone;
 }
 
 /* ---------- what the team thinks is going on ---------- */

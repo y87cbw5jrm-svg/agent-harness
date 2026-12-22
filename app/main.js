@@ -8,10 +8,11 @@ import { MemoryStore } from '../src/store-memory.js';
 import {
   appState, startBusiness, interviewTurn, agree, reopen, keepPlan, questionsAfter, run, nextStep, retryLaunch, retryWork, lookAgain, dropTest, goOn, shownToAll,
 } from './agents.js';
-import { plain, planCopy, brief, afterBrief, story, whereText, whenText, testView, onDay, localDay } from './words.js';
+import { crew, icon, me, sprite } from './art.js';
+import { plain, planCopy, brief, afterBrief, story, turnOf, whereText, whenText, testView, onDay, localDay } from './words.js';
 import { typeIn, typesIn, keepTyping, saveDay, wouldEnd, oddities, savedText, importFile, expectFile, exampleFile, openDays } from './numbers.js';
 import { Saver, SaveConflict } from './persist.js';
-import { TABS, chatView, draftView, homeList, profitText, profitView, waitingCount } from './views.js';
+import { TABS, chatView, draftView, flowStrip, homeList, howView, profitText, profitView, tabBar, waitingCount } from './views.js';
 
 const $ = id => document.getElementById(id);
 const clock = () => new Date().toISOString();
@@ -104,7 +105,7 @@ async function copy(text) {
 
 /* ---------- saving ---------- */
 
-const metaOf = x => ({ name: x.workspace()?.name, stage: whereText(x, { lasting: true }), profit: profitText(x) });
+const metaOf = x => ({ name: x.workspace()?.name, stage: whereText(x, { lasting: true }), profit: profitText(x), turn: turnOf(x), team: x.activeAgents().length });
 
 function persist() {
   if (!h || conflict) return Promise.resolve();
@@ -160,27 +161,30 @@ function leftBehind() {
 
 /* ---------- drawing ---------- */
 
-/** Puts HTML in a place, but only when it changed, and keeps what is typed there and where the owner was. */
+/** Puts HTML in a place, but only when it changed, and keeps what is typed there and where the owner was.
+    Returns whether it changed. */
 function draw(id, view) {
   const el = $(id), text = String(view);
-  if (el.drawn === text) return;
+  if (el.drawn === text) return false;
   const at = document.activeElement;
   const inside = at && at.id && el.contains(at) ? at.id : '';
   const range = inside && at.selectionStart != null ? [at.selectionStart, at.selectionEnd] : null;
   el.innerHTML = text;
   el.drawn = text;
   for (const f of el.querySelectorAll('[data-keep]')) if (f.id in typed) f.value = typed[f.id];
-  if (!inside) return;
+  if (!inside) return true;
   if ($(inside)) {
     $(inside).focus({ preventScroll: true });
     if (range) try { $(inside).setSelectionRange(...range); } catch { /* not every field has a selection */ }
   } else if (el.tabIndex === -1) el.focus({ preventScroll: true });
+  return true;
 }
 
 function show(view) {
   $('home').hidden = view !== 'home';
   $('biz').hidden = view !== 'biz';
   $('back').hidden = view !== 'biz';
+  $('brand').hidden = view === 'biz';
   $('saved').textContent = '';
   window.scrollTo(0, 0);
 }
@@ -218,10 +222,12 @@ function render() {
   const running = !!ui.busy && ui.busy.kind === 'run';
   $('biz-name').textContent = h.workspace()?.name || 'A business';
   $('where').textContent = running ? 'The team is working' : whereText(h);
+  $('where').hidden = !talking && ui.tab === 'today'; /* there the flow shows it */
   draw('profit', talking ? '' : profitView(h));
   $('talk').hidden = !talking;
   $('tabs').hidden = talking;
   $('panel').hidden = talking;
+  $('flow').hidden = talking || ui.tab !== 'today';
   if (talking) {
     ui.ahead = app.draft && !app.problems.length ? questionsAfter(h) : 0;
     draw('chat', chatView(h, ui));
@@ -233,11 +239,17 @@ function render() {
     if (shown !== turnsShown) { turnsShown = shown; showTurn(); }
     return;
   }
-  const n = waitingCount(h);
-  draw('tabs', TABS.map(([id, label]) => `<button type="button" role="tab" id="tab-${id}" data-act="tab" data-tab="${id}" aria-controls="panel" aria-selected="${ui.tab === id}" tabindex="${ui.tab === id ? 0 : -1}">${label}${id === 'today' && n ? ` <span class="count">${n}<span class="sr"> waiting for you</span></span>` : ''}</button>`).join(''));
+  draw('tabs', tabBar(ui.tab, waitingCount(h)));
+  if (ui.tab === 'today' && draw('flow', flowStrip(h, ui))) centre();
   $('panel').setAttribute('aria-labelledby', `tab-${ui.tab}`);
   draw('panel', TABS.find(t => t[0] === ui.tab)[2](h, ui));
   tick();
+}
+
+/** Where the flow doesn't fit, it scrolls sideways: the station where the business is, is in the middle. */
+function centre() {
+  const line = $('line'), now = line?.querySelector('.now');
+  if (now) line.scrollLeft = now.offsetLeft - (line.clientWidth - now.offsetWidth) / 2;
 }
 
 /** Brings the newest question into view, with the answers to it and the box to type in where that fits. */
@@ -642,12 +654,12 @@ $('start-form').addEventListener('submit', async e => {
   if (starting || h) return;
   starting = true;
   if (!connected) {
-    const label = $('start').textContent;
-    $('start').textContent = 'Connecting to Claude…';
+    const label = $('start').firstElementChild, text = label.textContent;
+    label.textContent = 'Connecting to Claude…';
     const slow = setTimeout(() => toast('Connecting takes longer than usual. Your idea stays here.'), 10000);
     await claudeReady;
     clearTimeout(slow);
-    $('start').textContent = label;
+    label.textContent = text;
   }
   starting = false;
   if (!sample || h) return;
@@ -671,6 +683,7 @@ $('say').addEventListener('keydown', e => {
 });
 $('back').addEventListener('click', goHome);
 narrow.addEventListener('change', () => { ui.phone = narrow.matches; render(); });
+addEventListener('resize', centre);
 addEventListener('hashchange', () => {
   const id = inAddress();
   if (id === (bid || '') || (location.hash.length > 1 && !id)) return;
@@ -685,7 +698,11 @@ addEventListener('claude:export', e => {
 
 /* ---------- start ---------- */
 
-$('tries').innerHTML = IDEAS.map((text, i) => `<button type="button" id="idea-${i}" data-act="idea" data-text="${text}">${text}</button>`).join('');
+$('sprite').innerHTML = sprite();
+$('brand').innerHTML = `${me()}Agent harness`;
+$('peek').innerHTML = crew(['ana', 'cas', 'dex']);
+$('steps').innerHTML = howView();
+$('tries').innerHTML = IDEAS.map((text, i) => `<button type="button" id="idea-${i}" data-act="idea" data-text="${text}">${icon('up')}${text}</button>`).join('');
 
 const use = async name => { try { return await window.claude.use(name); } catch { return null; } };
 const inClaude = !!window.claude && typeof window.claude.use === 'function';

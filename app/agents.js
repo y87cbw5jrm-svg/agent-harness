@@ -36,7 +36,7 @@ function toAdd(h) {
   const have = h.agents().filter(a => a.status !== 'suspended').length;
   return NAMES.filter(n => !h.agent(n)).slice(0, Math.max(0, h.seats().size - have));
 }
-const ACTIVE = ['draft', 'awaiting_approval', 'running', 'paused'];
+export const ACTIVE = ['draft', 'awaiting_approval', 'running', 'paused'];
 /* Blocks a rewrite of the versions can fix: their copy, what they declare, or the UI they are built from. */
 const REWRITE_RULES = new Set(['fake_urgency', 'urgency_minors', 'confirmshaming', 'pre_checked', 'sneaking', 'hidden_fees', 'ui_undeclared', 'ui_off_kit', 'ui_effects']);
 /* How often the team rewrites a test whose versions the launch checks blocked, before the owner decides. */
