@@ -1,5 +1,7 @@
 # Agent harness
 
+**Live app:** https://claude.ai/artifact/5mCnhS5ehKC1r4DbVa2xRN (opens in Claude, and runs on your own Claude account)
+
 A harness for AI agents that run a business together. The owner writes the programme of requirements
 (PvE). The agents do the work as a team: they analyse problems, run A/B tests in the marketing and sales
 funnel, and earn the team more room to act alone as its forecasts prove right. No agent owns a piece of
