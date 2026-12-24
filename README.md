@@ -27,6 +27,10 @@ Around these sit the parts a business needs:
 - **A plug and play workflow.** The owner plugs in the steps the team takes, in any order, takes them out
   again and adds their own. It works at once, from the default or from a ready-made workflow. See
   [The workflow](#the-workflow).
+- **A leverage map, to start at zero cost.** For an owner without money or without an idea yet: what already
+  does the work and costs nothing to use, and changes people need that run on it. The first test of an idea
+  costs €0, what it may cost later stands apart, and what the owner measures decides whether the team builds
+  on it. See [The leverage map](#the-leverage-map).
 - **Real-world data.** The owner connects sources and imports their rows, by hand or from a daily job.
   An import is all or nothing, every row keeps its source, and stored data can't be changed or deleted,
   not even by the owner. Agents read the data; none of their tools can write it.
@@ -78,9 +82,11 @@ the launch checks block and the team rewrites, and which gets more people to pay
 so doesn't win, a cooking blog that starts sending people (flagged as organic growth, researched, then
 funded from its extra profit), a spending draft the team turns down, and the team's level rising as its
 forecasts are scored. After the season the owner plugs in two more steps, a marketing and sales funnel and
-one of the owner's own, a guest recipe for the blog, which the owner sends back once before saying yes. The
-demo says who drafted what; the meetings never do. It ends with the season's profit, each agent's own record
-and the owner's report, `harness-demo/report.html`.
+one of the owner's own, a guest recipe for the blog, which the owner sends back once before saying yes. Then
+comes the leverage map: an idea whose first test would cost €20 is refused, one the owner tries for €0 is
+dropped because it saves too little time, and the next one holds. The demo says who drafted what; the
+meetings never do. It ends with the season's profit, each agent's own record and the owner's report,
+`harness-demo/report.html`.
 
 The demo agents are scripts, not language models, and its customers and money are simulated: by the
 harness's own rule, none of it is progress. Real agents connect over MCP and make the same calls.
@@ -97,9 +103,11 @@ look around while the team works, sleep when everything is paused and smile when
 They stand for the team as a whole, so a meeting never shows one. Each colour means one thing: yellow is
 yours, blue the team's, pink real people, green a good result and red a problem.
 
-1. **You describe the business.** Claude asks one question at a time, with answers to tap, and fills in
-   the plan beside the conversation: what you offer, who it is for, what must always be true, what it may
-   cost and what should get better. That plan is the PvE, with the UI kit your pages will be built from.
+1. **You describe the business**, or find an idea first. On the [leverage map](#the-leverage-map) you tap the
+   changes you are curious about, and Claude comes back with three ideas you can try for €0. For the plan,
+   Claude asks one question at a time, with answers to tap, and fills it in beside the conversation: what you
+   offer, who it is for, what must always be true, what it may cost and what should get better. That plan is
+   the PvE, with the UI kit your pages will be built from.
    The harness checks each draft; you agree when it says what you want. Changing it later makes a new
    version.
 2. **You plug the steps together.** Claude proposes the ones that fit your business. *Change the steps*
@@ -123,6 +131,7 @@ yours, blue the team's, pink real people, green a good result and red a problem.
 6. **You do what the agents can't:**
    - Read what a step made, when it waits for you: say yes, ask for a change, write it yourself, or go on
      without it. All of it can be copied, and changed later.
+   - Try an idea from the leverage map once, and fill in what you measured before and after.
    - Get a test ready. The page gives you the work to tick off, and building instructions to hand to
      someone you know or to Claude in a new chat.
    - Start it, ask for a change and say why, or drop it.
@@ -181,6 +190,7 @@ learn*, which works at once.
 
 | Step | | How often | Waits for your yes |
 | --- | --- | --- | --- |
+| `leverage` The leverage map | A change people need that runs on what is there already, and a first test at no cost | Once, and again when an idea doesn't hold | Yes, and then you try it |
 | `customers` Your customers | Who they are, what they want to get done, and what holds them back | Once | |
 | `understand` Understand the problem | A Wicked Problems analysis: of the business, and of every finding | When there is something to understand | |
 | `offer` The offer | What people get, what it costs, and why they would say yes | Once | Yes |
@@ -196,6 +206,7 @@ learn*, which works at once.
 | Ready-made workflow | |
 | --- | --- |
 | `test-and-learn` | understand, test, growth (the default) |
+| `zero` | leverage, offer, content, test, growth: start at zero cost |
 | `new-business` | customers, offer, pages, test, growth |
 | `funnel` | funnel, understand, test, lookback, growth |
 | `content` | customers, content, growth |
@@ -232,6 +243,51 @@ harness made back made-2 --note "Say what it costs first."
 - **No step is a way around the harness.** The PvE always comes first, the team decides in meetings, only
   real-world data and profit decide a test, and the launch checks, the budget and the stop button hold,
   whatever the steps are. Only the owner changes them: agents can read the workflow, not write it.
+
+## The leverage map
+
+For a business that starts without money, or for someone without an idea yet. Value comes from changing
+something people need changed, and a lot of what can do the work is there already and costs nothing to use.
+So look with one question:
+
+> Where is a lot of energy, intelligence, attention or motivation already being spent that could do much more
+> if it were organised differently?
+
+There are three ways to use it for almost no money:
+
+| | | What does the work already |
+| --- | --- | --- |
+| **Redirect** | Put energy or effort that is already being spent to another use | Waste streams, spare capacity, gravity, sunlight, wind, temperature differences |
+| **Coordinate** | Bring people together who each have their own reason, and whose reasons fit each other | Self-interest, social attraction, reputation, competition, network effects |
+| **Inform** | Change a decision, so that what is there already gives more | Curiosity, existing knowledge, available information, time and repetition |
+
+`harness leverage` shows the whole map: these sources, changes to get good at with a first test for each, like
+*poor sequencing → fewer moves*, where else the same change helps, and what still costs something. Most
+of what nature gives takes equipment to catch, so with no money at all, start with people and information.
+
+Plug in the step `leverage`, or use the workflow `zero`:
+
+1. **The team finds one change.** Every agent drafts an idea with its test sheet: what happens today, what
+   becomes possible, who needs it, what already does the work, the first test, whose permission it takes, and
+   who would pay to repeat it. The team picks one in a [meeting](#meetings).
+2. **The first test costs €0.** An agent's draft is refused when its test names any amount of money. It takes
+   some of your time, at most one working day, and the sheet says how much.
+3. **What it may cost later stands apart.** Each cost has its own line, with an amount or *nobody knows how much
+   yet*, and only matters if the test shows that the idea helps.
+4. **You try it once, and what you measure decides.** What is counted, and the smallest change that is worth it,
+   are fixed before the test. You fill in the number before and the number after. The idea holds, and the team
+   builds on it; or it is dropped, and the team looks for another with what you saw. Either way it scores the
+   team's forecast. You can also go on without the test, and then nothing is scored.
+
+```sh
+harness leverage coordinate                   # the map, or one of its three ways
+harness workflow use zero                     # or: harness workflow add leverage
+harness made use made-1                       # yes, you'll try it
+harness made tried made-1 --before 41 --after 38 --minutes 79 --note "The queue took the longest."
+harness made skip made-1                      # or go on without the test
+```
+
+In the app, the map is on the first screen, for anyone without an idea.
 
 ## The team's size
 
@@ -474,7 +530,7 @@ workflow, the team's level and what the team may do alone. Its tools:
 | Area | Tools |
 | --- | --- |
 | Start | `status` |
-| The workflow | `workflow` (the owner's steps, read only), `make_draft` (what a step makes), `made_get` (what the team works from) |
+| The workflow | `workflow` (the owner's steps, read only), `make_draft` (what a step makes), `made_get` (what the team works from), `leverage_map` (where to look for an idea) |
 | The PvE | `pve_list`, `pve_get`, `pve_trace` (gaps), `pve_propose` |
 | Work | `task_create`, `task_complete` (drafts the report), `tasks` |
 | Understanding | `understand_guide`, `understand_save`, `understand_get`, `findings`, `finding_add` |
@@ -497,6 +553,8 @@ harness growth [<id>]                   organic growth: what was flagged, the re
 harness channel list | <name> organic|paid   which channels count as organic: only these are watched
 harness workflow [list|use|add|set|move|remove|forget|undo|export]   the steps the team takes: see The workflow
 harness made [<id>]                     what the team made in them; and: made use|back|drop|export <id>
+harness leverage [<way>]                the leverage map: ideas that start at zero cost
+harness made tried <id> --before 40 --after 31   what you measured when you tried an idea; or: made skip <id>
 harness ui [<pve>] [--catalog]          the UI kit pages are built from, and the advice
 harness approvals                       the queue
 harness approve <id> [--note "…"]       or: harness reject <id> --note "…"
@@ -596,6 +654,9 @@ model is involved, so the numbers measure the harness's rules. In short, from
 - **Agents on one model think alike.** Drafting and estimating in private stops agents from copying
   each other, not from sharing the same blind spots. A meeting is worth more with agents on different
   models, or with different instructions, like the demo's three.
+- **One try is one try.** Two numbers say whether an idea from the leverage map is worth going on with, not that
+  it works for everyone: that is what the tests with real people are for. The harness refuses a first test that
+  names an amount of money, and can't tell whether one that names none is really free.
 - **Nothing measures whether a text is good.** The harness checks that what a step made has every part, serves
   the PvE and holds no made-up urgency. Whether it is any good is for your yes and, once people see it, for
   the numbers.
@@ -649,6 +710,7 @@ src/pve.js            programmes of requirements: metrics, changes, Markdown, tr
 src/meeting.js        meetings: drafts, the vote, sealed estimates, the reveal, talk, the team's decision, scores
 src/workflow.js       the workflow: the library of steps, the owner's order, what comes next, sharing
 src/made.js           what the team makes in a step, and the owner's answer to it
+src/leverage.js       the leverage map, the test sheet of an idea, and what a trial says
 src/understand.js     Wicked Problems analyses and findings
 src/lenses.js         the nine lenses and their questions
 src/data.js           real-world data: sources, imports, money
@@ -669,6 +731,8 @@ app/agents.js         the app: the PvE interview and the agents' steps
 app/words.js          the app: everything the owner reads, in the plan's own words
 app/numbers.js        the app: the numbers the owner types in or brings in from a file
 app/views.js          the app: what each part of the page shows
+app/map.js            the app: the leverage map, the ideas on it, and an idea's test sheet
+app/html.js           the app: templates that escape what they show, and the parts all views share
 app/main.js           the app: what happens when the owner taps something
 app/persist.js        the app: saving businesses in the artifact's database, in chunks
 app/page.html         the app: the page's layout and styles

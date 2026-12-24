@@ -5,6 +5,8 @@
    - test        an A/B test with real customers, decided by the owner's numbers (experiments.js);
    - growth      watches for people who come by themselves, beside the other steps (growth.js);
    - make        something the team makes together, like an offer or a marketing and sales funnel (made.js).
+                 One of them, the leverage map, makes an idea with a test at no cost, which the owner tries
+                 once before anything is built on it (leverage.js).
    A step of the last type is text, never code: a name, what to make, and the parts it must have. So an
    owner can make one in a minute and share it, and it can't do more than ask the team for a text.
 
@@ -16,6 +18,7 @@
    the tests start once a test has ended; then the team starts again at the top, with what it learned. */
 import { need, fail, clean, list, and, OWNER, SYSTEM } from './util.js';
 import { ENDED } from './experiments.js';
+import { LEVERAGE, PARTS } from './leverage.js';
 
 export const REPEATS = { once: 'once', round: 'again after every test', week: 'every week' };
 export const MAX_STEPS = 12;
@@ -35,6 +38,10 @@ const shown = { ask: true, seen: true };
     step with a higher rank, and the owner can move it from there. A step with needsTest has nothing to say
     before a test has ended, wherever it stands. */
 export const LIBRARY = [
+  make(LEVERAGE, 5, 'understand', 'The leverage map',
+    'Finds a change people need that runs on what is there already, and a first test that costs nothing. You try it once before the team builds on it.',
+    'Find one change that people need and that this business can make with leverage that exists already: energy, effort, attention, knowledge or capacity that is there anyway and costs nothing to use. Then write the smallest test that shows whether the change helps, which the owner can do once, soon, without spending any money. Somebody has to be able to see or measure the benefit before anybody buys anything. What it may cost later is listed apart from the test.',
+    PARTS, { ask: true, sheet: true }),
   make('customers', 10, 'understand', 'Your customers',
     'Who they are, what they want to get done, and what holds them back.',
     'Work out who the customers of this business are, so that every later step speaks to real people and not to everyone. Use what the plan, the numbers and earlier tests say. Say what is known, what is a guess, and how to find out.',
@@ -80,6 +87,7 @@ const OWN_RANK = 75;
 /** Ready-made workflows, to start from or to switch to. */
 export const SETS = [
   { id: 'test-and-learn', name: 'Test and learn', what: 'Understand what is going on, test the best idea with real people, learn from it, and go again.', steps: ['understand', 'test', 'growth'] },
+  { id: 'zero', name: 'Start at zero cost', what: 'Find a change that runs on what is there already, try it once for nothing, and only then make the offer, find people without ads, and test.', steps: [LEVERAGE, 'offer', 'content', 'test', 'growth'] },
   { id: 'new-business', name: 'New business', what: 'From an idea to a page that real people see: your customers, the offer, the page, and then tests.', steps: ['customers', 'offer', 'pages', 'test', 'growth'] },
   { id: 'funnel', name: 'Marketing and sales funnel', what: 'Draw the whole way to a sale, test the weakest stage first, and look back after every test.', steps: ['funnel', 'understand', 'test', 'lookback', 'growth'] },
   { id: 'content', name: 'Found without ads', what: 'Know your customers, make a content plan every week, and put more towards what grows by itself.', steps: ['customers', 'content', 'growth'] },
@@ -437,11 +445,12 @@ export class Workflow {
     need(i >= 0, `“${s.name}” comes after the tests: it starts once a test has ended.`, 'conflict');
     if (kind === 'make') {
       need(!queue[i].waiting, `“${s.name}” waits for the owner’s yes, on ${queue[i].waiting}.`, 'conflict');
+      need(!queue[i].trying, `“${s.name}” waits for the owner, who tries ${queue[i].trying} once.`, 'conflict');
       need(!queue[i].early, `“${s.name}” starts once a test has ended.`, 'conflict');
       need(queue[i].due, `“${s.name}” is done: ${queue[i].made || 'nothing more to make'}.${queue[i].next ? ` It is due again on ${queue[i].next}.` : ''}`, 'conflict');
     }
-    const first = queue.slice(0, i).find(x => (x.type === 'make' ? x.due || x.waiting : kind === 'make' && x.due));
-    need(!first, first && `First comes “${first.name}”${first.waiting ? `: ${first.waiting} waits for the owner’s yes` : ''}.`, 'conflict');
+    const first = queue.slice(0, i).find(x => (x.type === 'make' ? x.due || x.waiting || x.trying : kind === 'make' && x.due));
+    need(!first, first && `First comes “${first.name}”${first.waiting ? `: ${first.waiting} waits for the owner’s yes` : first.trying ? `: the owner tries ${first.trying} once` : ''}.`, 'conflict');
   }
 
   /** What the team does next, by the steps: { step, kind, subject, text }, or { step, wait, text } when it
@@ -458,9 +467,11 @@ export class Workflow {
       const yours = id => ({ step: s.id, wait: 'owner', text: on(s, `${id} waits for the owner’s yes.`, `${id} waits for your yes.`) });
       if (s.type === 'make') {
         if (s.waiting) return yours(s.waiting);
+        if (s.trying) return { step: s.id, wait: 'owner', text: on(s, `the owner tries ${s.trying} once and fills in what was measured.`, `try ${s.trying} once, and fill in what you measured.`) };
         if (s.due) {
-          const back = s.why === 'sent_back' ? this.h.made.get(s.made).note : '';
-          return { step: s.id, kind: 'make', subject: s.id, text: on(s, `draft your version (make_draft, step "${s.id}").${back ? ` The owner sent ${s.made} back: ${back}` : ''}`, back ? `the team makes it again. You sent ${s.made} back: ${back}` : 'the team makes it.') };
+          const back = s.why === 'sent_back' ? this.h.made.get(s.made).note : '', failed = s.why === 'failed';
+          return { step: s.id, kind: 'make', subject: s.id, text: on(s, `draft your version (make_draft, step "${s.id}").${back ? ` The owner sent ${s.made} back: ${back}` : failed ? ` ${s.made} was tried and dropped: find another idea.` : ''}`,
+            back ? `the team makes it again. You sent ${s.made} back: ${back}` : failed ? `the team looks for another idea, because ${s.made} didn’t hold.` : 'the team makes it.') };
         }
       } else if (s.type === 'understand') {
         const w = this.h.understand.work();
@@ -492,7 +503,7 @@ export class Workflow {
       if (met.has(s.id)) return 'now';
       if (s.type === 'make') {
         const m = this.h.made.state(s);
-        return m.waiting ? 'waiting' : m.early ? 'later' : !m.due ? 'done' : next.step === s.id ? 'now' : 'later';
+        return m.waiting ? 'waiting' : m.trying ? 'trying' : m.early ? 'later' : !m.due ? 'done' : next.step === s.id ? 'now' : 'later';
       }
       if (s.type === 'test' && tests.some(e => e.status === 'awaiting_approval')) return 'waiting';
       if (s.type === 'test' && tests.some(e => ['running', 'paused'].includes(e.status))) return 'running';

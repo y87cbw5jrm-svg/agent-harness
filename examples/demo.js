@@ -14,7 +14,9 @@
    From then on every version says what it is built from, and the launch checks hold it to the kit.
    All season the team takes the two steps of the default workflow: understand the problem, and test with
    real people. After it the owner plugs in two more, like building blocks: a marketing and sales funnel,
-   and a step of the owner's own that waits for a yes.
+   and a step of the owner's own that waits for a yes. Then comes the leverage map: an idea that runs on
+   what is there already, with a first test that costs nothing. The owner tries it once, and what was
+   measured decides: the first idea is dropped, the second holds.
    The team has one agent for every €50 of the daily budget: a fourth agent, dex, waits for a seat all
    season, and joins when the owner raises the budget at the end.
    Nothing here is real, so nothing here counts as progress: that takes a real business's profit.
@@ -26,6 +28,7 @@ import { Harness, OWNER } from '../src/harness.js';
 import { renderReport } from '../src/report.js';
 import { formatMetric } from '../src/pve.js';
 import { checkLaunch } from '../src/rules.js';
+import { judge, costText, low } from '../src/leverage.js';
 import { seeded, money, plural, and } from '../src/util.js';
 import { normCdf, normInv, median } from '../src/stats.js';
 
@@ -748,6 +751,59 @@ export async function runDemo({ out = 'harness-demo', quiet = false, seed = 10, 
   const outcomes = asked.map(id => h.meeting.view(OWNER, id));
   say(`   ${after.id} answers it, and the owner says yes. Both answers score the team's forecasts (${outcomes.map(v => `${pct(answer(v).round2)}: ${v.outcome}`).join('; ')}).`);
   say(`   Next: ${h.workflow.next(OWNER).text} Every later step works from ${and(h.made.inUse().map(x => x.id))}.`);
+
+  act('After the season · An idea that costs nothing to try');
+  h.workflow.plug(OWNER, 'leverage', { at: 1 });
+  say('   The owner plugs in the leverage map, before the other steps: what does the work already, and costs nothing to use?');
+  say(`   Now: ${steps()}.`);
+  const list = () => ({
+    ...make('leverage', 'The list in the order of the shop', [
+      'Families walk back and forth through the shop, because the list has the order they thought of things in.',
+      'The same groceries in one walk, from the first shelf to the last.',
+      'Parents who shop after work with a child along. They lose the most time looking for what they forgot.',
+      'The shelves have the same order every week, and the planner makes the list anyway.',
+      'Shop twice for the same ten things: once with the list as it is, once in the order of the shop. Time both.',
+      'Nobody’s. It takes a phone with a clock.',
+      'Families who pay for the planner already: it is part of the €6 a month.',
+    ], ['business:P1']),
+    sheet: { way: 'inform', uses: ['knowledge', 'time'], before: 'A list in any order', after: 'One walk through the shop', minutes: 90,
+      measure: { what: 'minutes in the shop for the same ten things', better: 'less', least: 15, percent: true }, costs: [{ what: 'A map of every shop', amount: null, every: 'once' }] },
+  });
+  const trip = test => ({
+    ...make('leverage', 'One trip for two households', [
+      'Every household goes to the shop for itself.',
+      'Neighbours take turns, and one trip does for two.',
+      'Parents with no evening left to shop. They know their neighbours, and nobody asks.',
+      'Someone in the street goes to the shop anyway, with room in the bag.',
+      test,
+      'The neighbour’s yes, and the lists of both.',
+      'Families who pay for the planner already, and the neighbours who join through them.',
+    ], ['business:P1', 'business:P2']),
+    sheet: { way: 'coordinate', uses: ['interest', 'network'], before: 'Two trips', after: 'One trip for two', minutes: 90,
+      measure: { what: 'minutes of shopping for each household in a week', better: 'less', least: 30, percent: true }, costs: [{ what: 'A list two households can share', amount: null, every: 'once' }, { what: 'Bags to carry two lists of groceries', amount: 15, every: 'once' }] },
+  });
+  try { h.made.save('ben', 'leverage', trip('Put €20 of search ads on it, and count who signs up.')); } catch (e) { refused = e.message; }
+  say(`   ben's first idea is refused before anyone sees it. ${refused}`);
+  /** The team's pick, once the owner has said yes and tried it: what was measured decides. */
+  const tryOnce = (v, measured) => {
+    const m = h.made.use(OWNER, v.decision.work.id);
+    say(`   The owner says yes to ${m.id}, and tries it once: ${money(0, 'EUR', 0)}, and ${measured.minutes} minutes. ${judge(m.sheet.measure, measured.before, measured.after).text}`);
+    return h.made.tried(OWNER, m.id, measured);
+  };
+  const whyTry = (a, p) => (p >= 0.55 ? 'It runs on what families do every week already.' : 'I can’t tell before someone has tried it.');
+  h.made.save('ana', 'leverage', list());
+  h.made.save('ben', 'leverage', trip('Ask one neighbour. Go once for both households, and time it.'));
+  const firstIdea = hold('make', 'leverage', { votes: { cas: 'ana' }, p1: (a, by) => (by === 'ana' ? { ana: 0.6, ben: 0.75, cas: 0.5 } : { ana: 0.45, ben: 0.8, cas: 0.45 })[a], why: whyTry });
+  say(`   Then ben asks a neighbour instead, and ana drafts “${list().title}”. The team gives ana's ${pct(answer(firstIdea).round2)} and ben's ${pct(firstIdea.answer[firstIdea.agenda.find(i => i.id !== firstIdea.decision.item).id].round2)} that the owner's test shows it helps.`);
+  const dropped = tryOnce(firstIdea, { before: 41, after: 38, minutes: 79, note: 'The queue took the longest, not the walk.' });
+  say(`   So ${dropped.id} is ${dropped.trial.held ? 'in use' : 'dropped, and the step is due again'}. The owner wrote what else there was to see: “${dropped.trial.note}”`);
+  h.made.save('ben', 'leverage', trip('Ask one neighbour. Go once for both households, and time it.'));
+  const secondIdea = hold('make', 'leverage', { p1: fixed({ ana: 0.6, ben: 0.85, cas: 0.5 }), why: whyTry });
+  say(`   Neighbours who take turns stand in it half as often, so ben drafts “${secondIdea.drafts[0].draft.title}” again. The team gives it ${pct(answer(secondIdea).round2)}.`);
+  const held = tryOnce(secondIdea, { before: 41, after: 24, minutes: 48 });
+  say(`   So ${held.id} is ${held.trial.held ? 'in use, and every later step works from it' : 'dropped'}. What it may cost later stands apart from the test: ${held.sheet.costs.map(c => `${low(c.what)} (${costText(c, 'EUR')})`).join(', ')}.`);
+  const trials = [firstIdea, secondIdea].map(v => h.meeting.view(OWNER, v.id));
+  say(`   What the owner measured scores the team's forecasts too (${trials.map(v => `${pct(answer(v).round2)}: ${v.outcome}`).join('; ')}).`);
 
   act('After the season · A bigger budget seats a bigger team');
   h.pve.propose(OWNER, { pve: 'business', reason: 'The season paid for itself: more room for ads.', change: { op: 'update', section: 'constraints', id: 'C1', item: { text: 'Advertising costs at most €200 a day.', metric: 'daily_spend <= 200' } } });

@@ -98,9 +98,16 @@ export function meet(h, kind, subject = '', { drafts = {}, pick, p = 50, probs =
   return h.meeting.view(OWNER, id);
 }
 
+/** The test sheet of an idea from the leverage map: a shopping list in the order of the shop. */
+export const sheet = (more = {}) => ({
+  way: 'inform', uses: ['knowledge', 'time'], before: 'A list in any order', after: 'A list in the order of the shop', minutes: 40,
+  measure: { what: 'minutes in the shop for the same list', better: 'less', least: 10, percent: true },
+  costs: [{ what: 'A map of every shop', amount: 12, every: 'month' }, { what: 'Someone who keeps the maps right', amount: null, every: 'month' }], ...more,
+});
+
 /** A version of what a step of the workflow makes, with every part filled in. */
 export const version = (h, step, more = {}) => ({
-  title: `The ${step}`, serves: ['business:P1'],
+  title: `The ${step}`, serves: ['business:P1'], ...(h.workflow.known(step).sheet ? { sheet: sheet() } : {}),
   parts: h.workflow.known(step).parts.map(name => ({ name, text: `${name}: for busy families who plan their meals on Sunday.` })), ...more,
 });
 

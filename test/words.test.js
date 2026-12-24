@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { OWNER } from '../src/harness.js';
 import { appState, saveApp, run, nextStep, todo, dropTest, goOn, lookAgain, questionsAhead, questionsAfter, interviewTurn, agree, reopen, keepPlan, keeps, shownToAll } from '../app/agents.js';
-import { metricText, nameOf, planView, planCopy, settled, plain, tidy, testView, brief, afterBrief, meetingView, stepView, story, todoView, whereText, thinkingView, sizeText, freedomText, growthViews, dayText, addDays, workTitle, flowView, turnOf, habit, madeList, madeView, stepsNow } from '../app/words.js';
+import { metricText, nameOf, planView, planCopy, settled, plain, tidy, testView, brief, afterBrief, meetingView, stepView, story, todoView, whereText, thinkingView, sizeText, freedomText, growthViews, dayText, addDays, workTitle, flowView, turnOf, habit, madeList, madeView, sheetParts, stepsNow } from '../app/words.js';
 import { fakeClaude } from './fake-claude.js';
 import { clock, agreed, working, connect, started } from './business.js';
 
@@ -300,8 +300,8 @@ test('the flow shows what is done, where the business is now and whose turn it i
 
 /* A business with these steps, and its flow in a line for each station: what is done, > where it is now,
    + what goes on beside that, and what comes later. */
-const having = async (steps, now = clock()) => {
-  const { h, ask } = await working({}, now);
+const having = async (steps, now = clock(), faults = {}) => {
+  const { h, ask } = await working(faults, now);
   h.workflow.use(OWNER, typeof steps === 'string' ? steps : { format: 'agent-harness/workflow@1', steps });
   return { h, ask, now };
 };
@@ -421,6 +421,86 @@ test('the story tells what was made and what the owner did with it, and arrangin
   assert.deepEqual([met.title, met.label, met.tone, met.decided], ['What the page says', 'Stopped', '', 'You took this step out.']);
   assert.equal(said(1)[0], 'You took out “The page”');
   readable(h, 'steps of the owner’s own');
+});
+
+test('an idea from the leverage map reads as what to try, what it costs, and what came of it', async () => {
+  const { h, ask, now } = await having('zero', clock(), { budget: 0 });
+  assert.equal(sizeText(h), 'Your plan costs €0 a day, so the team has its smallest size: 3 agents.');
+  await run(h, ask);
+  const card = () => { const v = todoView(h, todo(h)[0]); return [v.title, v.text]; };
+  assert.deepEqual(card(), ['Read the idea the team found', 'If you say yes, you try it once. What you measure then decides whether the team builds on it.']);
+  assert.deepEqual([line(h)[1], whereText(h), turnOf(h)], ['> Your turn: Read the idea', 'Waits for you: read the idea the team found', 'you']);
+  /* The test is free, in the owner's time. What it may cost later is a list of its own, and what nobody knows is said. */
+  const { sheet } = madeView(h, 'made-1');
+  assert.deepEqual([sheet.wayName, sheet.wayLine, sheet.uses, sheet.before, sheet.after], ['Inform', 'Improve a decision', ['Existing knowledge', 'Time and repetition'], 'A list in any order', 'One walk through the shop']);
+  assert.deepEqual([sheet.free, sheet.time, sheet.measure, sheet.rule, sheet.trial], ['€0', 'about 60 minutes of your time', 'Minutes in the shop for the same ten things', 'It holds when that goes down by at least 15%. Anything less, and you drop the idea.', null]);
+  assert.deepEqual(sheet.costs, [{ what: 'A map of every shop', text: 'nobody knows how much yet' }, { what: 'Someone who keeps the maps right', text: '€200 a month' }]);
+  const p = sheetParts(madeView(h, 'made-1'));
+  assert.ok(Object.values(p).length === 7 && Object.values(p).every(Boolean));
+  assert.match(p.test, /^Shop twice with the same ten things/);
+  const met = () => meetingView(h, h.meeting.all()[0].id);
+  assert.deepEqual([met().title, met().label], ['What to try first, at no cost', 'Decided']);
+  assert.match(met().proposals[0].text, /^A list in any order → One walk through the shop\. Shop twice/);
+  readable(h, 'an idea to read');
+
+  h.made.use(OWNER, 'made-1');
+  now.add(1000);
+  assert.deepEqual(card(), ['Try “The list in the order of the shop” once', 'What you measure decides: the team builds on it, or drops it and looks for another.']);
+  assert.deepEqual([line(h)[1], whereText(h), madeView(h, 'made-1').label, stepsNow(h)[0].label], ['> Your turn: Try the idea once', 'Waits for you: try “The list in the order of the shop” once', 'You try it once', 'You try it once']);
+  assert.deepEqual(madeList(h).ids, ['made-1']);
+  readable(h, 'an idea to try');
+
+  /* It doesn't hold: what was measured is said, and the team looks for another. */
+  h.made.tried(OWNER, 'made-1', { before: 40, after: 39, minutes: 100, note: 'I waited at the till.' });
+  now.add(1000);
+  assert.deepEqual(story(h, { limit: 1 }).map(e => [e.text, e.detail]), [['You tried “The list in the order of the shop”, and it doesn’t hold', 'From 40 to 39: 2.5% less. It doesn’t hold, because it had to go down by at least 15%.']]);
+  assert.deepEqual([madeView(h, 'made-1').label, madeView(h, 'made-1').sheet.trial.time, madeView(h, 'made-1').sheet.trial.note], ['Tried, and dropped', 'It took you 1.5 hours.', 'I waited at the till.']);
+  assert.deepEqual([line(h)[1], met().outcome], ['> Ready to go on: What to try first, at no cost', 'The forecast didn’t come true.']);
+  readable(h, 'an idea that didn’t hold');
+
+  /* The next one does. It is the first thing the flow says is done. */
+  await run(h, ask);
+  h.made.use(OWNER, 'made-2');
+  h.made.tried(OWNER, 'made-2', { before: 40, after: 30 });
+  now.add(1000);
+  assert.deepEqual(line(h).slice(1, 3), ['done You tried it, and it holds: The list in the order of the shop', '> Ready to go on: What the offer says']);
+  assert.equal(story(h, { limit: 1 })[0].text, 'You tried “The list in the order of the shop”, and it holds');
+  readable(h, 'an idea that holds');
+
+  /* Without the test, that is what it says; and a forecast nothing answered was still a decision. */
+  const went = await having('zero');
+  await run(went.h, went.ask);
+  went.h.made.use(OWNER, 'made-1');
+  went.now.add(1000);
+  went.h.made.skip(OWNER, 'made-1');
+  const [skipped] = went.h.meeting.all().map(r => meetingView(went.h, r.id));
+  assert.deepEqual([skipped.label, skipped.outcome], ['Decided', 'Nothing showed whether their forecast was right.']);
+  assert.equal(story(went.h, { limit: 1 })[0].text, 'You went on with “The list in the order of the shop” without trying it');
+  assert.equal(madeView(went.h, 'made-1').sheet.trial.text, 'You went on without trying it.');
+  assert.equal(line(went.h)[1], 'done The team found: The list in the order of the shop');
+  readable(went.h, 'an idea without its test');
+});
+
+test('what an idea still misses is asked for in the words of the form', async () => {
+  const { h, ask } = await having('zero');
+  await run(h, ask);
+  const was = h.made.get('made-1');
+  const says = fn => { try { fn(); } catch (e) { return plain(h, e.message); } return assert.fail('nothing was refused'); };
+  const save = sheet => () => h.made.save(OWNER, 'leverage', { title: 'Mine', parts: was.parts, sheet: { ...was.sheet, ...sheet } });
+  const measure = more => ({ measure: { ...was.sheet.measure, ...more } });
+  for (const [sheet, text] of [
+    [{ uses: [] }, 'Tick one to four things that do the work already.'],
+    [{ minutes: NaN }, 'Fill in how many minutes the first test takes: a whole number, at most 480. That is one working day.'],
+    [measure({ what: '' }), 'Say what you count or measure, before and after.'],
+    [measure({ least: NaN }), 'Fill in the smallest change that counts: a number above 0.'],
+    [{ costs: [{ what: 'A van', amount: NaN }] }, 'Fill in what “A van” costs as a number, or leave it empty while nobody knows.'],
+  ]) assert.equal(says(save(sheet)), text);
+  assert.equal(says(() => h.made.tried(OWNER, 'made-1', { before: 1, after: 1 })), 'Say yes to “The list in the order of the shop” first, and then try it.');
+  h.made.use(OWNER, 'made-1');
+  assert.equal(says(() => h.made.tried(OWNER, 'made-1', { before: 40 })), 'Fill in what you measured after the change: a number, 0 or more.');
+  assert.equal(says(() => h.made.tried(OWNER, 'made-1', { before: 0, after: 0 })), 'It was 0 before, so it can’t go down. Measure something that is there, or go on without the test.');
+  h.made.tried(OWNER, 'made-1', { before: 40, after: 30 });
+  assert.equal(says(() => h.made.skip(OWNER, 'made-1')), '“The list in the order of the shop” isn’t being tried now.');
 });
 
 test('without a winner everyone gets version A again, unless a newer test has started', async () => {

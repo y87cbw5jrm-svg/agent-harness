@@ -8,6 +8,7 @@ import { Harness, HarnessError } from './harness.js';
 import { checkLaunch } from './rules.js';
 import { LENSES } from './lenses.js';
 import { STRENGTH } from './understand.js';
+import { WAYS, SOURCES, EVERY, MAX_MINUTES, mapText } from './leverage.js';
 
 /* What an agent reads before anything else. Claude Code shows it only the first 4,096 characters, so the
    most important comes first, and what one kind of work needs is in the description of its tool. */
@@ -20,6 +21,8 @@ How to work:
    (the workflow tool), and the team takes them in that order. Work whose step isn't plugged in isn't done.
    - A step that makes something, like an offer, a page or a marketing and sales funnel: read what earlier steps
      made (made_get), then draft your own version (make_draft), every part of it, ready to use.
+   - The leverage map: read leverage_map, start from the change you are most curious about, and draft an idea that
+     runs on what is there already, with a first test that costs nothing (make_draft with its sheet).
    - Understand before acting: read understand_guide, then draft an analysis with competing explanations that each
      predict something the others don't (understand_save).
    - Test with real people: draft the test of the first explanation in the analysis's test order; without an
@@ -66,6 +69,20 @@ const item = z.object({
   metric: metricText.nullable().optional(),
   ui: kitShape.nullable().optional().describe('Constraints only: the UI kit pages are built from, like "shadcn/ui, Sonner, Lucide; effects: Magic UI, at most 1 a page". null removes it.'),
   serves: z.array(ref).optional().describe('Which items above this one it serves'),
+});
+const sheet = z.object({
+  way: z.enum(Object.keys(WAYS)),
+  uses: z.array(z.enum(SOURCES.map(s => s.id))).min(1).max(4).describe('What does the work already, from the map'),
+  before: z.string().describe('What it is now, in a few words, like "Poor sequencing"'),
+  after: z.string().describe('What it becomes, like "Fewer moves"'),
+  minutes: z.number().int().min(1).max(MAX_MINUTES).describe('How long the first test takes the owner. It costs no money at all, so its text names no amount'),
+  measure: z.object({
+    what: z.string().describe('What is counted or measured before and after, like "crane moves for the same ten orders"'),
+    better: z.enum(['more', 'less']), least: z.number().positive().describe('The smallest change that counts. Anything less means dropping the idea'),
+    percent: z.boolean().optional().describe('true when least is a percentage'),
+  }),
+  costs: z.array(z.object({ what: z.string(), amount: z.number().min(0).nullable().optional().describe('null while nobody knows it'), every: z.enum(Object.keys(EVERY)).optional() })).optional()
+    .describe('What it may cost later, only if the test shows it helps. The owner sees these apart from the test'),
 });
 const evidence = z.object({
   kind: z.enum(['data', 'past', 'doc', 'exp']).describe('data: data or a result; past: a past outcome; doc: a document; exp: experience only'),
@@ -142,13 +159,16 @@ export function createServer(h, agentId) {
   tool('workflow', 'The steps',
     'The steps the owner plugged the team’s work together from, in order: where each is (done, now, waiting for the owner, running, later, or beside the others), what it makes and the parts that has, how often, what the owner says about it, and what comes next. Only the owner changes them.',
     {}, () => h.workflow.view(), read);
+  tool('leverage_map', 'The leverage map',
+    'Where to look for a change worth making that costs almost nothing: three ways to use what is there already (redirect, coordinate, inform), the sources of free leverage, changes to get good at with a first test for each, where else the same change helps, and what still costs something. Read it before you draft the leverage step: start from the change you are most curious about, and find who needs it.', {}, () => mapText(), read);
   tool('make_draft', 'Draft what a step makes',
-    'Draft your version of what a step of the workflow asks for: every part of it, in full and ready to use. Your draft is sealed in the team’s meeting on that step, where every agent drafts its own; the team picks one and forecasts whether the owner would use it as it is. The team works from its pick at once, or after the owner’s yes when the step waits for it. If the owner sends it back, the step is due again, with what the owner wants different.',
+    'Draft your version of what a step of the workflow asks for: every part of it, in full and ready to use. Your draft is sealed in the team’s meeting on that step, where every agent drafts its own; the team picks one and forecasts whether the owner would use it as it is. The team works from its pick at once, or after the owner’s yes when the step waits for it. If the owner sends it back, the step is due again, with what the owner wants different. The leverage step also takes a sheet: the owner tries its test once, for free, and what is measured decides whether the team builds on the idea. There the forecast is the chance that the test shows it helps.',
     {
       step: z.string().describe('The step, like offer, funnel or own-1: see workflow'),
       title: z.string().describe('What this version is, in a few words'),
       parts: z.array(z.object({ name: z.string().describe('The part, as the step names it'), text: z.string() })).min(1).describe('Every part the step asks for'),
       serves: z.array(ref).min(1).describe('What in the PvE it serves'),
+      sheet: sheet.optional().describe('Only for the leverage step: the test sheet of the idea'),
     },
     ({ step, ...version }) => h.made.save(me, step, version));
   tool('made_get', 'Read what the team made',

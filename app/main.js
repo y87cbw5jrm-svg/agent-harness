@@ -7,13 +7,15 @@ import { Harness, OWNER } from '../src/harness.js';
 import { MemoryStore } from '../src/store-memory.js';
 import { readShared } from '../src/workflow.js';
 import {
-  appState, startBusiness, interviewTurn, agree, reopen, keepPlan, questionsAfter, run, nextStep, retryLaunch, retryWork, lookAgain, dropTest, goOn, shownToAll,
+  appState, startBusiness, findIdeas, interviewTurn, agree, reopen, keepPlan, questionsAfter, run, nextStep, retryLaunch, retryWork, lookAgain, dropTest, goOn, shownToAll,
 } from './agents.js';
 import { crew, icon, me, sprite } from './art.js';
 import { plain, planCopy, brief, afterBrief, story, turnOf, whereText, whenText, testView, onDay, localDay, madeList } from './words.js';
-import { typeIn, typesIn, keepTyping, saveDay, wouldEnd, oddities, savedText, importFile, expectFile, exampleFile, openDays } from './numbers.js';
+import { fieldOf, mapView, mapWay, newMap, pickedView, readSheet } from './map.js';
+import { parseNumber, typeIn, typesIn, keepTyping, saveDay, wouldEnd, oddities, savedText, importFile, expectFile, exampleFile, openDays } from './numbers.js';
 import { Saver, SaveConflict } from './persist.js';
-import { TABS, blocksView, chatView, draftView, editorView, flowStrip, homeList, howView, profitText, profitView, tabBar, waitingCount } from './views.js';
+import { TABS, blocksView, chatView, draftView, editorView, flowStrip, homeList, howView, permission, profitText, profitView, tabBar, waitingCount } from './views.js';
+import { judge } from '../src/leverage.js';
 
 const $ = id => document.getElementById(id);
 const clock = () => new Date().toISOString();
@@ -29,13 +31,14 @@ const arranging = (more = {}) => ({ open: false, go: false, add: null, mode: '',
 
 /* The state of the screen. The business itself is in h. */
 const ui = {
-  claude: false, granted: false, denied: false, phone: narrow.matches, tab: 'today', opened: {}, more: {}, asking: '', problem: '', busy: null,
-  day: null, odd: [], error: {}, note: {}, person: {}, file: null, ahead: 0, steps: arranging(),
+  connected: false, claude: false, granted: false, denied: false, phone: narrow.matches, tab: 'today', opened: {}, more: {}, asking: '', problem: '', busy: null,
+  day: null, odd: [], error: {}, note: {}, person: {}, file: null, ahead: 0, found: null, steps: arranging(), map: newMap(),
 };
+let picked = null; /* the idea from the leverage map that the words on the start page are about */
 let typed = {}; /* what is typed in fields the page draws, by field id, so that drawing again keeps it */
 let sample = null, saver = null, h = null, bid = null;
 let conflict = false, dirty = false, saving = null;
-let businesses = [], listState = 'connecting', connected = false;
+let businesses = [], listState = 'connecting';
 let retryText = '', turnsShown = 0, starting = false;
 const here = new Map(); /* businesses that are only in this page: nothing can be saved, or saving failed */
 
@@ -47,7 +50,7 @@ const DENIED = ['not_granted', 'sampling_disabled', 'not_declared', 'capability_
 function heard() {
   if (ui.granted) return;
   ui.granted = true;
-  $('permission')?.remove();
+  for (const hint of document.querySelectorAll('.permission')) hint.remove();
 }
 
 async function ask(input, o = {}) {
@@ -152,7 +155,7 @@ async function save(target) {
 const KEEP = 'agent-harness-here';
 const MINE = 'agent-harness-has-business';
 const HALF_DAY = 12 * 3600 * 1000;
-const typedNow = () => ({ idea: $('idea').value, bid, tab: ui.tab, day: ui.day, say: h ? $('say').value : '', typed: h ? typed : {} });
+const typedNow = () => ({ idea: $('idea').value, picked, map: mapNow(), bid, tab: ui.tab, day: ui.day, say: h ? $('say').value : '', typed: h ? typed : {} });
 
 function keepTyped() {
   try {
@@ -190,6 +193,7 @@ function draw(id, view) {
 
 function show(view) {
   putAway();
+  if ($('map').open) $('map').close();
   $('home').hidden = view !== 'home';
   $('biz').hidden = view !== 'biz';
   $('back').hidden = view !== 'biz';
@@ -272,9 +276,11 @@ function showTurn() {
 }
 
 function tick() {
-  if (!ui.busy || !$('elapsed')) return;
-  const s = Math.round((Date.now() - ui.busy.started) / 1000);
-  $('elapsed').textContent = s < 90 ? `${s} seconds so far.` : `${Math.round(s / 60)} minutes so far.`;
+  for (const [busy, place] of [[ui.busy, $('elapsed')], [ui.map.busy, $('map-elapsed')]]) {
+    if (!busy || !place) continue;
+    const s = Math.round((Date.now() - busy.started) / 1000);
+    place.textContent = s < 90 ? `${s} seconds so far.` : `${Math.round(s / 60)} minutes so far.`;
+  }
 }
 setInterval(tick, 1000);
 
@@ -344,10 +350,17 @@ async function work() {
   ui.problem = '';
   render();
   const now = () => h === mine && ui.busy === busy;
+  /* What the last agent's answer leads to shows once it is saved, all at once. */
+  const progress = p => {
+    if (!now()) return;
+    Object.assign(busy, p);
+    if (!p.of || p.done < p.of) render();
+    else if ($('count')) $('count').textContent = `${p.done} of ${p.of} agents ready. `;
+  };
   try {
     do {
       keepTyping(mine);
-      await run(mine, ask, { signal: ctl.signal, onProgress: p => { if (now()) { Object.assign(busy, p); render(); } }, onStep: () => { if (now()) render(); }, save: persist });
+      await run(mine, ask, { signal: ctl.signal, onProgress: progress, onStep: () => { if (now()) render(); }, save: persist });
     } while (now() && !ctl.signal.aborted && keepTyping(mine));
   } catch (e) {
     if (now() && !busy.changed) failed(e);
@@ -362,7 +375,7 @@ async function work() {
 
 /** Something the owner decides. When that gives the team something to do, the team goes on with it.
     Returns whether it went well. */
-function act(fn, { start = true } = {}) {
+function act(fn, { start = true, at = null } = {}) {
   const idle = nextStep(h).kind === 'wait';
   try {
     fn();
@@ -370,6 +383,7 @@ function act(fn, { start = true } = {}) {
     toast(message(e), true);
     render();
     persist(); /* part of it may have been done */
+    if (at) $(at(e.message))?.focus();
     return false;
   }
   ui.asking = '';
@@ -379,6 +393,72 @@ function act(fn, { start = true } = {}) {
   persist();
   if (start && idle && nextStep(h).kind !== 'wait') work();
   return true;
+}
+
+/* ---------- the leverage map ---------- */
+
+/* How many ideas stay to look at again. */
+const IDEAS_KEPT = 12;
+
+const mapNow = () => ({ open: ui.map.open, view: ui.map.view, picks: ui.map.picks, words: ui.map.words, ideas: ui.map.ideas, fresh: ui.map.fresh });
+
+function drawMap() {
+  if (!ui.map.open) return;
+  draw('map-body', mapView(ui, permission(ui)));
+  tick();
+}
+
+/** Opens the map over the page, where it was. */
+function openMap() {
+  ui.map.open = true;
+  $('map').showModal();
+  drawMap();
+  mapTop();
+}
+function mapTop() {
+  $('map').scrollTop = 0;
+  $('map-title').focus({ preventScroll: true });
+}
+
+/** The map is put away. What Claude was still looking for isn't needed any more. */
+function mapClosed() {
+  if (!ui.map.open) return;
+  ui.map.busy?.ctl.abort();
+  Object.assign(ui.map, { open: false, busy: null, problem: '' });
+  keepTyped();
+  if (!picked) $('to-map').focus({ preventScroll: true });
+}
+
+/** Claude looks for ideas with the changes that are picked. */
+async function find() {
+  const m = ui.map;
+  if (m.busy) return;
+  const busy = { ctl: new AbortController(), started: Date.now() };
+  Object.assign(m, { busy, problem: '' });
+  drawMap();
+  try {
+    await claudeReady;
+    const ideas = sample ? await findIdeas(ask, { picks: m.picks, words: m.words, seen: m.ideas.map(x => x.title) }, { signal: busy.ctl.signal }) : [];
+    if (m.busy !== busy) return;
+    m.busy = null;
+    if (ideas.length) Object.assign(m, { view: 'ideas', ideas: [...ideas, ...m.ideas].slice(0, IDEAS_KEPT), fresh: ideas.length });
+    drawMap();
+    if (ideas.length) mapTop();
+    keepTyped();
+  } catch (e) {
+    if (m.busy !== busy) return;
+    m.busy = null;
+    if (e?.code !== 'cancelled') m.problem = e?.name === 'HarnessError' ? 'What Claude found didn’t start at no cost, even on the second try. Try again, or pick other changes.' : message(e, 'Claude couldn’t answer just now. Try again.');
+    drawMap();
+  }
+}
+
+/** The idea that goes with the words on the start page, or none any more. */
+function pick(idea) {
+  picked = idea;
+  draw('picked', idea ? pickedView(idea) : '');
+  $('picked').hidden = !idea;
+  draw('to-map', mapWay(!!idea));
 }
 
 /* ---------- arranging the steps ---------- */
@@ -494,8 +574,35 @@ function writeMade(step) {
   const empty = parts.findIndex(p => !p.text);
   if (!title) missing(`w-${step}-title`, 'Give it a title.');
   else if (empty >= 0) missing(`w-${step}-${empty}`, s.parts.length > 1 ? `Fill in “${s.parts[empty]}” too.` : 'Write the text first.');
-  else if (act(() => h.made.save(OWNER, step, { title, parts }))) { forget(`w-${step}-`); toast('Saved. The team works from yours now.'); return true; }
+  else if (act(() => h.made.save(OWNER, step, { title, parts, ...(s.sheet ? { sheet: readSheet(step, { field, ticked, number: parseNumber }) } : {}) }), { at: refusal => fieldOf(step, refusal) })) {
+    forget(`w-${step}-`);
+    toast(h.made.latest(step).status === 'trying' ? 'Saved. Now try it once.' : 'Saved. The team works from yours now.');
+    return true;
+  }
   return false;
+}
+
+/** What the owner measured when they tried an idea. It is shown with what it means first, because it decides
+    and can't be changed later. */
+function tried(id, sure) {
+  const f = k => `try-${id}-${k}`;
+  const { sheet } = h.made.get(id);
+  const [before, after, minutes] = ['before', 'after', 'minutes'].map(k => (field(f(k)) ? parseNumber(field(f(k))) : null));
+  for (const [k, value, text] of [['before', before, 'Fill in what you measured before the change.'], ['after', after, 'Fill in what you measured after the change.'], ['minutes', minutes ?? 0, '']]) {
+    if (value === null) { missing(f(k), text); return; }
+    if (Number.isNaN(value)) { missing(f(k), 'Fill in a number, like 40 or 12.5.'); return; }
+  }
+  if (!sure) {
+    try { ui.found = judge(sheet.measure, before, after); } catch (e) { missing(f(/ after the change/.test(e.message) ? 'after' : 'before'), message(e)); return; }
+    toast('');
+    ui.asking = `tried:${id}`;
+    render();
+    $(`b-tried-${id}`).focus();
+    return;
+  }
+  if (!act(() => h.made.tried(OWNER, id, { before, after, minutes, note: field(f('note')) }))) return;
+  forget(`try-${id}-`);
+  toTop();
 }
 
 /* ---------- opening and leaving a business ---------- */
@@ -516,7 +623,7 @@ function enter(store, id, was = {}) {
   retryText = '';
   Object.assign(ui, {
     tab: from.tab || 'today', opened: { ...from.opened }, more: { ...from.more }, asking: from.asking || '', day: from.day || null,
-    problem: '', busy: null, odd: [], error: {}, note: {}, person: {}, file: null,
+    problem: '', busy: null, odd: [], error: {}, note: {}, person: {}, file: null, found: null,
   });
   $('say').value = from.say || '';
   toast('');
@@ -577,7 +684,25 @@ const ACTIONS = {
   open: d => openBusiness(d.id),
   newest: () => openBusiness(bid, { ...typedNow(), opened: ui.opened, more: ui.more }),
   save: () => persist(),
-  idea: d => { $('idea').value = d.text; $('idea').focus(); },
+  idea: d => { $('idea').value = d.text; pick(null); $('idea').focus(); },
+  /* the leverage map */
+  map: () => openMap(),
+  'map-close': () => $('map').close(),
+  pick: d => { const m = ui.map; m.picks = m.picks.includes(d.id) ? m.picks.filter(x => x !== d.id) : [...m.picks, d.id]; drawMap(); keepTyped(); },
+  find: () => find(),
+  'find-stop': () => ui.map.busy?.ctl.abort(),
+  'map-back': () => { Object.assign(ui.map, { view: 'map', problem: '' }); drawMap(); mapTop(); },
+  'map-ideas': () => { Object.assign(ui.map, { view: 'ideas', problem: '' }); drawMap(); mapTop(); },
+  'take-idea': d => {
+    const idea = ui.map.ideas[d.n];
+    pick(idea);
+    $('idea').value = idea.idea;
+    $('map').close();
+    keepTyped();
+    $('start').focus({ preventScroll: true });
+    $('start-form').scrollIntoView({ block: 'center' });
+  },
+  'drop-idea': () => { pick(null); keepTyped(); $('idea').focus(); },
   /* the plan */
   answer: d => talk(d.text),
   'retry-talk': () => talk(retryText),
@@ -602,7 +727,9 @@ const ACTIONS = {
   },
   'drop-made': d => act(() => h.made.drop(OWNER, d.id)),
   'write-made': d => { if (writeMade(d.id) && ui.tab === 'today') toTop(); },
-  'copy-made': d => copy(h.made.text(d.id)),
+  'copy-made': d => copy(h.made.text(d.id, { you: true })),
+  tried: d => tried(d.id, d.sure === 'yes'),
+  'skip-made': d => { if (act(() => h.made.skip(OWNER, d.id))) toTop(); },
   /* the steps */
   steps: () => openSteps(),
   'steps-done': () => $('editor').close(),
@@ -805,7 +932,9 @@ let keepSoon = null;
 document.addEventListener('input', e => {
   clearTimeout(keepSoon);
   keepSoon = setTimeout(keepTyped, 400); /* a page that is killed gets no chance to do it later */
+  if (e.target === $('idea') && !e.target.value.trim() && picked) pick(null); /* other words, so another idea */
   if (!e.target.matches('[data-keep]')) return;
+  if (e.target.id === 'map-words') ui.map.words = e.target.value;
   typed[e.target.id] = e.target.type === 'checkbox' ? e.target.checked : e.target.value;
   if (ui.odd.length && e.target.matches('[data-day]')) { ui.odd = []; render(); } /* the question was about the old number */
 });
@@ -848,7 +977,7 @@ $('start-form').addEventListener('submit', async e => {
   if (!idea) { missing('idea', 'Describe your idea first, in a sentence or two.'); return; }
   if (starting || h) return;
   starting = true;
-  if (!connected) {
+  if (!ui.connected) {
     const label = $('start').firstElementChild, text = label.textContent;
     label.textContent = 'Connecting to Claude…';
     const slow = setTimeout(() => toast('Connecting takes longer than usual. Your idea stays here.'), 10000);
@@ -859,8 +988,10 @@ $('start-form').addEventListener('submit', async e => {
   starting = false;
   if (!sample || h) return;
   const store = new MemoryStore();
-  startBusiness(new Harness({ store, now: clock }), idea);
+  startBusiness(new Harness({ store, now: clock }), idea, { idea: picked });
   $('idea').value = '';
+  pick(null);
+  ui.map.view = 'map';
   enter(store, `b-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`);
   persist();
   talk('');
@@ -878,6 +1009,7 @@ $('say').addEventListener('keydown', e => {
 });
 $('back').addEventListener('click', goHome);
 $('editor').addEventListener('close', stepsDone); /* also with Escape */
+$('map').addEventListener('close', mapClosed);
 narrow.addEventListener('change', () => { ui.phone = narrow.matches; render(); });
 addEventListener('resize', centre);
 addEventListener('hashchange', () => {
@@ -897,6 +1029,7 @@ addEventListener('claude:export', e => {
 $('sprite').innerHTML = sprite();
 $('brand').innerHTML = `${me()}Agent harness`;
 $('peek').innerHTML = crew(['ana', 'cas', 'dex']);
+pick(null);
 $('steps').innerHTML = howView();
 $('blocks').innerHTML = String(blocksView());
 $('tries').innerHTML = IDEAS.map((text, i) => `<button type="button" id="idea-${i}" data-act="idea" data-text="${text}">${icon('up')}${text}</button>`).join('');
@@ -907,8 +1040,9 @@ const inClaude = !!window.claude && typeof window.claude.use === 'function';
 const claudeReady = (async () => {
   if (inClaude) sample = await use('sample');
   ui.claude = !!sample;
-  connected = true;
+  ui.connected = true;
   $('start').disabled = !sample;
+  drawMap();
   if (!inClaude) notice('Open this page in Claude. The team thinks with Claude there, and your businesses are saved there.');
   else if (!sample) notice('Claude isn’t available to this page here, so the team can’t work. Open the page in the Claude app or on claude.ai.');
   render();
@@ -949,10 +1083,13 @@ const hot = window.claude?.hot;
 hot?.snapshot?.(() => ({ ...typedNow(), opened: ui.opened, more: ui.more, asking: ui.asking }));
 
 async function begin(was) {
-  $('idea').value = was?.idea || leftBehind().idea || '';
+  const left = was?.idea || was?.map ? was : leftBehind();
+  $('idea').value = left.idea || '';
+  if (left.idea && left.picked) pick(left.picked);
+  if (left.map) ui.map = newMap({ ...left.map, open: false });
   renderHome();
   const id = was?.bid || inAddress();
-  if (!id) return;
+  if (!id) { if (left.map?.open) openMap(); return; }
   toast('Opening…');
   await storeReady;
   if (!h) await openBusiness(id, was || {});

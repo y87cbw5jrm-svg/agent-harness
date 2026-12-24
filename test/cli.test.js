@@ -136,6 +136,75 @@ test('the workflow on the command line: plugged together, shared, and what the t
   }
 });
 
+test('the leverage map on the command line: read it, say yes to an idea, and try it once', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-cli-'));
+  const file = path.join(dir, 'harness.db');
+  const run = (...args) => {
+    const r = spawnSync(process.execPath, [path.join(ROOT, 'bin', 'harness.js'), ...args, '--db', file], { cwd: dir, encoding: 'utf8' });
+    return { code: r.status, out: r.stdout, err: r.stderr };
+  };
+  const reopen = fn => { const h = new Harness({ path: file }); try { return fn(h); } finally { h.close(); } };
+  try {
+    /* Whoever has no idea yet has no workspace either: the map is there first. */
+    const map = run('leverage').out;
+    assert.match(map, /^The leverage map\nWhere is a lot of energy, intelligence, attention or motivation already being spent/);
+    assert.match(map, /\nRedirect \(redirect\): [\s\S]*\nCoordinate \(coordinate\): [\s\S]*\nInform \(inform\): [\s\S]*\nWhat still costs something:\n/);
+    assert.match(map, /\n {4}Poor sequencing → Fewer moves, for: /);
+    const one = run('leverage', 'inform').out;
+    assert.match(one, /^Inform \(inform\): /);
+    assert.doesNotMatch(one, /Redirect|What still costs something/);
+    assert.match(run('leverage', 'oil').err, /harness leverage \[redirect\|coordinate\|inform\]/);
+
+    workspace({ path: file }).h.close();
+    assert.match(run('workflow', 'use', 'zero').out, /^Start at zero cost\n {2}1\. {2}leverage {4}The leverage map: now\n/);
+    reopen(h => makes(h, 'leverage', { title: 'The list in the order of the shop' }));
+    assert.match(run('status').out, /Waiting for you \(1\):\n {2}approval-1 {2}made {7}Try “The list in the order of the shop” once, at no cost \(The leverage map\) {2}\(team\)\n {6}· You try it once before the team builds on it: about 40 minutes of your time, and no money\.\n/);
+    const idea = run('made', 'made-1').out;
+    assert.match(idea, /\nThe change: A list in any order → A list in the order of the shop\nHow: Inform: improve a decision\nRuns on: Existing knowledge, Time and repetition\nThe first test costs: €0, and about 40 minutes of your time\n/);
+    assert.match(idea, /\nWhat it may cost later, only if it holds: A map of every shop: €12 a month; Someone who keeps the maps right: nobody knows how much yet\n/);
+
+    /* First the yes, then the test, and then what was measured: two numbers. */
+    assert.match(run('made', 'tried', 'made-1', '--before', '40', '--after', '30').err, /Say yes to made-1 first/);
+    assert.match(run('approve', 'approval-1').out, /approval-1 approved/);
+    assert.match(run('made').out, /^made-1 .*you try it once\n$/);
+    assert.match(run('status').out, /Waiting for you \(1\):\n {2}made-1 {2}try once {3}“The list in the order of the shop”\n {6}· Measure minutes in the shop for the same list, before and after\. It has to go down by at least 10%\.\n {6}· Read it: harness made made-1\. Then: harness made tried made-1 --before <number> --after <number>\n/);
+    assert.match(run('status').out, /\n {2}The leverage map +you try it once, made-1\n[\s\S]*\n {2}Next: “The leverage map”: try made-1 once, and fill in what you measured\.\n/);
+    for (const [args, message] of [[['--before', '40'], /after the change: a number, 0 or more/], [['--before', 'many', '--after', '3'], /--before is a number/], [['--before', '40', '--after', ' '], /--after is a number/]]) {
+      const r = run('made', 'tried', 'made-1', ...args);
+      assert.equal(r.code, 1, args.join(' '));
+      assert.match(r.err, message);
+    }
+    run('report', '--out', 'try.html');
+    const report = fs.readFileSync(path.join(dir, 'try.html'), 'utf8');
+    assert.match(report, /<b>1<\/b><span class="mut">waiting for you<\/span>/);
+    assert.match(report, /to try once<\/span><b>The list in the order of the shop<\/b>[\s\S]*It has to go down by at least 10%, or the team drops the idea and looks further\.[\s\S]*<th>The first test costs<\/th><td>€0, and about 40 minutes of your time<\/td>[\s\S]*<th>What it may cost later, only if it holds<\/th>/);
+    assert.match(report, /<code>harness made tried made-1 --before &lt;number&gt; --after &lt;number&gt;<\/code>/);
+    assert.doesNotMatch(report, /undefined|\[object/);
+
+    /* Too little: the team looks for another. The owner changes the idea in an editor, sheet and all, and tries that. */
+    run('made', 'export', 'made-1', '--out', 'idea.md');
+    assert.match(run('made', 'tried', 'made-1', '--before', '40', '--after', '38', '--minutes', '55', '--note', 'I waited at the till.').out, /^made-1 .*tried, and dropped\n.*From 40 to 38: 5% less\. It doesn’t hold, because it had to go down by at least 10%\. It took 55 minutes\. You wrote: I waited at the till\.\n$/);
+    assert.match(run('status').out, /\n {2}Next: “The leverage map”: the team looks for another idea, because made-1 didn’t hold\.\n/);
+    const md = fs.readFileSync(path.join(dir, 'idea.md'), 'utf8');
+    assert.match(md, /\n## Test sheet\n\n- way: inform\n- runs on: knowledge, time\n- before: A list in any order\n- after: A list in the order of the shop\n- minutes: 40\n- measure: minutes in the shop for the same list\n- it holds from: 10% less\n- later cost: A map of every shop \| 12 \| a month\n- later cost: Someone who keeps the maps right \| unknown \| a month\n$/);
+    fs.writeFileSync(path.join(dir, 'idea.md'), md.replace('- minutes: 40', '- minutes: 25').replace('- it holds from: 10% less', '- it holds from: 4 less').replace(/- later cost: Someone.*\n/, ''));
+    assert.match(run('made', 'write', 'leverage', 'idea.md').out, /^made-2 .*you try it once, written by you\nTry it once: measure minutes in the shop for the same list, before and after\. It has to go down by at least 4\. Then: harness made tried made-2 /);
+    assert.deepEqual(reopen(h => { const { sheet } = h.made.get('made-2'); return [sheet.minutes, sheet.measure.least, sheet.measure.percent, sheet.costs]; }), [25, 4, false, [{ what: 'A map of every shop', amount: 12, every: 'month' }]]);
+    assert.match(run('made', 'tried', 'made-2', '--before', '40', '--after', '30').out, /^made-2 .*in use, written by you\n.*From 40 to 30: 10 less\. It holds, because it had to go down by at least 4\.\n$/);
+    assert.match(run('status').out, /\n {2}Next: “The offer”: the team makes it\.\n/);
+    fs.writeFileSync(path.join(dir, 'idea.md'), md.replace('- it holds from: 10% less', '- it holds from: a bit'));
+    assert.match(run('made', 'write', 'leverage', 'idea.md').err, /smallest change that counts|"more" or "less"/);
+
+    /* Or go on without the test: that is said too. */
+    fs.writeFileSync(path.join(dir, 'idea.md'), md);
+    run('made', 'write', 'leverage', 'idea.md');
+    assert.match(run('made', 'skip', 'made-3').out, /^made-3 .*in use, written by you\n$/);
+    assert.match(run('made', 'made-3').out, /\nTried: .*Not tried: you went on without the test/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('the owner’s data on the command line: sources, imports and money', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-cli-'));
   const run = (...args) => {

@@ -3,8 +3,10 @@
    lives in the test, so it survives a reload. What the tests may steer, in the page's window:
    __delay (ms between the parts of an answer), __failNext (the next question fails: busy), __deny (the
    viewer doesn't allow Claude), __noCopy (the browser refuses to copy), __asked (questions so far),
-   __most (the most at once) and __copied. On the opened page's db: down = true makes every write fail, and
-   hot = the text of window.__snapshot() is what the page gets back when it loads as a new version. */
+   __most (the most at once) and __copied. On the opened page's db: down = true makes every write fail,
+   slow = 25 makes each take 25 ms, and hot = the text of window.__snapshot() is what the page gets back
+   when it loads as a new version. */
+import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -93,10 +95,11 @@ export async function open(faults, { width = 390, height = 844, without = [], ti
   })).outputFiles[0].text;
 
   const stored = new Map();
-  const db = { down: false, hot: null };
-  const answer = (op, path, data) => {
+  const db = { down: false, slow: 0, hot: null };
+  const answer = async (op, path, data) => {
     if (op === 'get') return stored.get(path) ?? null;
     if (db.down && op !== 'list') throw new Error('unavailable');
+    if (db.slow && op !== 'list') await new Promise(r => setTimeout(r, db.slow));
     if (op === 'set') {
       if (Buffer.byteLength(data) > 262144) throw new Error('resource_exhausted: a document is at most 256 KiB');
       stored.set(path, data);
@@ -124,6 +127,30 @@ export async function open(faults, { width = 390, height = 844, without = [], ti
   const close = async () => { await browser.close(); rmSync(dir, { recursive: true, force: true }); };
   return { page, url: pathToFileURL(out).href, db, stored, problems, context, close, another: async () => watch(await context.newPage()) };
 }
+
+/** Opens a page, runs the steps and closes it. On a failure the screen's text comes with it. */
+export async function using(faults, options, steps) {
+  const app = await open(faults, options);
+  try {
+    await steps({ ...app, text: sel => app.page.locator(sel).innerText(), shoot: shooter(app.page), wait: (sel, hasText) => app.page.locator(sel, hasText ? { hasText } : {}).first().waitFor() });
+  } catch (e) {
+    const screen = await app.page.locator('body').innerText().catch(() => '(closed)');
+    throw new Error(`${e.message}\n${(e.stack || '').split('\n').filter(l => l.includes('.test.js')).join('\n')}\n\nOn the screen:\n${screen}\n\nConsole: ${app.problems.join('\n')}`);
+  } finally {
+    await app.close();
+  }
+}
+
+/* Nothing an owner reads may look like code: no metric names, ids, comparisons or leaked values. */
+const CODE = /\b[a-z]+_[a-z_]+\b|\b(?:exp|task|round|analysis|finding|growth|made|own|step)-\d+\b|\b(?:draft|remark|estimate)-[0-9a-f]{8}\b|[<>]=|\bbusiness:[A-Z]\d|paid\/trial|\bundefined\b|\bNaN\b|\[object|\bnull\b/;
+export async function plainWords(page, where) {
+  const text = await page.locator('body').innerText();
+  assert.doesNotMatch(text, CODE, `${where} reads like code`);
+  return text;
+}
+
+/** How long the stand-in for Claude takes between the parts of an answer. */
+export const speed = (page, ms) => page.evaluate(x => { window.__delay = x; }, ms);
 
 const IDEA = 'A weekly meal-planning app for busy families. A free trial, then €6 a month.';
 
@@ -206,8 +233,8 @@ export function shooter(page) {
       });
       if (under > 0) throw new Error(`${name} at ${width}px: the tabs cover the last ${Math.round(under)}px of the page`);
       if (!tag) continue;
-      /* A picture shows all of the steps, not only what fits on the screen. */
-      if (shots) await page.setViewportSize({ width, height: Math.max(900, await page.evaluate(() => { const d = document.getElementById('editor'); return d && d.open ? d.scrollHeight : 0; })) });
+      /* A picture shows all of an open dialog, like the steps, not only what fits on the screen. */
+      if (shots) await page.setViewportSize({ width, height: Math.max(900, await page.evaluate(() => Math.max(0, ...[...document.querySelectorAll('dialog[open]')].map(d => d.scrollHeight)))) });
       for (const scheme of ['light', 'dark']) {
         await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
         const hard = await page.evaluate(hardToRead);

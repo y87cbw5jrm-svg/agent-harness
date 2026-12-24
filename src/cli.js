@@ -7,6 +7,7 @@ import { renderReport } from './report.js';
 import { formatMetric } from './pve.js';
 import { formatKit } from './ui.js';
 import { WORK, EVIDENCE_KINDS } from './meeting.js';
+import { WAYS, SOURCES, CHANGES, PROCESSES, PAID, SEARCH, USEFUL_TEST, EXAMPLE, EVERY, low, ruleText, trialText } from './leverage.js';
 import { money, plural, and, TEAM } from './util.js';
 
 const HELP = `harness: agents run the business, the owner's programme of requirements (PvE) decides what counts.
@@ -39,6 +40,15 @@ The workflow: the steps the team takes, plugged together like building blocks
   harness made [<id>]                          what the team made and works from, or one of them in full
   harness made use <id> | back <id> --note "…" | drop <id>   say yes, have it made again, or go on without it
   harness made export <id> --out file.md       to change it yourself; then: harness made write <step> <file.md>
+
+The leverage map: start from what is there already, at zero cost
+  harness leverage [redirect|coordinate|inform]   the map: what does the work already, changes to get good at with a
+                                               first test for each, where else they help, and what still costs money
+  harness workflow use zero                    a workflow that starts from the map; or: harness workflow add leverage
+  harness made tried <id> --before 40 --after 31 [--minutes 60] [--note "…"]
+                                               what you measured when you tried an idea once. What was agreed before
+                                               the test decides: the team builds on it, or drops it and looks further
+  harness made skip <id>                       go on without the test
 
 Real-world data: only this counts as progress, and profit is the gold standard
   harness source add <id> --kind <kind> --provides a,b [--note "…"]
@@ -94,13 +104,14 @@ function statusText(s) {
   lines.push(s.growth.open.length ? 'Organic growth:' : 'Organic growth: none flagged');
   for (const g of s.growth.open) lines.push(`  ${g.id}  ${g.channel}, ${g.status}: ${g.next}`);
   if (s.growth.note) lines.push(`  ${s.growth.note}. Without a class: ${s.growth.channelsWithoutAClass.join(', ')}`);
-  lines.push('', `Waiting for you (${s.approvals.length}):`);
+  lines.push('', `Waiting for you (${s.approvals.length + s.toTry.length}):`);
   for (const a of s.approvals) {
     lines.push(`  ${a.id}  ${a.type.padEnd(10)} ${a.summary}  (${a.requestedBy})`);
     for (const r of a.reasons) lines.push(`      · ${r}`);
     if (a.type === 'made') lines.push(`      · ${READ(a.subject)}`);
   }
-  if (!s.approvals.length) lines.push('  nothing');
+  for (const t of s.toTry) lines.push(`  ${t.made}  try once   “${t.title}”`, `      · Measure ${t.measure.what}, before and after. It has to go ${ruleText(t.measure)}.`, `      · ${READ(t.made)}. Then: harness made tried ${t.made} --before <number> --after <number>`);
+  if (!s.approvals.length && !s.toTry.length) lines.push('  nothing');
   const t = s.team;
   lines.push('', `The team: level ${t.level} ${t.name}${t.cappedByOwner ? ` (capped by you; it earned ${t.earned})` : t.cap != null ? ` (cap ${t.cap})` : ''}. ${t.record.resolved} answers scored, skill ${skill(t.record.skill)}. Alone: ${t.limits.dailySpend} ${t.limits.currency} a day${t.limits.launchAlone ? ', launches' : ''}${t.limits.changePvesBelowBusinessAlone ? ', tightens PvEs below the business one' : ''}${!t.limits.dailySpend && !t.limits.launchAlone ? ': everything waits for you' : ''}.`);
   if (t.next) lines.push(`  Next level, ${t.next.name}: ${t.next.needs}.`);
@@ -128,8 +139,8 @@ function statusText(s) {
 }
 
 const READ = id => `Read it: harness made ${id}`;
-const STEP_STATE = { done: 'done', now: 'now', waiting: 'waits for your yes', running: 'running', later: 'later', beside: 'beside the others' };
-const MADE_STATE = { waiting: 'waits for your yes', in_use: 'in use', sent_back: 'being made again', replaced: 'replaced', dropped: 'put aside' };
+const STEP_STATE = { done: 'done', now: 'now', waiting: 'waits for your yes', trying: 'you try it once', running: 'running', later: 'later', beside: 'beside the others' };
+const MADE_STATE = { waiting: 'waits for your yes', trying: 'you try it once', in_use: 'in use', failed: 'tried, and dropped', sent_back: 'being made again', replaced: 'replaced', dropped: 'put aside' };
 
 /** The steps in the owner's order, with where each is and how it is done. */
 function workflowText(v) {
@@ -153,12 +164,36 @@ function libraryText(steps, sets) {
     '', 'harness workflow add <step>, or harness workflow use <workflow>'].join('\n');
 }
 
+const TRY = m => `Try it once: measure ${m.sheet.measure.what}, before and after. It has to go ${ruleText(m.sheet.measure)}. Then: harness made tried ${m.id} --before <number> --after <number>`;
 const madeLine = m => `${m.id.padEnd(8)} ${m.name}: “${m.title}”  ${MADE_STATE[m.status] || m.status}${m.by === OWNER ? ', written by you' : ''}`;
 /** What was made, as text the owner can change in an editor and hand back with made write. */
-const madeMarkdown = m => [`# ${m.title}`, ...m.parts.map(p => `## ${p.name}\n\n${p.text}`)].join('\n\n') + '\n';
+const madeMarkdown = m => [`# ${m.title}`, ...m.parts.map(p => `## ${p.name}\n\n${p.text}`), ...(m.sheet ? [`## ${SHEET}\n\n${sheetMarkdown(m.sheet)}`] : [])].join('\n\n') + '\n';
+
+/* The test sheet of an idea in such a file: a line for each thing. */
+const SHEET = 'Test sheet';
+const sheetMarkdown = s => [
+  `- way: ${s.way}`, `- runs on: ${s.uses.join(', ')}`, `- before: ${s.before}`, `- after: ${s.after}`, `- minutes: ${s.minutes}`,
+  `- measure: ${s.measure.what}`, `- it holds from: ${s.measure.least}${s.measure.percent ? '%' : ''} ${s.measure.better}`,
+  ...s.costs.map(c => `- later cost: ${c.what} | ${c.amount == null ? 'unknown' : c.amount} | ${EVERY[c.every]}`),
+].join('\n');
+function readSheet(text) {
+  const lines = text.split('\n').map(l => /^\s*[-*]\s*([a-z ]+?)\s*:\s*(.*?)\s*$/i.exec(l)).filter(Boolean).map(([, k, v]) => [k.toLowerCase(), v]);
+  const get = k => (lines.find(x => x[0] === k) || [])[1];
+  const rule = /^([\d.]+)\s*(%)?\s*(\w+)/.exec(get('it holds from') || '') || [];
+  return {
+    way: get('way'), uses: (get('runs on') || '').split(',').map(x => x.trim()).filter(Boolean), before: get('before'), after: get('after'), minutes: Number(get('minutes')),
+    measure: { what: get('measure'), least: Number(rule[1]), percent: !!rule[2], better: rule[3] },
+    costs: lines.filter(x => x[0] === 'later cost').map(([, v]) => {
+      const [what, amount = 'unknown', every = 'once'] = v.split('|').map(x => x.trim());
+      return { what, amount: /^unknown$/i.test(amount) ? null : amount, every: Object.keys(EVERY).find(k => EVERY[k] === every) || every };
+    }),
+  };
+}
+
 /** The owner's own version, read back: a title, and a heading for each part. A heading that names no part
     is text. */
-function readMade(text, names) {
+function readMade(text, step) {
+  const names = [...step.parts, ...(step.sheet ? [SHEET] : [])];
   const out = { title: '', parts: [] };
   for (const line of text.replace(/^\uFEFF/, '').split(/\r?\n/)) {
     const title = /^#\s+(.+)/.exec(line), part = /^##\s+(.+?)\s*$/.exec(line);
@@ -168,7 +203,26 @@ function readMade(text, names) {
     else if (out.parts.length) out.parts[out.parts.length - 1].text += `${line}\n`;
   }
   if (names.length === 1 && !out.parts.length) out.parts.push({ name: names[0], text: text.replace(/^#\s+.+/m, '').trim() });
+  const at = step.sheet ? out.parts.findIndex(p => p.name === SHEET) : -1;
+  if (at >= 0) out.sheet = readSheet(out.parts.splice(at, 1)[0].text);
   return out;
+}
+
+/** The leverage map, or one of its three ways. */
+function leverageText(only) {
+  const ways = Object.entries(WAYS).filter(([id]) => !only || id === only);
+  const w = 24;
+  return [
+    ...(only ? [] : ['The leverage map', SEARCH, `A good first test: ${low(USEFUL_TEST)}`, '']),
+    ...ways.flatMap(([id, x]) => [
+      `${x.name} (${id}): ${low(x.line)}`, `  ${x.what} ${x.look}`, '', '  There already:',
+      ...SOURCES.filter(s => s.way === id).map(s => `    ${s.name.padEnd(w)} ${s.gives}${s.equipment ? ' (may take equipment)' : ''}`), '', '  Changes to get good at:',
+      ...CHANGES.filter(c => c.way === id).flatMap(c => [`    ${`${c.before} → ${c.after}`}, for: ${low(c.who)}`, `      First test: ${c.test}`, `      Measure: ${c.measure}`]), '', '  Where else:',
+      ...PROCESSES.filter(p => p.way === id).map(p => `    ${p.name.padEnd(w)} ${p.before} → ${p.after}. ${p.ask}`), '',
+    ]),
+    ...(only ? [] : ['What still costs something:', ...PAID.map(p => `    ${p.what}: ${low(p.costs)}`), '', `${EXAMPLE.title}: ${EXAMPLE.text}`, '']),
+    'To start from it: harness workflow use zero, or harness workflow add leverage',
+  ].join('\n');
 }
 
 /** The team's seats: how many the budget pays for, who waits, and what is free. */
@@ -332,6 +386,7 @@ export async function run(argv) {
       source: { type: 'string' }, provides: { type: 'string' }, days: { type: 'string' },
       out: { type: 'string' }, agent: { type: 'string' }, force: { type: 'boolean' }, limit: { type: 'string' },
       catalog: { type: 'boolean' },
+      before: { type: 'string' }, after: { type: 'string' }, minutes: { type: 'string' },
       at: { type: 'string' }, task: { type: 'string' }, parts: { type: 'string' }, repeat: { type: 'string' }, ask: { type: 'string' }, seen: { type: 'string' },
       help: { type: 'boolean', short: 'h' },
     },
@@ -352,6 +407,12 @@ export async function run(argv) {
       const ws = h.init(OWNER, { name: o.name });
       say(`Created ${file} for "${ws.name}".\nNext: harness agent add <id> --model <label>, then harness pve import <file.md> --id business`);
     } finally { h.close(); }
+    return 0;
+  }
+  /* The map is for whoever has no idea yet, so it needs no workspace. */
+  if (cmd === 'leverage') {
+    if (rest[0] && !(rest[0] in WAYS)) throw new HarnessError('invalid', `harness leverage [${Object.keys(WAYS).join('|')}]`);
+    show(o.json ? { question: SEARCH, ways: WAYS, sources: SOURCES, changes: CHANGES, processes: PROCESSES, paid: PAID, example: EXAMPLE } : leverageText(rest[0]), o.json);
     return 0;
   }
   if (!fs.existsSync(file)) throw new HarnessError('not_found', `No workspace at ${file}. Run "harness init" first, or pass --db.`);
@@ -450,20 +511,23 @@ export async function run(argv) {
         break;
       }
       case 'made': {
-        const one = id => { if (!id) throw new HarnessError('invalid', 'harness made <id> | use <id> | back <id> --note "…" | drop <id> | export <id> --out file.md | write <step> <file.md>'); return id; };
+        const one = id => { if (!id) throw new HarnessError('invalid', 'harness made <id> | use <id> | tried <id> --before 40 --after 31 | skip <id> | back <id> --note "…" | drop <id> | export <id> --out file.md | write <step> <file.md>'); return id; };
         if (a === 'list' || !a) {
-          const list = a ? h.made.list() : [...h.made.list({ status: 'waiting' }), ...h.made.inUse()];
+          const list = a ? h.made.list() : [...h.made.list({ status: 'waiting' }), ...h.made.list({ status: 'trying' }), ...h.made.inUse()];
           show(o.json ? list : list.map(madeLine).join('\n') || 'Nothing yet. The steps of the workflow that make something: harness workflow', o.json);
         } else if (a === 'export') {
           const md = madeMarkdown(h.made.get(one(b)));
           if (o.out) { fs.writeFileSync(o.out, md); say(`Wrote ${o.out}. Change it, and then: harness made write ${h.made.get(b).step} ${o.out}`); } else process.stdout.write(md);
-        } else if (['use', 'back', 'drop', 'write'].includes(a)) {
+        } else if (['use', 'tried', 'skip', 'back', 'drop', 'write'].includes(a)) {
+          /* What was measured, as numbers: anything else is refused, and so is a missing one. */
+          const n = x => { if (o[x] == null) return undefined; if (!String(o[x]).trim() || !Number.isFinite(Number(o[x]))) throw new HarnessError('invalid', `--${x} is a number.`); return Number(o[x]); };
           const m = a === 'use' ? h.made.use(OWNER, one(b)) : a === 'back' ? h.made.back(OWNER, one(b), o.note) : a === 'drop' ? h.made.drop(OWNER, one(b))
-            : h.made.save(OWNER, one(b), readMade(fs.readFileSync(one(c), 'utf8'), h.made.stepOf(b).parts));
-          show(o.json ? m : madeLine(m), o.json);
+            : a === 'tried' ? h.made.tried(OWNER, one(b), { before: n('before'), after: n('after'), minutes: n('minutes'), note: o.note }) : a === 'skip' ? h.made.skip(OWNER, one(b))
+              : h.made.save(OWNER, one(b), readMade(fs.readFileSync(one(c), 'utf8'), h.made.stepOf(b)));
+          show(o.json ? m : `${madeLine(m)}${a === 'tried' ? `\n${trialText(m, { you: true })}` : m.status === 'trying' ? `\n${TRY(m)}` : ''}`, o.json);
         } else {
           const m = h.made.get(a === 'show' ? one(b) : a);
-          show(o.json ? m : `${madeLine(m)}${m.serves.length ? `\nServes ${m.serves.join(', ')}` : ''}${m.note ? `\nYou asked: ${m.note}` : ''}\n\n${h.made.text(m.id)}`, o.json);
+          show(o.json ? m : `${madeLine(m)}${m.serves.length ? `\nServes ${m.serves.join(', ')}` : ''}${m.note ? `\nYou asked: ${m.note}` : ''}${m.status === 'trying' ? `\n${TRY(m)}` : ''}\n\n${h.made.text(m.id, { you: true })}`, o.json);
         }
         break;
       }

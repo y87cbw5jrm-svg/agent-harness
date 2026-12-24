@@ -5,9 +5,15 @@
 
    A step can wait for the owner's yes. The owner then uses what was made, changes it, or sends it back
    with what should be different, and that answer scores the team's forecast. The owner can do the same
-   later with anything that is in use already, but then there is no forecast to score. */
+   later with anything that is in use already, but then there is no forecast to score.
+
+   An idea from the leverage map (leverage.js) is tried before it is used. After the owner's yes, the owner
+   does its test once, for free, and fills in what was measured. What was agreed beforehand decides: the
+   idea holds and the team builds on it, or it is dropped and the team looks for another with what it
+   learned. That outcome scores the team's forecast, so here too only the real world counts. */
 import { need, clean, list, dayOf, OWNER, SYSTEM, TEAM } from './util.js';
 import { checkCopy } from './rules.js';
+import { checkSheet, judge, sheetLines, trialText } from './leverage.js';
 
 const DAY = 86400000;
 /** The longest a part may be, in characters. */
@@ -40,14 +46,16 @@ export class Made {
     return this.list({ status: 'in_use' }).sort((a, b) => place(a) - place(b));
   }
 
-  /** Whether a step has something to make now: { due, why } or { waiting }, and what it made last. Something
-      new is due after every test, or a week after the last one came into use, when the step says so. early:
-      it needs a test that has ended, and there is none yet. */
+  /** Whether a step has something to make now: { due, why }, { waiting } for the owner's yes or { trying }
+      while the owner tries it, and what it made last. Something new is due after every test, or a week after
+      the last one came into use, when the step says so, and when an idea didn't hold. early: it needs a test
+      that has ended, and there is none yet. */
   state(step, rounds = this.h.workflow.rounds()) {
     const last = this.latest(step.id);
     if (!last) return step.needsTest && !rounds ? { due: false, early: true } : { due: true, why: 'new' };
     if (last.status === 'waiting') return { due: false, waiting: last.id, made: last.id };
-    if (last.status === 'sent_back') return { due: true, why: 'sent_back', made: last.id };
+    if (last.status === 'trying') return { due: false, trying: last.id, made: last.id };
+    if (last.status === 'sent_back' || last.status === 'failed') return { due: true, why: last.status, made: last.id };
     if (step.repeat === 'round') {
       const due = this.h.workflow.has('test') && last.round < rounds;
       return { due, made: last.id, ...(due ? { why: 'again' } : {}) };
@@ -61,19 +69,20 @@ export class Made {
   }
 
   /** An agent's version is its draft in the team's meeting on the step: the team's pick counts. The owner's
-      own is in use at once. */
+      own is in use at once, and an idea of the owner's own is tried first, unless its test was done already. */
   save(actor, step, input = {}) {
     this.h.requireActor(actor);
     if (actor !== OWNER) return this.h.meeting.submit(actor, 'make', clean(step, 40), input);
     return this.h.store.tx(() => {
       const s = this.stepOf(step);
       const last = this.latest(s.id);
-      const d = this.check({ serves: last ? last.serves : [], ...input }, s, { owner: true });
+      const d = this.check({ serves: last ? last.serves : [], ...input, sheet: input.sheet || (last && last.sheet) }, s, { owner: true });
       const open = this.h.meeting.openOn('make', s.id);
       if (open) this.h.meeting.void(SYSTEM, open.id, 'The owner made it, so the team doesn’t have to.', { changed: true });
-      if (last && last.status === 'waiting') this.settle(last, false, 'The owner changed it.', 'replaced');
+      if (last && ['waiting', 'trying'].includes(last.status)) this.settle(last, false, 'The owner changed it.', 'replaced');
       const m = this.insert(d, s, OWNER);
-      return this.putInUse(m, OWNER);
+      const tested = last && last.status === 'in_use' && last.trial && JSON.stringify(last.sheet.measure) === JSON.stringify(m.sheet.measure);
+      return tested ? this.putInUse(this.update(m, { trial: last.trial }), OWNER) : this.accept(m, s, OWNER);
     });
   }
 
@@ -109,7 +118,7 @@ export class Made {
       const wrong = checkCopy([title, ...parts.map(p => p.text)].join('\n'));
       need(!wrong.length, wrong.join(' '));
     }
-    return { title, parts, serves };
+    return { title, parts, serves, ...(s.sheet ? { sheet: checkSheet(input.sheet, parts, { owner }) } : {}) };
   }
 
   insert(d, s, by) {
@@ -127,6 +136,13 @@ export class Made {
     return next;
   }
 
+  /** What happens after the yes: the team works from it, or, with an idea, the owner tries it first. */
+  accept(m, s, by) {
+    if (!s.sheet) return this.putInUse(m, by);
+    this.h.log(by, 'made.trying', m.id, { step: m.step, name: m.name });
+    return this.update(m, { status: 'trying', yesAt: this.h.now() });
+  }
+
   /** From now on the team works from this one, and the one before it has had its time. */
   putInUse(m, by) {
     for (const old of this.list({ step: m.step, status: 'in_use' })) if (old.id !== m.id) this.update(old, { status: 'replaced', replacedAt: this.h.now() });
@@ -141,12 +157,12 @@ export class Made {
     need(s, 'The owner took this step out of the workflow.', 'conflict');
     const m = this.insert(d, s, TEAM);
     if (!s.ask) {
-      this.putInUse(m, TEAM);
-      return { kind: 'made', id: m.id, note: `${m.id}, “${m.title}”, is in use.` };
+      this.accept(m, s, TEAM);
+      return { kind: 'made', id: m.id, note: s.sheet ? `The owner tries ${m.id}, “${m.title}”, once.` : `${m.id}, “${m.title}”, is in use.` };
     }
     const approval = this.h.approvals.request(TEAM, {
-      type: 'made', subject: m.id, summary: `Use “${m.title}” (${s.name})`,
-      reasons: [`“${s.name}” waits for your yes before the team works from it.`],
+      type: 'made', subject: m.id, summary: s.sheet ? `Try “${m.title}” once, at no cost (${s.name})` : `Use “${m.title}” (${s.name})`,
+      reasons: [s.sheet ? `You try it once before the team builds on it: about ${m.sheet.minutes} minutes of your time, and no money.` : `“${s.name}” waits for your yes before the team works from it.`],
     });
     this.update(m, { status: 'waiting', approval: approval.id });
     return { kind: 'made', id: m.id, waiting: approval.id, note: `${m.id}, “${m.title}”, waits for the owner’s yes.` };
@@ -157,13 +173,17 @@ export class Made {
     const s = this.h.workflow.step(stepId);
     need(s && s.type === 'make', `"${stepId}" isn't a step the team makes something in now.`, 'not_found');
     const last = this.latest(s.id);
+    const before = !last ? ''
+      : last.status === 'sent_back' ? `The owner sent ${last.id} back: ${last.note}`
+        : last.status === 'failed' ? `The last idea, ${last.id}, “${last.title}”, was tried and dropped. ${trialText(last)} Find another, with what that test showed.`
+          : s.sheet ? `The last idea is ${last.id}, “${last.title}”. Find another change, or a better way to make that one.` : `The last one is ${last.id}: make it better with what is known now.`;
     return {
-      question: `What does the team make in “${s.name}”?`,
+      question: s.sheet ? 'Which change does the owner try first, at no cost?' : `What does the team make in “${s.name}”?`,
       context: [
-        s.task, `Its parts: ${s.parts.join('; ')}.`,
-        last ? (last.status === 'sent_back' ? `The owner sent ${last.id} back: ${last.note}` : `The last one is ${last.id}: make it better with what is known now.`) : '',
+        s.task, `Its parts: ${s.parts.join('; ')}.`, before,
         s.seen ? 'Customers will read it: no urgency or scarcity, and no shaming.' : '',
-        s.ask ? 'It waits for the owner’s yes before the team works from it.' : '',
+        s.ask ? `It waits for the owner’s yes before ${s.sheet ? 'the owner tries it' : 'the team works from it'}.` : '',
+        s.sheet ? 'What the owner measures decides whether the team builds on it.' : '',
       ].filter(Boolean).join(' '),
     };
   }
@@ -175,7 +195,7 @@ export class Made {
     const m = this.get(id);
     need(m.status === 'waiting', `${id} doesn’t wait for a yes.`, 'conflict');
     this.answered(id, true, `The owner uses ${id} as it is.`);
-    return this.putInUse(m, OWNER);
+    return this.accept(m, this.stepOf(m.step), OWNER);
   }
 
   /** The owner's no, through the approval, with what should be different: the team makes it again. */
@@ -184,6 +204,7 @@ export class Made {
     need(m.status === 'waiting', `${id} doesn’t wait for a yes.`, 'conflict');
     need(note, 'Say what should be different, so the team can make it again.');
     this.answered(id, false, `The owner sent ${id} back: ${note}`);
+    this.untried(id, `The owner sent ${id} back before trying it.`);
     return this.update(m, { status: 'sent_back', note, endedAt: this.h.now() });
   }
 
@@ -191,19 +212,48 @@ export class Made {
   use(actor, id) {
     this.h.requireOwner(actor, 'Only the owner says yes to what the team made.');
     const m = this.get(id);
-    need(m.status === 'waiting', m.status === 'in_use' ? `${id} is in use already.` : `${id} doesn’t wait for a yes.`, 'conflict');
+    need(m.status === 'waiting', m.status === 'in_use' ? `${id} is in use already.` : m.status === 'trying' ? `You said yes to ${id} already: try it once, and fill in what you measured.` : `${id} doesn’t wait for a yes.`, 'conflict');
     this.h.approvals.decide(OWNER, m.approval, 'approve');
     return this.get(id);
   }
 
-  /** The owner wants it made again, and says what should be different: something that waits for a yes,
-      something in use, or something the owner put aside. */
+  /** The owner tried an idea once: before and after are what was measured, minutes the time it took. What was
+      agreed before the test decides. The idea holds, and the team builds on it, or it is dropped, and the
+      team looks for another. Either way the team's forecast is scored. */
+  tried(actor, id, { before, after, minutes = null, note } = {}) {
+    this.h.requireOwner(actor, 'Only the owner says what the test showed: it was done in the real world.');
+    return this.h.store.tx(() => {
+      const m = this.get(id);
+      need(m.status === 'trying', m.status === 'waiting' ? `Say yes to ${id} first, and then try it.` : `${id} isn’t being tried now.`, 'conflict');
+      const { held, text } = judge(m.sheet.measure, before, after);
+      need(minutes === null || (typeof minutes === 'number' && Number.isFinite(minutes) && minutes >= 0), 'The time it took is a number of minutes.');
+      const done = this.update(m, { trial: { before, after, minutes, note: clean(note, 1000), held, at: this.h.now() } });
+      for (const r of this.h.meeting.linkedTo('trial', id)) this.h.meeting.resolve(SYSTEM, r.id, held, { note: text });
+      this.h.log(OWNER, 'made.tried', id, { step: m.step, name: m.name, held, before, after });
+      return held ? this.putInUse(done, OWNER) : this.update(done, { status: 'failed', endedAt: this.h.now() });
+    });
+  }
+
+  /** The owner goes on without the test: the team builds on the idea as it is, and nothing is scored. */
+  skip(actor, id) {
+    this.h.requireOwner(actor, 'Only the owner goes on without the test.');
+    return this.h.store.tx(() => {
+      const m = this.get(id);
+      need(m.status === 'trying', `${id} isn’t being tried now.`, 'conflict');
+      this.untried(id, 'The owner went on without the test, so nothing answers this forecast.');
+      this.h.log(OWNER, 'made.skipped', id, { step: m.step, name: m.name });
+      return this.putInUse(this.update(m, { trial: { skipped: true, at: this.h.now() } }), OWNER);
+    });
+  }
+
+  /** The owner wants it made again, and says what should be different: something that waits for a yes or is
+      being tried, something in use, or something the owner put aside. */
   back(actor, id, note) {
     this.h.requireOwner(actor, 'Only the owner sends back what the team made.');
     const m = this.get(id);
     note = clean(note, 1000);
     const last = this.latest(m.step).id === id;
-    need(['waiting', 'in_use'].includes(m.status) || (m.status === 'dropped' && last), last ? `The team is making ${id} again already.` : `There is something newer than ${id}.`, 'conflict');
+    need(['waiting', 'trying', 'in_use'].includes(m.status) || (m.status === 'dropped' && last), last ? `The team is making ${id} again already.` : `There is something newer than ${id}.`, 'conflict');
     need(this.h.workflow.has(m.step), `“${m.name}” isn’t in the workflow, so nobody would make it again. Plug the step in first.`, 'conflict');
     need(note, 'Say what should be different, so the team can make it again.');
     if (m.status === 'waiting') {
@@ -212,6 +262,7 @@ export class Made {
     }
     return this.h.store.tx(() => {
       this.h.log(OWNER, 'made.sent_back', id, { step: m.step, name: m.name, note });
+      this.untried(id, `The owner sent ${id} back before trying it.`);
       return this.update(m, { status: 'sent_back', note, endedAt: this.h.now() });
     });
   }
@@ -221,18 +272,19 @@ export class Made {
     this.h.requireOwner(actor, 'Only the owner puts aside what the team made.');
     return this.h.store.tx(() => {
       const m = this.get(id);
-      need(['waiting', 'in_use'].includes(m.status), `${id} isn’t in use, and doesn’t wait for a yes.`, 'conflict');
+      need(['waiting', 'trying', 'in_use'].includes(m.status), `${id} isn’t in use, and doesn’t wait for a yes.`, 'conflict');
       this.h.log(OWNER, 'made.dropped', id, { step: m.step, name: m.name });
-      if (m.status === 'waiting') return this.settle(m, false, 'The owner doesn’t use it.', 'dropped');
+      if (m.status !== 'in_use') return this.settle(m, false, 'The owner doesn’t use it.', 'dropped');
       return this.update(m, { status: 'dropped', endedAt: this.h.now() });
     });
   }
 
-  /** What waited for a yes gets another answer than yes or no: its approval closes, and the team's forecast
-      that the owner would use it as it is didn't come true. */
+  /** What waited for a yes, or was being tried, gets another answer: its approval closes, and the team's
+      forecast that the owner would use it as it is didn't come true. */
   settle(m, yes, note, status) {
-    this.h.approvals.withdraw(m.approval, note);
+    if (m.status === 'waiting') this.h.approvals.withdraw(m.approval, note);
     this.answered(m.id, yes, note);
+    this.untried(m.id, note);
     return this.update(m, { status, endedAt: this.h.now() });
   }
 
@@ -240,9 +292,15 @@ export class Made {
     for (const r of this.h.meeting.linkedTo('made', id)) this.h.meeting.resolve(SYSTEM, r.id, yes, { note });
   }
 
+  /** An idea that is never tried leaves the forecast on its test without an answer. */
+  untried(id, note) {
+    for (const r of this.h.meeting.linkedTo('trial', id)) this.h.meeting.void(SYSTEM, r.id, note);
+  }
+
   /** One made thing as text, for whoever reads it or hands it on. */
-  text(id) {
+  text(id, { you = false } = {}) {
     const m = this.get(id);
-    return [m.title, ...m.parts.map(p => (m.parts.length > 1 ? `${p.name}\n${p.text}` : p.text))].join('\n\n');
+    const sheet = sheetLines(m, this.h.policy().currency, { you }).map(([what, text]) => `${what}: ${text}`).join('\n');
+    return [m.title, ...(sheet ? [sheet] : []), ...m.parts.map(p => (m.parts.length > 1 ? `${p.name}\n${p.text}` : p.text))].join('\n\n');
   }
 }

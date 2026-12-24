@@ -131,11 +131,12 @@ export class Harness {
     this.meeting.on('make', {
       question: step => this.made.forMeeting(step),
       check: (input, step) => this.made.check(input, step),
-      summary: d => `${d.title}: ${d.parts.map(p => p.text).join(' ')}`,
-      forecast: () => 'The chance that the owner uses it without changes',
+      summary: d => `${d.title}: ${d.sheet ? `${d.sheet.before} → ${d.sheet.after}. ` : ''}${d.parts.map(p => p.text).join(' ')}`,
+      /* An idea with a test sheet is tried in the real world, and that answers its forecast. */
+      forecast: d => (d.sheet ? 'The chance that the first test shows it helps' : 'The chance that the owner uses it without changes'),
       adopt: (d, round) => this.made.adopt(d, round.work.subject),
-      link: work => (work.waiting ? { made: work.id } : null),
-      never: work => (work.waiting ? null : 'This step doesn’t wait for the owner’s yes, so nothing answers this forecast.'),
+      link: (work, d) => (d.sheet ? { trial: work.id } : work.waiting ? { made: work.id } : null),
+      never: (work, d) => (d.sheet || work.waiting ? null : 'This step doesn’t wait for the owner’s yes, so nothing answers this forecast.'),
     });
 
     this.approvals.on('spend', {
@@ -244,6 +245,7 @@ export class Harness {
     const currency = this.policy().currency;
     const why = !budget
       ? `There is no business budget in the PvE (a daily_spend limit), so the team has its smallest size: ${plural(size, 'agent')}.`
+      : budget.limit === 0 ? `The business spends nothing (${budget.ref}), so the team has its smallest size: ${plural(size, 'agent')}.`
       : `The business budget of ${budget.limit} ${currency} a day (${budget.ref}) pays for ${plural(pays, 'agent')}, one for every ${perAgent} ${currency}${
         pays < min ? `; a team has at least ${min}` : pays > max ? `; a team has at most ${max}` : ''}.`;
     return { size, perAgent, min, max, budget, currency, why };
@@ -417,6 +419,7 @@ export class Harness {
         team: this.autonomy.team(),
         agents: this.agents().map(a => (a.status === 'active' ? { ...this.autonomy.level(a.id), status: a.status } : { agent: a.id, status: a.status })),
         meetings,
+        toTry: this.made.list({ status: 'trying' }).map(m => ({ made: m.id, title: m.title, measure: m.sheet.measure, next: `When you have tried it: harness made tried ${m.id} --before <number> --after <number>` })),
         toScore: this.meeting.toScore()
           .map(r => ({ meeting: r.id, question: r.question, next: `When you know the answer: harness resolve ${r.id} yes|no` })),
       };

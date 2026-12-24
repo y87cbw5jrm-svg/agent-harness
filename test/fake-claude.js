@@ -17,6 +17,9 @@
    - urgentStep: what ana makes for a step first pushes with false urgency, so the harness refuses it and
      the app asks again.
    - passMake: n: everyone passes in the first n meetings on something to make.
+   - paidTest: the first test ana makes for an idea from the leverage map costs money, so the harness
+     refuses it and the app asks again.
+   - paidIdeas: n: of the ideas for an owner without one, the first n have a test that costs money.
    - wordy: names and sentences as long as a real model tends to write them.
    - wait: the days before it is clear whether someone pays, in every test design. */
 const text = input => (Array.isArray(input) ? input.map(t => t.content).join('\n\n') : String(input));
@@ -131,16 +134,43 @@ const PARTS = {
   'Where we were wrong': 'We thought the price would matter more. Nobody who left named it.',
   'What we do differently now': 'We show a finished example before we ask for anything.',
   'What to try next': 'The reminder on Sunday, because people who miss it don’t come back.',
+  'What happens today': 'Most shopping lists are in the order people think of things, so they walk back and forth through the shop.',
+  'What becomes possible': 'The same groceries in one walk through the shop, without going back for anything.',
+  'Who needs it, and where they are stuck': 'Parents who shop after work with a child along. They lose the most time at the end, looking for what they forgot.',
+  'What already does the work, for free': 'The shop keeps its shelves in the same order, and people write a list anyway. Only the order of the list changes.',
+  'The first test, at no cost': 'Shop twice with the same ten things: once with the list as you wrote it, and once with it in the order of the shop. Time both.',
+  'Whose permission or equipment it needs': 'Nobody’s. You need a phone with a clock.',
+  'Who would pay to repeat it, and on what terms': 'Families who plan their meals already, as a part of the planner they pay for every month.',
 };
 
-function made(t, me, urgent) {
+/* The test sheet of an idea: cas looks in another direction. */
+const sheetOf = me => (me === 'cas'
+  ? { way: 'coordinate', uses: ['interest'], before: 'Everyone shops alone', after: 'One shop for the street', minutes: 90, measure: { what: 'trips to the shop in one week', better: 'less', least: 2, percent: false }, costs: [] }
+  : { way: 'inform', uses: ['knowledge', 'time'], before: 'A list in any order', after: 'One walk through the shop', minutes: 60, measure: { what: 'minutes in the shop for the same ten things', better: 'less', least: '15%' }, costs: [{ what: 'A map of every shop', amount: null, every: 'month' }, { what: 'Someone who keeps the maps right', amount: 200, every: 'month' }] });
+
+/* Ideas for an owner without one, from the changes on the leverage map. */
+const idea = (title, before, after, more) => ({
+  title, way: 'inform', uses: ['knowledge', 'time'], before, after, who: 'Small warehouses with one crane. The crane is the bottleneck on busy days.', free: 'The crane, the crew and the list of orders are there every day.',
+  test: 'Take the list of ten past orders. Play them out on paper in the old order and in a better one, and count the moves.', minutes: 60,
+  measure: { what: 'crane moves for the same ten orders', better: 'less', least: 10, percent: true }, costs: [{ what: 'A tool that keeps the order up to date', amount: null, every: 'month' }],
+  idea: `I help small warehouses go from ${before.toLowerCase()} to ${after.toLowerCase()}. They keep their crane and their crew, and only the order changes.`, ...more,
+});
+const IDEAS = [
+  idea('Fewer moves for the crane', 'Poor sequencing', 'Fewer moves'),
+  idea('One route for the street', 'Scattered rides', 'One shared ride', { way: 'coordinate', uses: ['interest'], costs: [] }),
+  idea('Offcuts for makers', 'Leftover wood', 'Usable stock', { way: 'redirect', uses: ['waste'], costs: [{ what: 'A van', amount: 35, every: 'day' }, { what: 'A place to keep the wood', amount: 60, every: 'month' }] }),
+];
+const MORE_IDEAS = [idea('Shifts that fit', 'Gaps in the week', 'Full shifts', { way: 'coordinate', uses: ['interest'] }), idea('The question behind the form', 'Mixed forms', 'Routed cases')];
+
+function made(t, me, urgent, paid) {
   const name = /Task: make your own version of “([^”]+)”/.exec(t)[1];
   const parts = [...t.matchAll(/\{"name": ("(?:[^"\\]|\\.)*"), "text": "\.\.\."\}/g)].map(m => JSON.parse(m[1]));
   const text = p => (me === 'cas' ? (PARTS[p] || `${p}.`).split(/(?<=[.!?]) /)[0] : PARTS[p] || `${p}: as the owner asked.`);
-  const title = { 'Your customers': 'Two busy parents', 'The offer': 'Seven dinners, five minutes', 'The page': 'The week, already planned', 'Marketing and sales funnel': 'From a search to every Sunday', 'Content plan': 'Back to school', 'Look back': 'A finished example works' }[name] || name;
+  const title = { 'Your customers': 'Two busy parents', 'The offer': 'Seven dinners, five minutes', 'The page': 'The week, already planned', 'Marketing and sales funnel': 'From a search to every Sunday', 'Content plan': 'Back to school', 'Look back': 'A finished example works', 'The leverage map': 'The list in the order of the shop' }[name] || name;
+  const sheet = t.includes('"sheet": {') ? { sheet: sheetOf(me) } : {};
   return {
-    title: me === 'cas' ? `${title}, in short` : title, serves: ['P1'],
-    parts: parts.map((p, i) => ({ name: p, text: urgent && !i ? `Hurry, only 3 left! ${text(p)}` : text(p) })),
+    title: me === 'cas' ? `${title}, in short` : title, serves: ['P1'], ...sheet,
+    parts: parts.map((p, i) => ({ name: p, text: urgent && !i ? `Hurry, only 3 left! ${text(p)}` : paid && p.startsWith('The first test') ? `Buy a map of the shop for €20. ${text(p)}` : text(p) })),
   };
 }
 
@@ -179,7 +209,7 @@ const LONG_NAMES = { trial: 'families who started a free trial', paid: 'families
 const longer = v => (Array.isArray(v) ? v.map(longer) : v && typeof v === 'object'
   ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === 'metricNames' ? LONG_NAMES : typeof x === 'string' ? x + (MORE[k] || '') : longer(x)])) : v);
 
-export function fakeClaude({ lensMissing = false, passAnalysis = 0, urgentCopy = false, uiKit = false, offKit = false, budget = 150, wordy = false, wait = 0, steps = null, urgentStep = false, passMake = 0 } = {}) {
+export function fakeClaude({ lensMissing = false, passAnalysis = 0, urgentCopy = false, uiKit = false, offKit = false, budget = 150, wordy = false, wait = 0, steps = null, urgentStep = false, passMake = 0, paidTest = false, paidIdeas = 0 } = {}) {
   const ui = uiKit ? { off: offKit } : null;
   const draft = { ...DRAFT, constraints: [{ text: `Advertising costs at most €${budget} a day.`, metric: `daily_spend <= ${budget}` }, ...(uiKit ? [KIT] : [])] };
   let analyses = 0;
@@ -192,6 +222,10 @@ export function fakeClaude({ lensMissing = false, passAnalysis = 0, urgentCopy =
     const me = (t.match(/^You are (\w+)/) || [])[1];
     calls.push(t);
     inputs.push(input);
+    if (t.includes('ideas on the leverage map for someone')) {
+      const list = t.includes('They have seen these already') ? MORE_IDEAS : IDEAS;
+      return { ideas: list.map((x, i) => (i < paidIdeas && !t.includes('refused by the harness') ? { ...x, test: `Put an advertisement of €15 in the paper. ${x.test}` } : x)) };
+    }
     if (t.includes('write its programme of requirements')) {
       /* Turns alternate and end with the owner's, so the owner has spoken once more than Claude. */
       const owner = Array.isArray(input) ? input.filter(x => x.role === 'assistant').length + 1 : 1;
@@ -202,7 +236,7 @@ export function fakeClaude({ lensMissing = false, passAnalysis = 0, urgentCopy =
       const refusedBefore = t.includes('refused by the harness');
       if (!refusedBefore) makeCalls[me] = (makeCalls[me] || 0) + 1;
       if (makeCalls[me] <= passMake) return { pass: true };
-      return made(t, me, urgentStep && me === 'ana' && !refusedBefore);
+      return made(t, me, urgentStep && me === 'ana' && !refusedBefore, paidTest && me === 'ana' && !refusedBefore);
     }
     if (t.includes('Wicked Problems analysis')) {
       const refusedBefore = t.includes('refused by the harness');

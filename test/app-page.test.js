@@ -6,32 +6,10 @@
    APP_SHOTS=<folder> also saves those screens as pictures. */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { open, agreedBusiness, plannedBusiness, shooter, noBrowser } from './browser.js';
-
-/* Nothing an owner reads may look like code: no metric names, ids, comparisons or leaked values. */
-const CODE = /\b[a-z]+_[a-z_]+\b|\b(?:exp|task|round|analysis|finding|growth|made|own|step)-\d+\b|\b(?:draft|remark|estimate)-[0-9a-f]{8}\b|[<>]=|\bbusiness:[A-Z]\d|paid\/trial|\bundefined\b|\bNaN\b|\[object|\bnull\b/;
-async function plainWords(page, where) {
-  const text = await page.locator('body').innerText();
-  assert.doesNotMatch(text, CODE, `${where} reads like code`);
-  return text;
-}
-
-/* Opens a page, runs the steps and closes it. On a failure the screen's text comes with it. */
-async function using(faults, options, steps) {
-  const app = await open(faults, options);
-  try {
-    await steps({ ...app, text: sel => app.page.locator(sel).innerText(), shoot: shooter(app.page), wait: (sel, hasText) => app.page.locator(sel, hasText ? { hasText } : {}).first().waitFor() });
-  } catch (e) {
-    const screen = await app.page.locator('body').innerText().catch(() => '(closed)');
-    throw new Error(`${e.message}\n${(e.stack || '').split('\n').filter(l => l.includes('app-page.test.js')).join('\n')}\n\nOn the screen:\n${screen}\n\nConsole: ${app.problems.join('\n')}`);
-  } finally {
-    await app.close();
-  }
-}
+import { using, plainWords, speed, agreedBusiness, plannedBusiness, noBrowser } from './browser.js';
 
 const cell = (day, version, field) => `[id="n|${day}|exp-1|${version}|${field}"]`;
 const today = page => page.evaluate(() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; });
-const speed = (page, ms) => page.evaluate(x => { window.__delay = x; }, ms);
 
 describe('the app page', { concurrency: 3, skip: noBrowser }, () => {
   it('leads someone with only an idea to a running test: the plan, the team, the yes and the first numbers', () => using(undefined, {}, async ({ page, url, stored, problems, text, shoot, wait }) => {
@@ -47,9 +25,9 @@ describe('the app page', { concurrency: 3, skip: noBrowser }, () => {
     await page.fill('#idea', 'A weekly meal-planning app for busy families. A free trial, then €6 a month.');
     await speed(page, 300);
     await page.click('#start');
-    await wait('#permission', 'choose Allow');
+    await wait('.permission', 'choose Allow');
     await wait('#b-answer-0', 'Busy families, a monthly subscription');
-    assert.equal(await page.locator('#permission').count(), 0);
+    assert.equal(await page.locator('.permission').count(), 0);
     assert.match(await text('#draft'), /The plan so far\s*1 of 5 settled/);
     assert.equal(await page.locator('#b-agree').count(), 0, 'an unfinished plan can’t be agreed on');
     await plainWords(page, 'the first question');
@@ -283,6 +261,7 @@ describe('the app page', { concurrency: 3, skip: noBrowser }, () => {
     assert.match(await text('#where'), /^Waits for you: start “A guided first week”\?$/);
     await plainWords(page, 'the next question');
     await page.click('#tab-tests');
+    assert.deepEqual(await page.locator('[role=tab]').evaluateAll(all => all.map(t => t.getAttribute('aria-selected'))), ['false', 'true', 'false', 'false', 'false']);
     assert.match(await text('#at-exp-1'), /From then on everyone gets version B, “Guided week”\./);
     assert.match(await text('#at-exp-1'), /Version B won\s*A guided first week\s*Version B won: 16\.\d+ paying customers for every 100 trials, against 8\.\d+ for version A\. Profit for every 100 trials/);
     await shoot('result');
@@ -370,7 +349,7 @@ describe('the app page', { concurrency: 3, skip: noBrowser }, () => {
     assert.match(await text('#tab-today'), /^Today\s*1\s*waiting for you$/);
   }));
 
-  it('lets the owner plug the steps together like blocks, and read, change and use what the team makes', () => using(undefined, {}, async ({ page, url, problems, text, shoot, wait }) => {
+  it('lets the owner plug the steps together like blocks, and read, change and use what the team makes', () => using(undefined, {}, async ({ page, url, db, problems, text, shoot, wait }) => {
     const names = () => page.locator('#editor .chain h3').allInnerTexts();
     const plug = async (place, id) => { await page.click(`#b-add-${place}`); await page.click(`#b-plug-${id}`); await page.locator(`#block-${id}.fresh`).waitFor(); };
     await plannedBusiness(page, url);
@@ -436,10 +415,13 @@ describe('the app page', { concurrency: 3, skip: noBrowser }, () => {
     await page.waitForFunction(() => document.activeElement.id === 'b-steps-plan'); /* back at the button that opened them */
     assert.match(await text('#agree-card'), /The steps it takes\s*The offer\s*The page\s*Test with real people\s*Watch for growth\s*Change the steps\s*Until it needs you, that takes about 15 questions/);
 
-    /* The team makes the offer, and asks before anything is done with it. */
+    /* The team makes the offer, and asks before anything is done with it. Also when saving takes long, the
+       page never says at once that the team works on it and that it is there to read. */
     await speed(page, 2);
+    db.slow = 25;
     await page.click('#b-agree');
     await wait('h2', 'Read the offer');
+    db.slow = 0;
     assert.match(await text('#panel'), /Seven dinners, five minutes\s*What you get\s*Seven dinners planned in five minutes[\s\S]*It serves this in your plan: more trial users become paying customers\.\s*The team gives it a chance of 33 in 100 that you use it as it is\./);
     assert.equal(await page.locator('#flow .now').innerText().then(t => t.replace(/\s+/g, ' ')), 'Your turn Read the offer');
     await plainWords(page, 'an offer to read');

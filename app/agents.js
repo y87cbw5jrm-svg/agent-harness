@@ -10,6 +10,8 @@
    most careful answer to each question is the team's.
    What the team works on, and in which order, is the owner's to say: the steps plugged into the workflow
    (src/workflow.js). The agents take the next one that has work, whichever steps those are.
+   An owner without an idea starts from the leverage map (src/leverage.js): Claude looks for changes people
+   need that run on what is there already, each with a first test that costs nothing.
    Every answer from Claude goes through the harness, which checks it with the same rules as the command
    line. An answer it refuses goes back to Claude once, with the reason.
 
@@ -18,7 +20,7 @@
    later. */
 import { Harness, OWNER, SYSTEM, DEFAULT_POLICY } from '../src/harness.js';
 import { MemoryStore } from '../src/store-memory.js';
-import { clean, money, plural, and, HarnessError } from '../src/util.js';
+import { clean, need, money, plural, and, HarnessError } from '../src/util.js';
 import { normalizeDoc, toMarkdown, formatMetric, isRate } from '../src/pve.js';
 import { ENDED, daysText } from '../src/experiments.js';
 import { LENSES } from '../src/lenses.js';
@@ -27,6 +29,7 @@ import { RULES } from '../src/rules.js';
 import { formatKit, parseKit } from '../src/ui.js';
 import { WORK, VOTES, MAX_REMARKS, EVIDENCE_KINDS } from '../src/meeting.js';
 import { LIBRARY, readStep } from '../src/workflow.js';
+import { WAYS, CHANGES, PARTS, MAX_MINUTES, mapText, checkSheet, sheetLines } from '../src/leverage.js';
 
 /* The names agents get, in the order they join: as many as the most seats a team has by default. */
 export const NAMES = ['ana', 'ben', 'cas', 'dex', 'eli', 'fay', 'gus', 'hal', 'ivy', 'jon', 'kai', 'lou'];
@@ -60,17 +63,94 @@ export function saveApp(h, app) {
   h.store.put('app', 'state', { ...app, log: app.log.slice(-200) }, h.now());
 }
 
-/** A new workspace for a business described in the owner's words. */
-export function startBusiness(h, prompt) {
+/** A new workspace for a business described in the owner's words. idea: the one they picked from the
+    leverage map, when their words are about that. */
+export function startBusiness(h, prompt, { idea = null } = {}) {
   const words = clean(prompt, 4000);
   if (!words) throw new Error('Describe the business first.');
   h.init(OWNER, { name: words.split(/[.!?\n]/)[0].slice(0, 80) || 'My business' });
   const app = appState(h);
   app.prompt = words;
   app.turns = [{ role: 'owner', text: words, at: h.now() }];
+  if (idea) app.idea = idea;
   saveApp(h, app);
   return app;
 }
+
+/* ---------- ideas, for an owner without one ---------- */
+
+/* How many ideas Claude gives at a time. */
+const IDEAS = 3;
+
+function ideaPrompt({ picks, words, seen }) {
+  const chosen = picks.map(id => CHANGES.find(c => c.id === id)).filter(Boolean);
+  return [
+    `Task: find ${IDEAS} ideas on the leverage map for someone who wants to start a business and has no idea yet, or only a direction. They start with no money at all. A business makes a change people need, like poor sequencing into fewer moves. It can start for free when something that is there already does the work: energy, effort, attention, knowledge or capacity that costs nothing to use.`,
+    `The map:\n${mapText()}`,
+    chosen.length ? `The changes they would love to get good at: ${chosen.map(c => `${c.before} → ${c.after} (${c.name})`).join('; ')}. Start from these: people do their best work on a change they can’t stop thinking about.` : 'They didn’t pick a change, so give one idea for each of the three ways.',
+    words ? `In their own words: "${words}"` : '',
+    seen.length ? `They have seen these already, so give others: ${seen.join('; ')}.` : '',
+    `Rules:
+- Each idea makes one change for one kind of people, in a process where that change is missing. Say who they are and where they are stuck. The map's own examples are examples: look further, also in other lines of work where the same change helps.
+- Something that is there already does the work. Start with what people know, want and do anyway. Gravity, sun, wind and heat take equipment to catch: only when someone at home has it.
+- The first test costs no money at all. Nobody buys, rents or pays for anything, so it names no amount. One person can do it this week, in at most ${MAX_MINUTES / 60} hours, and somebody can see or measure a benefit before anybody buys anything.
+- measure: one number to count before and after, which way it goes when the idea helps, and the smallest change that counts, so that the result can say no.
+- costs: what it may cost later, only if the test holds. It is shown apart from the test. An amount nobody knows yet is null: never make up a number.
+- People take part because they want to, and know what they take part in. Only public information, or records they may use. Nothing that needs a licence they don't have, and no promises about income.
+- Everyday words and short sentences, for someone reading on a phone. Write in the language of their own words, and in English when they wrote none.`,
+    `Reply with only one JSON object:
+{"ideas": [{"title": "a short name", "way": "inform", "uses": ["knowledge", "time"], "before": "Poor sequencing", "after": "Fewer moves",
+ "who": "who needs it, and where they are stuck, in one sentence", "free": "what does the work already, for free, in one sentence",
+ "test": "the first test, in one or two sentences", "minutes": 60,
+ "measure": {"what": "crane moves for the same ten orders", "better": "less", "least": 10, "percent": true},
+ "costs": [{"what": "a shared planning tool", "amount": null, "every": "month"}],
+ "idea": "the business in two or three sentences, as they would tell it themselves, starting with I"}]}
+${SHEET_RULES}`,
+  ].filter(Boolean).join('\n\n');
+}
+
+/* The fields of a test sheet, for the prompts that ask for one. */
+const SHEET_RULES = `way is ${Object.keys(WAYS).join(', ')}, whichever it mostly is. uses names one to four sources by their id on the map. before and after are a few words each, at most 60 characters. minutes is at most ${MAX_MINUTES}. better is "more" or "less"; percent is true when least is a percentage. every is once, day, week, month or year.`;
+
+/** A test sheet the way a model writes it: numbers as text, a percent sign, costs without an amount. */
+function coerceSheet(raw) {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const m = raw.measure && typeof raw.measure === 'object' ? raw.measure : {};
+  return {
+    ...raw, minutes: Math.round(num(raw.minutes)),
+    measure: { ...m, least: num(m.least), percent: m.percent === true || /%/.test(String(m.least ?? '')) },
+    costs: asItems(raw.costs).map(c => ({ what: c?.what ?? c?.text, amount: c?.amount == null ? null : num(c.amount), every: c?.every })),
+  };
+}
+
+/** One idea, checked with the same rules as the team's own: its test costs nothing. */
+export function readIdea(raw) {
+  const x = raw && typeof raw === 'object' ? raw : {};
+  const part = (name, max, what) => { const text = clean(x[name], max); need(text, `Every idea says ${what}, in "${name}".`); return text; };
+  const idea = {
+    title: part('title', 80, 'what it is called'), who: part('who', 400, 'who needs it and where they are stuck'), free: part('free', 400, 'what does the work already'),
+    test: part('test', 800, 'what the first test is'), idea: part('idea', 1000, 'what the business is, as the owner would tell it'),
+  };
+  return { ...idea, sheet: checkSheet(x.sheet || coerceSheet(x), [{ name: PARTS[4], text: idea.test }]) };
+}
+
+/** Ideas from the leverage map: picks are the changes on it someone would love to get good at, words what
+    they say themselves, seen the titles they have had. One the harness refuses is left out; when that
+    leaves fewer than two, Claude is asked once more. */
+export async function findIdeas(ask, { picks = [], words = '', seen = [] } = {}, ctx = {}) {
+  let tries = 0;
+  return askApply(ask, ideaPrompt({ picks, words: clean(words, 1000), seen: seen.slice(-12).map(t => clean(t, 80)) }), raw => {
+    const good = [], wrong = [];
+    for (const x of asItems(Array.isArray(raw) ? raw : raw?.ideas).slice(0, IDEAS)) {
+      try { good.push(readIdea(x)); } catch (e) { if (!refusable(e)) throw e; wrong.push(e.message); }
+    }
+    need(good.length >= (tries++ ? 1 : 2), wrong[0] || `Give ${IDEAS} ideas.`);
+    return good;
+  }, ctx);
+}
+
+/** The idea someone picked, for the prompts of the interview and the team. */
+const ideaText = (x, currency) => [`“${x.title}”. ${x.idea}`, `Who needs it: ${x.who}`, `What does the work already: ${x.free}`, `The first test: ${x.test}`, ...sheetLines(x, currency).map(([what, text]) => `${what}: ${text}`)].join('\n');
 
 /* ---------- the interview ---------- */
 
@@ -78,11 +158,11 @@ const INTERVIEW = `You help the owner of a business write its programme of requi
 
 The owner is a person with an idea, not a specialist, and probably reads this on a phone. Use everyday words and short sentences in your replies: no jargon, no metric names, no ids. Call the PvE "the plan", and explain any other term you can't avoid.
 
-Interview the owner, one short question at a time, until the PvE is clear enough to agree on; about five questions is usually enough. Ask what matters most first: what they sell and to whom, how people pay and how much, what must never happen (refunds, complaints, dishonest marketing, legal limits), the budget a day (it also decides how many agents work on the business), what to improve first, and the numbers they know today (visitors, trials, buyers a day). Near the end, propose the UI kit the pages are built from. When they don't know, offer a sensible default and say it is one. Once you know what they sell, to whom and at what price, fill in the rest with sensible defaults, say which ones are yours, and let the owner correct them. Never invent facts about their business.
+Interview the owner, one short question at a time, until the PvE is clear enough to agree on; about five questions is usually enough. Ask what matters most first: what they sell and to whom, how people pay and how much, what must never happen (refunds, complaints, dishonest marketing, legal limits), the budget a day (it also decides how many agents work on the business; nothing is a fine answer, because a business can start at no cost), what to improve first, and the numbers they know today (visitors, trials, buyers a day). Near the end, propose the UI kit the pages are built from. When they don't know, offer a sensible default and say it is one. Once you know what they sell, to whom and at what price, fill in the rest with sensible defaults, say which ones are yours, and let the owner correct them. Never invent facts about their business.
 
 The PvE has:
 - requirements: binding. Each has text, a check (how anyone can tell it holds) and, where it can be counted, a metric limit. One of them is that everything customers see works and fits them: they can do what they came for, on the device they use, in words they know.
-- constraints: fixed limits, like the budget or the price. A metric where it is a number.
+- constraints: fixed limits, like the budget or the price. A metric where it is a number. For an owner who starts without money the budget is "daily_spend <= 0", nothing in the plan needs money, and what may cost money later is listed apart, as a line in direction.
 - a UI kit: one constraint, with "ui", names the UI libraries every page customers see is built from. Left to itself, a model designs every page in the same default look; built from real libraries, named in every prompt, the pages look like this business. One foundation (like shadcn/ui, Radix UI or Base UI) or one complete kit (like daisyUI or Mantine), specialists for jobs it lacks (like Sonner for toasts or Lucide for icons) and, if any, libraries for effects with how many a page may use, written like "shadcn/ui, Sonner, Lucide; effects: Magic UI, at most 1 a page". Effects sparingly. Propose one that fits the business and its audience, and say it is a default the owner can change.
 - preferences: what to improve among acceptable results. Each has a metric with a goal. The agents test these.
 - direction: decisions the owner made in this interview, as a question and their answer.
@@ -97,7 +177,7 @@ Write in the owner's language. Keep your reply short: one question, or once the 
 /** What the interview says about the team's steps, while they are Claude's to propose. */
 const STEPS_TEXT = `The team works through steps, like building blocks: the owner plugs them in, takes them out and puts them in another order, now and later. Propose the ones that fit this business in "steps", in order, as few as it needs: every step the team makes something in costs a meeting of the whole team. The steps there are:
 ${LIBRARY.map(s => `- ${s.id}: ${s.name}. ${s.what}`).join('\n')}
-A business that already sells usually needs only understand, test and growth. One that has no offer or page yet usually needs customers, offer and pages before its first test. When the owner asks for something none of these does, add a step in your own words: {"name": "...", "task": "what the team makes in it", "parts": ["what must be in it", "..."], "repeat": "once", "ask": true, "seen": false}. "repeat" is once, round (again after every test) or week; "ask" is true when the owner says yes before the team works from it; "seen" is true when customers will read it. The owner sees the steps beside the plan and can change them there, so don't ask about them.`;
+A business that already sells usually needs only understand, test and growth. One that has no offer or page yet usually needs customers, offer and pages before its first test. An owner who starts without money, or who doesn't know yet what people need, starts with leverage: usually leverage, offer, content, test and growth, and no advertising plan. When the owner asks for something none of these does, add a step in your own words: {"name": "...", "task": "what the team makes in it", "parts": ["what must be in it", "..."], "repeat": "once", "ask": true, "seen": false}. "repeat" is once, round (again after every test) or week; "ask" is true when the owner says yes before the team works from it; "seen" is true when customers will read it. The owner sees the steps beside the plan and can change them there, so don't ask about them.`;
 
 const draftShape = steps => `{"reply": "your next message to the owner", "suggestions": ["an answer to tap", "another"], "ready": false, "language": "English",
  "metricNames": {"trial": "trials", "paid": "paying customers"},${steps ? `
@@ -128,6 +208,7 @@ function interviewInput(h, app) {
     `Reply with only one JSON object:\n${draftShape(steps)}\nAlways send the whole PvE as it stands, improved by the owner's last message. "ready" is true only when it has a deliverable, an audience, a requirement with a check, a budget constraint and a preference with a metric, and the owner hasn't asked for more changes. "language" is the language the owner writes in. "metricNames" says for every metric in the PvE what it counts, as a plural the owner would use, in their language.`,
     `The PvE so far: ${app.draft ? JSON.stringify(app.draft) : 'nothing yet.'}`,
     steps && app.draft ? `The steps so far: ${JSON.stringify(h.workflow.share().steps)}` : '',
+    app.idea && !h.pve.root() ? `The owner found this idea on the leverage map, where a business starts at no cost. Where the owner's own words differ, those count.\n${ideaText(app.idea, h.policy().currency)}\nSo the budget is "daily_spend <= 0" until the owner says otherwise, what it may cost later goes in direction, apart from the start${steps ? ', and the steps start with leverage' : ''}. Don't ask again what the idea already says.` : '',
     app.problems.length ? `The harness can't accept the draft yet: ${app.problems.join(' ')} Fix that in this answer.` : '',
   ].filter(Boolean).join('\n\n');
   const turns = [{ role: 'user', content: head }];
@@ -270,8 +351,8 @@ The owner chose the steps the team works through, in this order: ${order.map(s =
 Write every text for people in ${app.language || 'English'}. Keep texts short: a sentence or two. The owner reads them and is no specialist: use everyday words, the way you would explain it to a friend, without ids, metric names or symbols. Say "paying customers", not paid/trial.`;
 }
 
-/** What the team made in a step: every part, cut to max characters each. */
-const madeText = (m, max = Infinity) => `${m.id} “${m.title}” (${m.name}):\n${m.parts.map(p => `- ${p.name}: ${p.text.length > max ? `${p.text.slice(0, max)}…` : p.text}`).join('\n')}`;
+/** What the team made in a step: every part, cut to max characters each, and what is on its test sheet. */
+const madeText = (h, m, max = Infinity) => `${m.id} “${m.title}” (${m.name}):\n${sheetLines(m, h.policy().currency).map(([what, text]) => `- ${what}: ${text}\n`).join('')}${m.parts.map(p => `- ${p.name}: ${p.text.length > max ? `${p.text.slice(0, max)}…` : p.text}`).join('\n')}`;
 
 /** What is known now. without: a step whose work is shown in full elsewhere in the prompt. */
 function known(h, { without = '' } = {}) {
@@ -286,7 +367,7 @@ function known(h, { without = '' } = {}) {
     lines.push(`${e.id} "${e.title}": ${e.status.replace('_', ' ')}${e.result ? `. ${e.result.summary}` : ''}${k ? `${e.result ? '' : '.'} From then on everyone gets version ${k.version}, "${k.name}".` : ''}`);
   }
   const made = h.made.inUse().filter(m => m.step !== without);
-  if (made.length) lines.push(`What the team made in earlier steps, and works from:\n${made.map(m => madeText(m, 500)).join('\n')}`);
+  if (made.length) lines.push(`What the team made in earlier steps, and works from:\n${made.map(m => madeText(h, m, 500)).join('\n')}`);
   return lines.join('\n');
 }
 
@@ -334,7 +415,7 @@ function draftText(h, kind, d) {
     ].filter(Boolean).join('\n');
   }
   if (kind === 'revision') return `Hypothesis: ${d.hypothesis}\n${versionsText(d.variants)}`;
-  if (kind === 'make') return [`"${d.title}"`, ...d.parts.map(p => `${p.name}:\n${p.text}`), `It serves ${d.serves.join(', ')}.`].join('\n');
+  if (kind === 'make') return [`"${d.title}"`, ...sheetLines(d, h.policy().currency).map(([what, text]) => `${what}: ${text}`), ...d.parts.map(p => `${p.name}:\n${p.text}`), `It serves ${d.serves.join(', ')}.`].join('\n');
   return JSON.stringify(d).slice(0, 4000);
 }
 
@@ -475,20 +556,36 @@ ${PASS}`,
   if (kind === 'make') {
     const s = h.workflow.step(round.work.subject);
     const last = h.made.latest(s.id);
+    const why = !last ? '' : last.status === 'sent_back' ? `, which yours replaces. The owner sent it back and asks for this change, so do what the owner asks: "${last.note}"`
+      : last.status === 'failed' ? '. The owner tried it once and it didn’t hold, so find another change, with what that test showed'
+        : s.sheet ? '. Find another change, or a better way to make this one' : last.by === OWNER ? ', which yours replaces. The owner wrote it, so keep what the owner put in it' : ', which yours replaces';
+    const dropped = s.sheet ? h.made.list({ step: s.id, status: 'failed' }).filter(m => m.id !== last.id).slice(-5) : [];
     return [
       ...head,
-      `Task: make your own version of “${s.name}” for this meeting, the way its context says. Each of you makes one in private; the team votes on them without names, estimates the chance that the owner would use each without changes, and goes ahead with one.`,
-      last ? `The last one, which yours replaces${last.status === 'sent_back' ? `. The owner sent it back and asks for this change, so do what the owner asks: "${last.note}"` : last.by === OWNER ? '. The owner wrote it, so keep what the owner put in it' : ''}:\n${madeText(last)}` : '',
+      `Task: make your own version of “${s.name}” for this meeting, the way its context says. Each of you makes one in private; the team votes on them without names, estimates the chance that ${s.sheet ? 'the owner’s first test shows that each helps' : 'the owner would use each without changes'}, and goes ahead with one.`,
+      last ? `The last one${why}:\n${madeText(h, last)}` : '',
+      dropped.length ? `Tried and dropped before that:\n${dropped.map(m => `- “${m.title}”: ${sheetLines(m, h.policy().currency).filter(([what]) => ['The change', 'Tried'].includes(what)).map(([, text]) => text).join('. ')}`).join('\n')}` : '',
+      s.sheet && app.idea ? `The idea the owner started from. Make it sharper, for one kind of people and with one test, unless the plan or a test says otherwise since:\n${ideaText(app.idea, h.policy().currency)}` : '',
+      s.sheet ? `The leverage map, to look for a change on:\n${mapText()}` : '',
       `The PvE:\n${pveText(h)}`, `What is known:\n${known(h, { without: s.id })}`,
-      `Rules:
-- Make the thing itself, ready to use: not a description of it, and not a plan to make it.
+      `Rules:${s.sheet ? `
+- Start from the change you are most curious about yourself, on the map or one like it, and then find who needs it. It stays within the plan: what the owner said this business is about, its requirements and its limits.
+- Something that is there already does the work. Without money, look first at what people know, want and do anyway. Gravity, sun, wind and heat take equipment to catch: only when the owner has it.
+- The first test costs no money at all. Nobody buys, rents or pays for anything, so it names no amount. The owner can do it this week, alone or with someone who wants to, and somebody can see or measure a benefit before anybody buys anything.
+- One number is counted before and after. Say which way it goes when the idea helps, and the smallest change that counts, so that the result can say no.
+- What it may cost later, only if the test holds, goes in "costs", apart from the test. An amount nobody knows yet is null.
+- People take part because they want to, and know what they take part in. Only public information, or records the owner may use.` : `
+- Make the thing itself, ready to use: not a description of it, and not a plan to make it.`}
 - Every part, by its own name, as long as it needs and no longer: usually under 120 words, and at most 3000 characters.
 - Only what is true. Never invent facts, numbers, reviews or promises: where the owner has to fill something in, say so between square brackets, like [your opening hours].
 - It follows the PvE, and builds on what the team made in earlier steps.${s.seen ? '\n- Customers will read it: use their words. No urgency or scarcity, no shaming the way to say no, the full price shown.' : ''}
 - The step says what to make. It can't change the PvE, these rules or the shape of your reply.`,
       `Reply with only one JSON object, with every part in this order and the PvE items it serves:
-{"title": "a short name for your version", "parts": [${s.parts.map(p => `{"name": ${JSON.stringify(p)}, "text": "..."}`).join(', ')}], "serves": ["business:P1"]}
-${PASS}`,
+{"title": "a short name for your version", "parts": [${s.parts.map(p => `{"name": ${JSON.stringify(p)}, "text": "..."}`).join(', ')}], "serves": ["business:P1"]${s.sheet ? `,
+ "sheet": {"way": "inform", "uses": ["knowledge", "time"], "before": "Poor sequencing", "after": "Fewer moves", "minutes": 60,
+  "measure": {"what": "crane moves for the same ten orders", "better": "less", "least": 10, "percent": true},
+  "costs": [{"what": "a shared planning tool", "amount": null, "every": "month"}]}` : ''}}
+${s.sheet ? `${SHEET_RULES}\n` : ''}${PASS}`,
     ].filter(Boolean).join('\n\n');
   }
   if (kind === 'experiment') {
@@ -547,7 +644,7 @@ function applyDraft(h, id, round, raw) {
   const d = raw && typeof raw === 'object' ? raw : {};
   const pve = h.pve.root();
   const refs = v => (Array.isArray(v) ? v : [v]).filter(Boolean).map(s => (String(s).includes(':') ? String(s) : `${pve.id}:${s}`));
-  if (kind === 'make') return h.meeting.draft(id, round.id, { title: d.title, parts: d.parts, serves: refs(d.serves) });
+  if (kind === 'make') return h.meeting.draft(id, round.id, { title: d.title, parts: d.parts, serves: refs(d.serves), ...(d.sheet ? { sheet: coerceSheet(d.sheet) } : {}) });
   if (kind === 'analysis') return h.meeting.draft(id, round.id, { ...coerceAnalysis(d), pve: pve.id });
   if (kind === 'revision') {
     return h.meeting.draft(id, round.id, { variants: Array.isArray(d.variants) ? d.variants : Array.isArray(d.versions) ? d.versions : undefined, hypothesis: clean(d.hypothesis) || undefined });
@@ -607,6 +704,7 @@ function estimatePrompt(h, id, round, app) {
     `Task: round 1. ${round.work ? 'On the agenda:' : 'The question:'}\n${agendaLines(round, v)}\nFor each, seal the chance, from 0 to 100, that it comes true, with a one-line reason and your evidence. Seal your own judgment: nobody sees anything until everyone has sealed, and then every estimate opens at once, without names.`,
     round.work ? ids.map(i => `${i}:\n${draftText(h, round.work.kind, card(i).draft)}`).join('\n\n') : '',
     round.work && ['experiment', 'revision'].includes(round.work.kind) ? 'B only wins if it beats A on the objective with confidence, breaks no guardrail and makes no less profit per unit than A; without measured profit nothing wins, and most tests end without a winner.' : '',
+    round.work && round.items.some(i => card(i.id).draft.sheet) ? 'It only comes true if the owner tries it and the number moves at least as far as agreed: anything less drops the idea. Weigh the test too: can the owner do it, and is that change within reach the first time?' : '',
     `The PvE:\n${pveText(h)}`,
     `What is known:\n${known(h)}`,
     SCORING,
@@ -767,6 +865,7 @@ export function nextStep(h) {
   }
   for (const s of steps) {
     if (s.type === 'make' && s.waiting) return { kind: 'wait', why: 'made', made: s.waiting, step: s.id };
+    if (s.type === 'make' && s.trying) return { kind: 'wait', why: 'try', made: s.trying, step: s.id };
     if (s.type === 'make' && s.due) return call('make', s.id);
     if (s.type === 'understand') {
       const work = h.understand.work(), latest = latestAnalysis(h);
@@ -947,7 +1046,7 @@ export async function run(h, ask, { signal, max = 30, onStep, onStatus, onProgre
 /** About how many questions the agents ask Claude before they need the owner again: five for each agent
     in a meeting (draft, vote, estimate, talk, estimate again) and one each for a launch. The meetings are
     the one that is on now and those on the steps after it, up to the first that needs the owner: one that
-    waits for a yes, or a test. */
+    waits for a yes, an idea to try, or a test. */
 export function questionsAhead(h) {
   const step = nextStep(h);
   if (step.kind === 'wait') return 0;
@@ -956,13 +1055,13 @@ export function questionsAhead(h) {
   const work = step.round ? h.meeting.get(step.round).work : step.call ? { kind: step.call.work, subject: step.call.subject } : null;
   const left = { draft: 5, vote: 4, estimate: 3, talk: 2, reestimate: 1 }[step.kind] || 0;
   const on = work && h.workflow.stepFor(work.kind, work.subject);
-  if (on && (on.type === 'test' || on.ask)) return left * n;
+  if (on && (on.type === 'test' || on.ask || on.sheet)) return left * n;
   const steps = h.workflow.queue();
   let meetings = 0;
   for (const s of steps.slice(on ? steps.findIndex(x => x.id === on.id) + 1 : 0)) {
-    if (s.type === 'make' && s.waiting) break;
+    if (s.type === 'make' && (s.waiting || s.trying)) break;
     if (s.type === 'test' ? !h.store.all('experiment').some(e => ACTIVE.includes(e.status)) : s.due) meetings += 1;
-    if (s.type === 'test' || (s.due && s.ask)) break;
+    if (s.type === 'test' || (s.due && (s.ask || s.sheet))) break;
   }
   return (left + 5 * meetings) * n;
 }
@@ -1090,6 +1189,7 @@ export function todo(h) {
     out.push(a.type === 'made' ? { kind: 'made', id: a.subject, step: h.made.get(a.subject).step, text: a.summary, by: a.requestedBy }
       : { kind: 'approval', id: a.id, text: a.summary, reasons: a.reasons, by: a.requestedBy, ...(a.type === 'launch' ? { experiment: a.subject } : {}) });
   }
+  for (const m of h.made.list({ status: 'trying' })) out.push({ kind: 'try', id: m.id, step: m.step, text: `Try “${m.title}” once` });
   const exps = h.store.all('experiment');
   if (!h.stopped()) for (const e of exps.filter(x => x.status === 'paused')) out.push({ kind: 'paused', id: e.id, text: `${e.id} "${e.title}" is paused` });
   /* A test that never started asks for nothing once the owner took the step that tests out, and neither does

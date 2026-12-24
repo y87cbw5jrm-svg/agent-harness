@@ -7,6 +7,7 @@ import { formatMetric } from './pve.js';
 import { formatKit } from './ui.js';
 import { daysText } from './experiments.js';
 import { EVIDENCE_KINDS, STAGES } from './meeting.js';
+import { ruleText, sheetLines } from './leverage.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const num = (x, d = 3) => (x == null || !Number.isFinite(x) ? '–' : x.toFixed(d));
@@ -18,8 +19,8 @@ const STATE = {
   flagged: 'amber', researched: 'blue', funded: 'green', faded: 'grey', closed: 'grey',
 };
 /* Where a step of the workflow is, and what became of what the team made. */
-const STEP = { done: ['done', 'green'], now: ['now', 'blue'], waiting: ['waits for you', 'amber'], running: ['running', 'blue'], later: ['later', 'grey'], beside: ['beside the others', 'grey'] };
-const MADE = { waiting: ['waits for you', 'amber'], in_use: ['in use', 'green'], sent_back: ['being made again', 'blue'], replaced: ['replaced', 'grey'], dropped: ['put aside', 'grey'] };
+const STEP = { done: ['done', 'green'], now: ['now', 'blue'], waiting: ['waits for you', 'amber'], trying: ['you try it once', 'amber'], running: ['running', 'blue'], later: ['later', 'grey'], beside: ['beside the others', 'grey'] };
+const MADE = { waiting: ['waits for you', 'amber'], trying: ['you try it once', 'amber'], in_use: ['in use', 'green'], failed: ['tried, and dropped', 'grey'], sent_back: ['being made again', 'blue'], replaced: ['replaced', 'grey'], dropped: ['put aside', 'grey'] };
 const HOW = { votes: 'most votes', draw: 'drawn at random', only: 'the only draft' };
 const who = x => (x === TEAM ? 'the team' : x === OWNER ? 'you' : x);
 const evidence = e => (e ? ` <span class="sub">[${esc(EVIDENCE_KINDS[e.kind] || e.kind)}${e.source ? `: ${esc(e.source)}` : ''}]</span>` : '');
@@ -38,7 +39,7 @@ h2{font-size:19px;margin:36px 0 12px}h3{font-size:16px;margin:0 0 6px}p{margin:6
 details{margin-top:8px}summary{cursor:pointer}.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:14px}th,td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--line);vertical-align:top}
 th{font-weight:600;color:var(--mut);font-size:12px;text-transform:uppercase;letter-spacing:.04em}td.n{font-variant-numeric:tabular-nums;white-space:nowrap}
 ul{margin:6px 0;padding-left:20px}li{margin:3px 0}code{font:13px ui-monospace,SFMono-Regular,Menlo,monospace;background:#efede8;border-radius:5px;padding:1px 5px}
-.made h4{font-size:14px;margin:12px 0 2px}.made p{margin:0;white-space:pre-line}.item{padding:8px 0;border-top:1px solid var(--line)}.item:first-child{border-top:0}.id{font:600 13px ui-monospace,Menlo,monospace;color:var(--mut);margin-right:6px}
+.sheet{margin:8px 0}.sheet th{width:32%;text-transform:none;letter-spacing:0;font-size:13px}.made h4{font-size:14px;margin:12px 0 2px}.made p{margin:0;white-space:pre-line}.item{padding:8px 0;border-top:1px solid var(--line)}.item:first-child{border-top:0}.id{font:600 13px ui-monospace,Menlo,monospace;color:var(--mut);margin-right:6px}
 .sub{font-size:13px;color:var(--mut)}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}.stat b{display:block;font-size:22px}
 .indent{margin-left:18px;border-left:2px solid var(--line);padding-left:14px}footer{margin-top:40px;font-size:13px;color:var(--mut)}
 `;
@@ -64,6 +65,7 @@ export function renderReport(h) {
   const experiments = h.store.all('experiment');
   const rounds = h.meeting.all();
   const toScore = h.meeting.toScore();
+  const toTry = h.made.list({ status: 'trying' });
   const findings = h.understand.findings();
   const analyses = h.store.all('analysis');
   const events = h.store.events({ limit: 40 });
@@ -82,7 +84,7 @@ export function renderReport(h) {
   ${stop.on ? `<div class="banner">Stopped since ${when(stop.at)}: ${esc(stop.reason)}. Nothing launches or spends until you run <code>harness resume</code>.</div>` : ''}
   <div class="grid">
     <div class="card stat"><b>${m.measured ? money(m.profit, cur) : 'Unknown'}</b><span class="mut">profit, last ${m.days} days</span></div>
-    <div class="card stat"><b>${approvals.length + toScore.length}</b><span class="mut">waiting for you</span></div>
+    <div class="card stat"><b>${approvals.length + toTry.length + toScore.length}</b><span class="mut">waiting for you</span></div>
     <div class="card stat"><b>${level.level} · ${esc(level.name)}</b><span class="mut">the team's level</span></div>
     <div class="card stat"><b>${experiments.filter(e => e.status === 'running').length}</b><span class="mut">experiments running</span></div>
     <div class="card stat"><b>${trace.gaps.length}</b><span class="mut">PvE items with gaps</span></div>
@@ -119,16 +121,19 @@ export function renderReport(h) {
     <p class="sub">Only organic channels are watched, and you decide which: <code>harness channel &lt;name&gt; organic|paid</code>. A flag needs research before money moves. Then ${Math.round(h.policy().reinvest * 100)}% of the extra profit goes back into the channel, once it stands out from the usual swing two weeks running, within ${Math.round(h.policy().growthShare * 100)}% of the business budget.</p></div>` : ''}</section>`);
 
   /* What the team made, to read in full. */
-  const madeText = id => `<div class="made">${h.made.get(id).parts.map((p, i, all) => `${all.length > 1 ? `<h4>${esc(p.name)}</h4>` : ''}<p>${esc(p.text)}</p>`).join('')}</div>`;
+  const madeText = id => `<div class="made">${h.made.get(id).sheet ? `<table class="sheet"><tbody>${sheetLines(h.made.get(id), cur, { you: true }).map(([what, text]) => `<tr><th>${esc(what)}</th><td>${esc(text)}</td></tr>`).join('')}</tbody></table>` : ''}${h.made.get(id).parts.map((p, i, all) => `${all.length > 1 ? `<h4>${esc(p.name)}</h4>` : ''}<p>${esc(p.text)}</p>`).join('')}</div>`;
   parts.push(`<section><h2>Waiting for you</h2>${approvals.map(a => `<div class="card">
     <p>${badge(a.type.replace('_', ' '), 'amber')}<b>${esc(a.summary)}</b></p>
     <p class="sub">Asked by ${esc(a.requestedBy)}, ${when(a.createdAt)}</p>
     <ul>${a.reasons.map(r => `<li>${esc(r)}</li>`).join('')}</ul>${a.type === 'made' ? madeText(a.subject) : ''}
     <p class="sub"><code>harness approve ${esc(a.id)}</code> or <code>harness reject ${esc(a.id)} --note "…"</code></p></div>`).join('')}
+    ${toTry.map(m => `<div class="card"><p>${badge('to try once', 'amber')}<b>${esc(m.title)}</b> <span class="id">${esc(m.id)}</span></p>
+    <p class="sub">Measure ${esc(m.sheet.measure.what)}, before and after. It has to go ${esc(ruleText(m.sheet.measure))}, or the team drops the idea and looks further.</p>${madeText(m.id)}
+    <p class="sub"><code>harness made tried ${esc(m.id)} --before &lt;number&gt; --after &lt;number&gt;</code>, or go on without the test: <code>harness made skip ${esc(m.id)}</code></p></div>`).join('')}
     ${toScore.map(r => `<div class="card"><p>${badge('to score', 'amber')}<b>${esc(r.question)}</b> <span class="id">${esc(r.id)}</span></p>
     <p class="sub">${r.decision ? `The team went ahead at ${r.decision.chance}%${r.decision.work ? `: ${esc(r.decision.work.kind)} ${esc(r.decision.work.id)}` : ''}. ` : ''}No test answers this forecast, so you score it when you know: it builds the team's record.</p>
     <p class="sub"><code>harness resolve ${esc(r.id)} yes|no</code></p></div>`).join('')}
-    ${approvals.length || toScore.length ? '' : '<p class="mut">Nothing. The agents are working within what they may do alone.</p>'}</section>`);
+    ${approvals.length || toTry.length || toScore.length ? '' : '<p class="mut">Nothing. The agents are working within what they may do alone.</p>'}</section>`);
 
   const flow = h.workflow.view(OWNER);
   const stay = h.made.inUse().filter(x => !h.workflow.has(x.step));

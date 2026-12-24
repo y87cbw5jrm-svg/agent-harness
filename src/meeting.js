@@ -24,6 +24,7 @@
 import { need, fail, clean, list, and, OWNER, SYSTEM, TEAM, randomHex, randomInt, HarnessError } from './util.js';
 import { brier, median, mean } from './stats.js';
 import { ENDED } from './experiments.js';
+import { LEVERAGE } from './leverage.js';
 
 export const EVIDENCE_KINDS = { data: 'Data or result', past: 'Past outcome', doc: 'Document', exp: 'Experience only' };
 export const WORK = {
@@ -543,7 +544,7 @@ export class Meeting {
     if (link) round.link = link;
     /* Work that went ahead but can never happen, like spending the stop button refused, leaves
        nothing to score. */
-    const never = handler.never ? handler.never(work) : null;
+    const never = handler.never ? handler.never(work, card.draft) : null;
     if (never) return done({ goes: true, why, work, unscored: never }, 'closed');
     return done({ goes: true, why, work }, 'answered');
   }
@@ -828,10 +829,12 @@ function legacy(r) {
 }
 
 /** Questions are compared with others of their kind: "will this version win", "will nothing win", "will
-    the first test from this analysis find a winner", the kind of work, or anything else. */
+    the first test from this analysis find a winner", "will the owner's own test show that this idea helps",
+    the kind of work, or anything else. */
 export function questionKind(round) {
   if (round.link && round.link.experiment) return round.link.resolvesWhen === 'no_winner' ? 'no_winner' : 'winner';
   if (round.link && round.link.analysis) return 'analysis';
+  if (round.work && round.work.kind === 'make' && round.work.subject === LEVERAGE) return 'trial';
   if (round.work) return round.work.kind === 'experiment' || round.work.kind === 'revision' ? 'winner' : round.work.kind;
   return 'other';
 }

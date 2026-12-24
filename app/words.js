@@ -7,6 +7,7 @@ import { money, plural, and } from '../src/util.js';
 import { parseMetric } from '../src/pve.js';
 import { parseKit } from '../src/ui.js';
 import { ENDED } from '../src/experiments.js';
+import { LEVERAGE, WAYS, PARTS, sourceOf, costText, judge, laterText, ruleText } from '../src/leverage.js';
 import { ACTIVE, appState, looseDoc, nextStep, todo, keeps } from './agents.js';
 
 const DAY = 86400000;
@@ -165,6 +166,7 @@ export function planCopy(h) {
 /* What each step makes: as the subject of a meeting, and as a thing. A step of the owner's own has only
    its name. */
 const MAKES = {
+  [LEVERAGE]: ['What to try first, at no cost', 'the idea'],
   customers: ['Who your customers are', 'the picture of your customers'], offer: ['What the offer says', 'the offer'],
   funnel: ['How people find you and buy', 'the marketing and sales funnel'], pages: ['What the page says', 'the page'],
   content: ['What to post this week', 'the content plan'], ads: ['Where and how to advertise', 'the advertising plan'],
@@ -185,7 +187,29 @@ export function habit(s, tests = true) {
 }
 
 /* What became of something the team made. */
-const MADE = { waiting: ['Waits for your yes', 'you'], in_use: ['In use', 'good'], sent_back: ['Being made again', 'team'], dropped: ['Put aside', ''], replaced: ['Earlier', ''] };
+const MADE = {
+  waiting: ['Waits for your yes', 'you'], trying: ['You try it once', 'you'], in_use: ['In use', 'good'], sent_back: ['Being made again', 'team'], failed: ['Tried, and dropped', 'bad'],
+  dropped: ['Put aside', ''], replaced: ['Earlier', ''],
+};
+
+/** How long something takes: 45 minutes, or 2.5 hours. */
+export const timeText = minutes => (minutes < 90 ? plural(minutes, 'minute') : `${num(Math.round(minutes / 30) / 2)} hours`);
+
+/** The test sheet of an idea from the leverage map, as the owner reads it. What it may cost later stands
+    apart from the test, which costs nothing. x: something made, or an idea nobody has started yet. */
+export function sheetView({ sheet, trial }, currency) {
+  if (!sheet) return null;
+  const { way, uses, before, after, minutes, measure, costs } = sheet;
+  return {
+    way, wayName: WAYS[way].name, wayLine: WAYS[way].line, uses: uses.map(id => sourceOf(id).name), before, after,
+    free: amount(0, currency), time: `about ${timeText(minutes)} of your time`, measure: cap(measure.what), rule: `It holds when that goes ${ruleText(measure)}. Anything less, and you drop the idea.`,
+    later: laterText(trial), costs: costs.map(c => ({ what: cap(c.what), text: costText(c, currency) })),
+    trial: !trial ? null : trial.skipped ? { skipped: true, text: 'You went on without trying it.' }
+      : { held: trial.held, text: judge(measure, trial.before, trial.after).text, time: trial.minutes ? `It took you ${timeText(trial.minutes)}.` : '', note: trial.note || '', at: trial.at },
+  };
+}
+/** What each part of the sheet is about, in the order of the sheet: today, then, who, free, test, ask, pays. */
+export const sheetParts = m => Object.fromEntries(['today', 'then', 'who', 'free', 'test', 'ask', 'pays'].map((k, i) => [k, (m.parts.find(p => p.name === PARTS[i]) || m.parts[i] || {}).text || '']));
 
 /** Everything the page shows about one thing the team, or the owner, made. */
 export function madeView(h, id) {
@@ -200,7 +224,7 @@ export function madeView(h, id) {
     chance: chance ? chance.chance : null, meeting: met ? met.id : null,
     serves: m.serves.map(ref => h.pve.resolve(ref)).filter(f => f && f.item && f.item.text).map(f => f.item.text.replace(/[.]$/, '')),
     plugged: h.workflow.has(m.step), seen: !!(h.workflow.known(m.step) || {}).seen,
-    stale: m.status === 'in_use' && !!root && m.pveVersion !== root.version,
+    stale: m.status === 'in_use' && !!root && m.pveVersion !== root.version, sheet: sheetView(m, h.policy().currency),
   };
 }
 
@@ -209,7 +233,7 @@ export function madeList(h, { all = false } = {}) {
   const order = h.workflow.get().steps.map(s => s.id);
   const place = m => { const i = order.indexOf(m.step); return i < 0 ? order.length : i; };
   const every = h.store.all('made');
-  const now = m => ['in_use', 'waiting'].includes(m.status) || (m.status !== 'replaced' && h.made.latest(m.step).id === m.id);
+  const now = m => ['in_use', 'waiting', 'trying'].includes(m.status) || (m.status !== 'replaced' && h.made.latest(m.step).id === m.id);
   const kept = every.filter(now).sort((a, b) => place(a) - place(b));
   const earlier = every.filter(m => !now(m)).reverse();
   return { ids: [...kept, ...(all ? earlier : [])].map(m => m.id), earlier: earlier.length };
@@ -217,7 +241,7 @@ export function madeList(h, { all = false } = {}) {
 
 /** The steps with where each is: { id, type, name, label, tone }. */
 export function stepsNow(h) {
-  const LABELS = { beside: ['Beside the others', ''], now: ['Now', 'team'], waiting: ['Waits for your yes', 'you'], done: ['Done', 'good'], running: ['Running', 'live'], later: ['Later', ''] };
+  const LABELS = { beside: ['Beside the others', ''], now: ['Now', 'team'], waiting: ['Waits for your yes', 'you'], trying: ['You try it once', 'you'], done: ['Done', 'good'], running: ['Running', 'live'], later: ['Later', ''] };
   const states = new Map(h.workflow.view().steps.map(s => [s.step, s.state]));
   return h.workflow.get().steps.map(s => {
     const [label, tone] = LABELS[states.get(s.id)] || LABELS.later;
@@ -282,6 +306,11 @@ const REASONS = [
   [/^No money from units in this test/, () => 'No money was filled in for this test, so its effect on profit is unknown.'],
   [/^No active source measured (.+?) during the test/, (h, m) => `Nobody filled in ${listed(h, m[1])} during the test.`],
   [/^Version ([A-D]) beat the control on .+?, but (.+?) wasn’t measured/, (h, m) => `Version ${m[1]} did better, but a limit in your plan couldn’t be checked.`],
+  [/^uses names 1 to 4 sources/, () => 'Tick one to four things that do the work already.'],
+  [/^minutes is how long/, () => 'Fill in how many minutes the first test takes: a whole number, at most 480. That is one working day.'],
+  [/^measure\.what /, () => 'Say what you count or measure, before and after.'],
+  [/^measure\.least /, () => 'Fill in the smallest change that counts: a number above 0.'],
+  [/^The cost of (“.+”) is a number/, (h, m) => `Fill in what ${m[1]} costs as a number, or leave it empty while nobody knows.`],
   [/^It couldn’t go ahead: /, (h, m, rest) => `It couldn’t go ahead. ${plain(h, rest)}`],
   [/^(?:It can’t launch now|It can’t be granted now|Nothing was imported): /, (h, m, rest) => plain(h, rest)],
 ];
@@ -425,7 +454,7 @@ const LIVE = ['draft', 'vote', 'round1', 'talk', 'round2'];
 function proposalOf(h, kind, d) {
   if (kind === 'analysis') return [d.title || d.question, d.conclusion];
   if (kind === 'experiment') return [d.title, d.variants.slice(1).map(v => `${v.name}: ${v.description || v.copy}`).join(' ')];
-  if (kind === 'make') return [d.title, start(d.parts.map(p => p.text).join(' ').replace(/\s+/g, ' '), 280)];
+  if (kind === 'make') return [d.title, d.sheet ? `${d.sheet.before} → ${d.sheet.after}. ${start(sheetParts(d).test, 240)}` : start(d.parts.map(p => p.text).join(' ').replace(/\s+/g, ' '), 280)];
   if (kind === 'revision') return [and(d.variants.slice(1).map(v => v.name)), d.variants.slice(1).map(v => (v.copy ? `“${v.copy}”` : v.description)).join(' ')];
   return [d.title || d.purpose || d.description || 'A proposal', d.reason || d.note || ''];
 }
@@ -462,14 +491,16 @@ export function meetingView(h, id) {
         : `It was drawn at random from the rest, and after talking the team gives it the better chance: ${now(d.item)} in 100${other ? `, against ${now(other.id)} for the one with the most votes` : ''}.`;
   } else if (d) decided = plain(h, d.why);
   else if (v.state === 'void') decided = v.replaced ? 'A newer version took its place.' : plain(h, v.note || 'It was cancelled.');
+  /* What was decided stands, also when nothing ever showed whether the forecast was right. */
+  const unanswered = !!(d && d.goes) && v.state === 'void' && !v.replaced && !v.changed;
   return {
     id, kind, title, live, state: v.state,
-    label: live ? 'Now' : v.state === 'void' ? (v.replaced ? 'Replaced' : v.changed ? 'Stopped' : 'No decision') : d && !d.goes ? 'Not going ahead' : 'Decided',
-    tone: live ? 'live' : (d && !d.goes && v.state !== 'void') || (v.state === 'void' && !v.replaced && !v.changed) ? 'bad' : v.state === 'void' ? '' : 'good',
+    label: live ? 'Now' : unanswered ? 'Decided' : v.state === 'void' ? (v.replaced ? 'Replaced' : v.changed ? 'Stopped' : 'No decision') : d && !d.goes ? 'Not going ahead' : 'Decided',
+    tone: live ? 'live' : unanswered ? 'good' : (d && !d.goes && v.state !== 'void') || (v.state === 'void' && !v.replaced && !v.changed) ? 'bad' : v.state === 'void' ? '' : 'good',
     chosen: d && d.goes ? names[d.item] : '', decided, votes: proposals.reduce((n, x) => n + (x.votes || 0), 0),
-    proposals, chances, chanceOf: kind === 'make' ? 'The chance that you use it as it is' : kind === 'analysis' ? 'The chance that the first test of it finds a winner' : ['experiment', 'revision'].includes(kind) ? 'The chance that the new version wins' : 'The chance that it works out',
+    proposals, chances, chanceOf: kind === 'make' && v.work.subject === LEVERAGE ? 'The chance that your first test shows it helps' : kind === 'make' ? 'The chance that you use it as it is' : kind === 'analysis' ? 'The chance that the first test of it finds a winner' : ['experiment', 'revision'].includes(kind) ? 'The chance that the new version wins' : 'The chance that it works out',
     said: (v.remarks || []).map(r => tidy(h, r.text, names)),
-    outcome: v.outcome ? (v.outcome === 'yes' ? 'The forecast came true.' : 'The forecast didn’t come true.') : '',
+    outcome: v.outcome ? (v.outcome === 'yes' ? 'The forecast came true.' : 'The forecast didn’t come true.') : unanswered ? 'Nothing showed whether their forecast was right.' : '',
     progress: v.progress, invited: v.invited,
   };
 }
@@ -502,6 +533,7 @@ export function stepView(h, step) {
 export function sizeText(h) {
   const s = h.seats();
   if (!s.budget) return `Your plan has no budget a day yet, so the team has its smallest size: ${plural(s.size, 'agent')}.`;
+  if (!s.budget.limit) return `Your plan costs ${amount(0, s.currency)} a day, so the team has its smallest size: ${plural(s.size, 'agent')}.`;
   const pays = Math.floor(s.budget.limit / s.perAgent + 1e-9);
   const budget = `Your budget of ${amount(s.budget.limit, s.currency)} a day pays for ${plural(pays, 'agent')}, one for every ${amount(s.perAgent, s.currency)}`;
   return `${budget}.${pays < s.min ? ` A team has at least ${s.min}.` : pays > s.max ? ` A team has at most ${s.max}.` : ''}`;
@@ -556,7 +588,9 @@ export function todoView(h, x) {
       const [kind, ...rest] = x.id.split(':');
       return { title: 'The team couldn’t agree', text: `They met ${x.tries} times about ${quoted(low(workTitle(h, kind, rest.join(':'))))} and didn’t go ahead.`, points };
     }
-    case 'made': return { title: `Read ${thing(h, x.step)}`, text: 'The team made it. Nothing is done with it until you say yes.', points: [] };
+    case 'made': return h.made.get(x.id).sheet ? { title: 'Read the idea the team found', text: 'If you say yes, you try it once. What you measure then decides whether the team builds on it.', points: [] }
+      : { title: `Read ${thing(h, x.step)}`, text: 'The team made it. Nothing is done with it until you say yes.', points: [] };
+    case 'try': return { title: `Try ${quoted(h.made.get(x.id).title)} once`, text: 'What you measure decides: the team builds on it, or drops it and looks for another.', points: [] };
     case 'done': return { title: 'Every step is done', text: 'Plug in another step, or let one come back every week, and the team goes on.', points: [] };
     case 'after': return {
       title: `Show everyone version ${x.version}${x.won ? '' : ' again'}`,
@@ -628,7 +662,7 @@ export function flowView(h, { step = null, asks = false } = {}) {
   if (does) at = does.kind === 'launch' ? 'yes' : work ? place(work) : null;
   else if (first.kind === 'after') at = 'win';
   else if (work) at = place(work);
-  else if (next.why === 'made') at = next.step;
+  else if (next.why === 'made' || next.why === 'try') at = next.step;
   else if (active) at = ['running', 'paused'].includes(active.status) ? 'people' : 'yes';
   else if (next.why === 'done') at = 'more';
   else if (next.why === 'later') at = next.step;
@@ -663,15 +697,15 @@ export function flowView(h, { step = null, asks = false } = {}) {
     if (s.type === 'test') { testing(); return; }
     if (s.type === 'understand' && i + 1 === testAt) return;
     const q = queue.get(s.id); /* none for a step that starts once a test has ended */
-    const state = s.id === at ? 'now' : q && q.waiting ? 'on' : !q || q.due || q.early || (s.repeat === 'round' && i > testAt && !over) ? 'next' : 'done';
+    const state = s.id === at ? 'now' : q && (q.waiting || q.trying) ? 'on' : !q || q.due || q.early || (s.repeat === 'round' && i > testAt && !over) ? 'next' : 'done';
     if (s.type === 'understand') {
       stations.push({ id: s.id, by: 'team', state, done: ['The team looked into', 'What is really going on'], now: about || s.name, next: ['The team', s.name], to: ['tests'] });
       return;
     }
     const m = h.made.list({ step: s.id, status: 'in_use' }).pop() || h.made.latest(s.id);
     stations.push({
-      id: s.id, by: 'team', state, done: m ? [m.status === 'dropped' ? 'Put aside' : m.by === OWNER ? 'You wrote' : 'The team made', m.title] : null,
-      now: about || (q && q.waiting ? `Read ${thing(h, s.id)}` : next.why === 'later' ? `Again ${onDay(next.next, today)}` : s.name),
+      id: s.id, by: 'team', state, done: m ? [m.status === 'dropped' ? 'Put aside' : m.trial && m.trial.held ? 'You tried it, and it holds' : m.by === OWNER ? 'You wrote' : m.sheet ? 'The team found' : 'The team made', m.title] : null,
+      now: about || (q && q.waiting ? `Read ${thing(h, s.id)}` : q && q.trying ? 'Try the idea once' : next.why === 'later' ? `Again ${onDay(next.next, today)}` : s.name),
       on: ['Your turn', 'you'], next: ['The team', s.name], to: ['team', m && m.id],
     });
   });
@@ -737,7 +771,7 @@ const EVENTS = {
     const m = meetingView(h, e.subject);
     const to = ['team', e.subject];
     if (!m.chosen) return { text: `The team met about ${quoted(low(m.title))} and didn’t go ahead`, detail: m.decided, tone: 'bad', to };
-    if (m.kind === 'make') { const { work } = h.meeting.get(e.subject); return { text: `The team made ${titled(h, work.subject, m.chosen)}`, detail: m.decided, to: ['team', h.meeting.get(e.subject).decision.work.id] }; }
+    if (m.kind === 'make') { const { work } = h.meeting.get(e.subject); return { text: `The team ${work.subject === LEVERAGE ? 'found' : 'made'} ${titled(h, work.subject, m.chosen)}`, detail: m.decided, to: ['team', h.meeting.get(e.subject).decision.work.id] }; }
     const pick = m.proposals.find(p => p.chosen);
     if (m.kind === 'experiment') return { text: `The team chose a test: “${m.chosen}”`, detail: m.decided, to };
     if (m.kind === 'analysis') return { text: `${m.title}: the team decided`, detail: pick.text, to };
@@ -751,6 +785,8 @@ const EVENTS = {
   'approval.approved': (h, e) => ({ launch: { text: `You started ${expName(h, e.data.subject)}`, to: ['tests', e.data.subject] }, made: { text: `You said yes to ${madeThing(h, e.data.subject)}`, to: ['team', e.data.subject] } }[e.data.type]),
   'approval.rejected': (h, e) => (['launch', 'made'].includes(e.data.type) ? { text: `You sent ${e.data.type === 'made' ? madeThing(h, e.data.subject) : expName(h, e.data.subject)} back to the team`, detail: e.data.note ? `“${e.data.note}”` : '' } : null),
   'made.saved': (h, e) => (e.actor === OWNER ? { text: `You wrote ${titled(h, e.data.step, e.data.title)}`, to: ['team', e.subject] } : null),
+  'made.tried': (h, e) => { const m = h.made.get(e.subject); return { text: `You tried ${quoted(m.title)}, and it ${e.data.held ? 'holds' : 'doesn’t hold'}`, detail: judge(m.sheet.measure, e.data.before, e.data.after).text, tone: e.data.held ? 'good' : 'bad', to: ['team', e.subject] }; },
+  'made.skipped': (h, e) => ({ text: `You went on with ${quoted(h.made.get(e.subject).title)} without trying it`, to: ['team', e.subject] }),
   'made.sent_back': (h, e) => ({ text: `You sent ${thing(h, e.data.step)} back to the team`, detail: `“${e.data.note}”` }),
   'made.dropped': (h, e) => ({ text: `You put ${thing(h, e.data.step)} aside` }),
   'experiment.blocked': (h, e) => ({ text: `${expName(h, e.subject)} was held back by the rules for starting`, detail: e.data.blocks.map(b => plain(h, b)).join(' '), tone: 'bad', to: ['tests', e.subject] }),

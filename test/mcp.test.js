@@ -8,7 +8,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createServer, INSTRUCTIONS } from '../src/mcp.js';
 import { OWNER } from '../src/harness.js';
-import { workspace, analysis, version, ROOT } from './helpers.js';
+import { workspace, analysis, version, sheet, meet, ROOT } from './helpers.js';
 
 async function connect(h, agent) {
   const server = createServer(h, agent);
@@ -32,8 +32,8 @@ test('every agent gets the same tools, acting as itself', async () => {
   const ana = await connect(h, 'ana');
   try {
     const { tools } = await ana.listTools();
-    assert.equal(tools.length, 35);
-    for (const name of ['status', 'workflow', 'make_draft', 'made_get', 'pve_get', 'pve_propose', 'ui_kit', 'launch_check', 'meeting_get', 'meeting_draft', 'meeting_vote', 'meeting_estimate', 'meeting_talk', 'meeting_reestimate', 'meeting_open', 'track_record', 'understand_save', 'experiment_design', 'experiment_revise', 'experiment_launch', 'spend_request', 'task_complete', 'money', 'sources', 'growth']) {
+    assert.equal(tools.length, 36);
+    for (const name of ['status', 'workflow', 'leverage_map', 'make_draft', 'made_get', 'pve_get', 'pve_propose', 'ui_kit', 'launch_check', 'meeting_get', 'meeting_draft', 'meeting_vote', 'meeting_estimate', 'meeting_talk', 'meeting_reestimate', 'meeting_open', 'track_record', 'understand_save', 'experiment_design', 'experiment_revise', 'experiment_launch', 'spend_request', 'task_complete', 'money', 'sources', 'growth']) {
       assert.ok(tools.some(t => t.name === name), name);
     }
     assert.ok(!tools.some(t => /approve|stop|resolve|close|cancel|cap/.test(t.name)), 'the owner’s decisions are not tools');
@@ -255,6 +255,42 @@ test('the owner’s workflow over MCP: agents see the step that is next, draft i
   } finally {
     await Promise.all([ana, ben, cas].map(c => c.close()));
   }
+});
+
+test('the leverage map over MCP: an idea whose first test is free, and the team waits until the owner has tried it', async () => {
+  const { h } = workspace();
+  h.workflow.use(OWNER, 'zero');
+  const ana = await connect(h, 'ana');
+  try {
+    assert.match((await call(ana, 'status')).value.next, /“The leverage map”: draft your version \(make_draft, step "leverage"\)/);
+    const map = (await call(ana, 'leverage_map')).text;
+    assert.match(map, /^Where is a lot of energy, intelligence, attention or motivation already being spent/);
+    assert.match(map, /Poor sequencing → Fewer moves/);
+    assert.ok(map.length < 8000, `the map is ${map.length} characters`);
+
+    /* What costs money is refused in words the agent can work with, and so is a draft without a test. */
+    const paid = version(h, 'leverage');
+    paid.parts[4] = { ...paid.parts[4], text: 'Put an advertisement of €20 in the local paper.' };
+    assert.match((await call(ana, 'make_draft', { step: 'leverage', ...paid })).text, /^invalid: The first test costs nothing, so it names no money, and yours says “€20”\. Think of a test that needs none\. What it may cost later goes in costs/);
+    assert.match((await call(ana, 'make_draft', { step: 'leverage', ...version(h, 'leverage', { sheet: undefined }) })).text, /^invalid: An idea from the leverage map comes with its test sheet/);
+    const oil = await call(ana, 'make_draft', { step: 'leverage', ...version(h, 'leverage', { sheet: sheet({ uses: ['oil'] }) }) });
+    assert.ok(oil.error && /gravity[\s\S]*sheet\.uses/.test(oil.text), oil.text);
+    const round = (await call(ana, 'make_draft', { step: 'leverage', ...version(h, 'leverage') })).value;
+    assert.equal(round.question, 'Which change does the owner try first, at no cost?');
+    assert.match(round.yours.draft.text, /^The leverage: A list in any order → A list in the order of the shop/);
+
+    /* The team doesn't build on an idea before the owner has tried it. */
+    assert.equal(meet(h, 'make', 'leverage', { p: 70 }).decision.work.id, 'made-1');
+    assert.match((await call(ana, 'status')).value.next, /The workflow waits\. “The leverage map”: made-1 waits for the owner’s yes\./);
+    h.made.use(OWNER, 'made-1');
+    assert.match((await call(ana, 'status')).value.next, /The workflow waits\. “The leverage map”: the owner tries made-1 once and fills in what was measured\./);
+    assert.deepEqual((await call(ana, 'made_get')).value, []);
+    assert.match((await call(ana, 'make_draft', { step: 'offer', ...version(h, 'offer') })).text, /^conflict: First comes “The leverage map”: the owner tries made-1 once/);
+    h.made.tried(OWNER, 'made-1', { before: 40, after: 31, minutes: 65, note: 'The cheese was hard to find.' });
+    const read = (await call(ana, 'made_get', { id: 'made-1' })).value;
+    assert.deepEqual([read.status, read.sheet.costs.length, read.trial.held, read.trial.note], ['in_use', 2, true, 'The cheese was hard to find.']);
+    assert.match((await call(ana, 'status')).value.next, /“The offer”: draft your version/);
+  } finally { await ana.close(); }
 });
 
 test('a suspended agent is refused at once, reads included', async () => {
