@@ -1,5 +1,5 @@
 /* The owner's queue. Anything an agent may not do alone waits here; approving it carries it out. */
-import { need, clean, OWNER } from './util.js';
+import { need, clean, OWNER, SYSTEM } from './util.js';
 
 export class Approvals {
   constructor(h) {
@@ -29,6 +29,16 @@ export class Approvals {
 
   list({ status } = {}) {
     return this.h.store.all('approval').filter(a => !status || a.status === status);
+  }
+
+  /** Closes a request nobody has to answer any more: what it was about has changed. */
+  withdraw(id, note) {
+    const a = this.get(id);
+    need(a.status === 'pending', `${id} was already ${a.status}.`, 'conflict');
+    const done = { ...a, status: 'withdrawn', decidedAt: this.h.now(), note: clean(note, 1000) };
+    this.h.store.put('approval', id, done, this.h.now());
+    this.h.log(SYSTEM, 'approval.withdrawn', id, { type: a.type, subject: a.subject, note: done.note });
+    return done;
   }
 
   decide(actor, id, decision, note) {

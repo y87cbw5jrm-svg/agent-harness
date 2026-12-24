@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { ROOT, workspace, testSpec, meet } from './helpers.js';
+import { ROOT, workspace, testSpec, meet, makes } from './helpers.js';
 import { Harness } from '../src/harness.js';
 
 test('the owner’s command line, end to end', () => {
@@ -50,6 +50,87 @@ test('the owner’s command line, end to end', () => {
     assert.match(run('log').out, /pve\.created/);
     assert.match(run('help').out, /harness init --name/);
     assert.equal(run('bogus').code, 1);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('the workflow on the command line: plugged together, shared, and what the team made in it', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-cli-'));
+  const file = path.join(dir, 'harness.db');
+  const run = (...args) => {
+    const r = spawnSync(process.execPath, [path.join(ROOT, 'bin', 'harness.js'), ...args, '--db', file], { cwd: dir, encoding: 'utf8' });
+    return { code: r.status, out: r.stdout, err: r.stderr };
+  };
+  const reopen = fn => { const h = new Harness({ path: file }); try { return fn(h); } finally { h.close(); } };
+  const ids = () => JSON.parse(run('workflow', '--json').out).steps.map(s => s.step).join(' ');
+  workspace({ path: file }).h.close();
+  try {
+    assert.match(run('workflow').out, /^Test and learn\n {2}1\. {2}understand {2}Understand the problem: now\n[\s\S]*\n {2}\+ {3}growth {6}Watch for growth: beside the others\n[\s\S]*\nNext: “Understand the problem”: the team drafts an analysis\./);
+    const list = run('workflow', 'list').out;
+    assert.match(list, /\n {2}✓ understand {2}Understand the problem: .*\n {4}offer {7}The offer: /);
+    assert.match(list, /\n {4}new-business {4}New business: .*\n +Your customers → The offer → The page → Test with real people → Watch for growth\n/);
+
+    /* A step of the owner's own in the second place, with what the team should know: one change, so one undo. */
+    assert.match(run('workflow', 'use', 'new-business').out, /^New business\n/);
+    const own = ['workflow', 'add', '--name', 'Recipe of the week', '--task', 'One recipe that a family can cook in 20 minutes.', '--parts', 'The recipe; What it costs', '--seen', 'yes', '--repeat', 'week', '--at', '2', '--note', 'Nothing with nuts.'];
+    assert.match(run(...own).out, /\n {2}2\. {2}own-1 {7}Recipe of the week: later\n {6}One recipe that a family can cook in 20 minutes\.\n {6}Every week, waits for your yes, customers read it\. Its parts: The recipe; What it costs\n {6}You told the team: Nothing with nuts\.\n/);
+    assert.equal(ids(), 'customers own-1 offer pages test growth');
+    run('workflow', 'undo');
+    assert.equal(ids(), 'customers offer pages test growth');
+    assert.match(run('workflow', 'undo').err, /There is no change to take back/);
+    run('workflow', 'add', 'content', '--ask', 'no', '--note', 'Only Instagram.');
+    run('workflow', 'move', 'pages', '1');
+    run('workflow', 'remove', 'customers');
+    assert.equal(ids(), 'pages offer content test growth');
+    assert.deepEqual(reopen(h => [h.workflow.step('content').ask, h.workflow.step('content').note]), [false, 'Only Instagram.']);
+    for (const [args, message] of [
+      [['add', 'offer'], /“The offer” is in the workflow already/], [['add', 'nope'], /There is no step "nope"/], [['set', 'offer', '--ask', 'maybe'], /--ask is yes or no/],
+      [['set', 'offer', '--task', 'Something else.'], /“The offer” comes with the harness/], [['move', 'offer'], /A place is a whole number, from 1/], [['use', 'nope'], /There is no ready-made workflow "nope"/], [['bogus'], /harness workflow list \| use/],
+    ]) { const r = run('workflow', ...args); assert.equal(r.code, 1, args.join(' ')); assert.match(r.err, message); }
+
+    /* Shared: without the owner's notes, and someone else uses it as it is. */
+    run('workflow', 'export', '--out', 'flow.json');
+    run('workflow', 'export', 'own-1', '--out', 'step.json');
+    assert.doesNotMatch(fs.readFileSync(path.join(dir, 'flow.json'), 'utf8'), /Instagram/);
+    run('workflow', 'use', 'quick-tests');
+    run('workflow', 'forget', 'own-1');
+    run('workflow', 'add', 'step.json', '--at', '1');
+    assert.equal(ids(), 'own-2 test growth');
+    run('workflow', 'use', 'flow.json');
+    assert.equal(ids(), 'pages offer content test growth');
+    run('workflow', 'set', 'content', '--note', 'Only Instagram.');
+    assert.match(run('workflow', 'add', 'flow.json').err, /That is a workflow, not one step: use it as a whole/);
+
+    /* What the team made waits for a yes; the owner reads it, sends it back, and writes one. */
+    assert.match(run('made').out, /^Nothing yet\./);
+    reopen(h => makes(h, 'pages', { title: 'The week, already planned' }));
+    assert.match(run('status').out, /Waiting for you \(1\):\n {2}approval-1 {2}made {7}Use “The week, already planned” \(The page\) {2}\(team\)\n {6}· “The page” waits for your yes before the team works from it\.\n {6}· Read it: harness made made-1\n/);
+    assert.match(run('status').out, /\nWorkflow: Your own workflow\n {2}The page +waits for your yes, made-1\n {2}The offer +later\n[\s\S]*\n {2}Next: “The page”: made-1 waits for your yes\.\n/);
+    assert.match(run('made').out, /^made-1 {3}The page: “The week, already planned” {2}waits for your yes\n$/);
+    assert.match(run('made', 'made-1').out, /^made-1 .*\nServes business:P1\n\nThe week, already planned\n\nHeadline\nHeadline: for busy families/);
+    assert.match(run('made', 'back', 'made-1').err, /Say what should be different/);
+    assert.match(run('made', 'back', 'made-1', '--note', 'Shorter.').out, /being made again/);
+    reopen(h => makes(h, 'pages', { title: 'Dinner, done' }));
+    assert.match(run('approve', 'approval-2').out, /approval-2 approved/);
+    assert.match(run('made', 'export', 'made-2', '--out', 'page.md').out, /Wrote page\.md\. Change it, and then: harness made write pages page\.md/);
+    const page = fs.readFileSync(path.join(dir, 'page.md'), 'utf8');
+    assert.match(page, /^# Dinner, done\n\n## Headline\n\nHeadline: for busy families/);
+    fs.writeFileSync(path.join(dir, 'page.md'), page.replace('# Dinner, done', '# My own page').replace('Headline: for busy families', '## Not a part of it\nDinner for busy families'));
+    assert.match(run('made', 'write', 'pages', 'page.md').out, /^made-3 {3}The page: “My own page” {2}in use, written by you/);
+    assert.match(reopen(h => h.made.get('made-3').parts[0].text), /^## Not a part of it\nDinner for busy families/, 'a heading that names no part is text');
+    assert.match(run('made', 'drop', 'made-3').out, /put aside/);
+    assert.equal(run('made', 'list').out.trim().split('\n').length, 3);
+
+    /* The report shows the steps, and what waits for a yes in full. */
+    reopen(h => makes(h, 'offer', { title: 'Seven <dinners>' }));
+    run('report', '--out', 'report.html');
+    const report = fs.readFileSync(path.join(dir, 'report.html'), 'utf8');
+    assert.match(report, /<h2>The workflow<\/h2><div class="card"><p><b>Your own workflow<\/b><\/p>/);
+    assert.match(report, /waits for you<\/span><b>The offer<\/b> <span class="id">offer<\/span>/);
+    assert.match(report, /You told the team: Only Instagram\./);
+    assert.match(report, /Use “Seven &lt;dinners&gt;” \(The offer\)[\s\S]*<h4>What you get<\/h4><p>What you get: for busy families/);
+    assert.doesNotMatch(report, /undefined|\[object/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

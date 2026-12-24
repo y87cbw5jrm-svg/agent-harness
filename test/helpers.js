@@ -98,6 +98,18 @@ export function meet(h, kind, subject = '', { drafts = {}, pick, p = 50, probs =
   return h.meeting.view(OWNER, id);
 }
 
+/** A version of what a step of the workflow makes, with every part filled in. */
+export const version = (h, step, more = {}) => ({
+  title: `The ${step}`, serves: ['business:P1'],
+  parts: h.workflow.known(step).parts.map(name => ({ name, text: `${name}: for busy families who plan their meals on Sunday.` })), ...more,
+});
+
+/** The team makes what a step asks for, in a meeting. Returns what it made. */
+export function makes(h, step, more = {}, meeting = {}) {
+  const v = meet(h, 'make', step, { drafts: { ana: version(h, step, more) }, p: 70, ...meeting });
+  return h.made.get(v.decision.work.id);
+}
+
 /** A test the team decided on: `actor` drafts it, the others pass, and the meeting runs as `meeting`
     says (see meet). Returns the test as that agent sees it. The owner's own design needs no meeting. */
 export function readyTest(h, actor = 'ana', overrides = {}, meeting = {}) {

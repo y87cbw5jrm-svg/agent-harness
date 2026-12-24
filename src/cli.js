@@ -24,6 +24,22 @@ The PvE
   harness pve list | show <id> | export <id> [--out file.md] | history <id> | trace
   harness ui [<pve>] [--catalog]               the UI kit pages are built from, what agents are told, libraries by role
 
+The workflow: the steps the team takes, plugged together like building blocks
+  harness workflow                             the steps in order, where each is, and what comes next
+  harness workflow list                        the steps you can plug in, and the ready-made workflows
+  harness workflow use <id|file.json>          switch to a ready-made workflow, or to one someone shared
+  harness workflow add <id|file.json> [--at 2] plug in a step, in its natural place or in yours
+  harness workflow add --name "…" --task "…"   plug in a step of your own. --parts "Name; Name": what has to be in
+                                               it; --seen yes: customers will read it
+  harness workflow set <step> --note "…"       what the team should know about a step. A step that makes something
+                                               also takes --repeat once|round|week and --ask yes|no: whether it
+                                               waits for your yes
+  harness workflow move <step> <place> | remove <step> | forget <step> | undo
+  harness workflow export [<step>] [--out file.json]   to share the steps, without your notes
+  harness made [<id>]                          what the team made and works from, or one of them in full
+  harness made use <id> | back <id> --note "…" | drop <id>   say yes, have it made again, or go on without it
+  harness made export <id> --out file.md       to change it yourself; then: harness made write <step> <file.md>
+
 Real-world data: only this counts as progress, and profit is the gold standard
   harness source add <id> --kind <kind> --provides a,b [--note "…"]
                                                connect a source: ${SOURCE_KINDS.join(', ')}
@@ -82,6 +98,7 @@ function statusText(s) {
   for (const a of s.approvals) {
     lines.push(`  ${a.id}  ${a.type.padEnd(10)} ${a.summary}  (${a.requestedBy})`);
     for (const r of a.reasons) lines.push(`      · ${r}`);
+    if (a.type === 'made') lines.push(`      · ${READ(a.subject)}`);
   }
   if (!s.approvals.length) lines.push('  nothing');
   const t = s.team;
@@ -94,6 +111,7 @@ function statusText(s) {
     const r = a.record;
     lines.push(`  ${a.agent.padEnd(10)} ${String(a.model).padEnd(10)} ${r.resolved} scored, sealed skill ${skill(r.skill)}`);
   }
+  lines.push('', `Workflow: ${s.workflow.name}`, ...s.workflow.steps.map(x => `  ${x.name.padEnd(28)} ${STEP_STATE[x.state]}${x.made ? `, ${x.made.id}` : ''}`), `  Next: ${s.workflow.next}`);
   lines.push('', `PvEs: ${s.pves.map(p => `${p.id} v${p.version}${p.parent ? ` (below ${p.parent})` : ''}`).join(', ') || 'none yet'}`);
   if (s.pves.length) lines.push(`UI kit: ${s.ui.kits.join('; ') || 'none yet. Pages get one before anyone designs them: see harness ui'}`);
   lines.push(`Gaps: ${s.gaps.noWork} with no work, ${s.gaps.noCheck} without a check, ${s.gaps.untraced} untraced, ${s.gaps.failing} failing`);
@@ -107,6 +125,50 @@ function statusText(s) {
   lines.push(`Open findings: ${s.openFindings.length}`);
   for (const f of s.openFindings.slice(0, 5)) lines.push(`  ${f.id} ${f.kind}: ${f.summary}`);
   return lines.join('\n');
+}
+
+const READ = id => `Read it: harness made ${id}`;
+const STEP_STATE = { done: 'done', now: 'now', waiting: 'waits for your yes', running: 'running', later: 'later', beside: 'beside the others' };
+const MADE_STATE = { waiting: 'waits for your yes', in_use: 'in use', sent_back: 'being made again', replaced: 'replaced', dropped: 'put aside' };
+
+/** The steps in the owner's order, with where each is and how it is done. */
+function workflowText(v) {
+  let n = 0;
+  const lines = [v.name];
+  for (const s of v.steps) {
+    lines.push(`  ${(s.state === 'beside' ? '+' : `${++n}.`).padEnd(3)} ${s.step.padEnd(11)} ${s.name}: ${STEP_STATE[s.state]}`, `      ${s.what}`);
+    const how = [s.repeat, s.waitsForOwner ? 'waits for your yes' : null, s.customersReadIt ? 'customers read it' : null].filter(Boolean).join(', ');
+    if (s.parts) lines.push(`      ${how[0].toUpperCase()}${how.slice(1)}. Its parts: ${s.parts.join('; ')}`);
+    if (s.ownerSays) lines.push(`      You told the team: ${s.ownerSays}`);
+    if (s.made) lines.push(`      ${s.made.id} “${s.made.title}”, ${MADE_STATE[s.made.status] || s.made.status}`);
+  }
+  lines.push('', `Next: ${v.next}`);
+  return lines.join('\n');
+}
+
+/** What can be plugged in, and the workflows that are ready to use. */
+function libraryText(steps, sets) {
+  return ['Steps to plug in:', ...steps.map(s => `  ${s.plugged ? '✓' : ' '} ${s.id.padEnd(11)} ${s.name}: ${s.what || s.task}`),
+    '', 'Ready-made workflows:', ...sets.flatMap(s => [`  ${s.current ? '✓' : ' '} ${s.id.padEnd(15)} ${s.name}: ${s.what}`, `    ${''.padEnd(15)} ${s.steps.map(x => x.name).join(' → ')}`]),
+    '', 'harness workflow add <step>, or harness workflow use <workflow>'].join('\n');
+}
+
+const madeLine = m => `${m.id.padEnd(8)} ${m.name}: “${m.title}”  ${MADE_STATE[m.status] || m.status}${m.by === OWNER ? ', written by you' : ''}`;
+/** What was made, as text the owner can change in an editor and hand back with made write. */
+const madeMarkdown = m => [`# ${m.title}`, ...m.parts.map(p => `## ${p.name}\n\n${p.text}`)].join('\n\n') + '\n';
+/** The owner's own version, read back: a title, and a heading for each part. A heading that names no part
+    is text. */
+function readMade(text, names) {
+  const out = { title: '', parts: [] };
+  for (const line of text.replace(/^\uFEFF/, '').split(/\r?\n/)) {
+    const title = /^#\s+(.+)/.exec(line), part = /^##\s+(.+?)\s*$/.exec(line);
+    const name = part && names.find(x => x.toLowerCase() === part[1].toLowerCase());
+    if (name) out.parts.push({ name, text: '' });
+    else if (title && !out.title && !out.parts.length) out.title = title[1].trim();
+    else if (out.parts.length) out.parts[out.parts.length - 1].text += `${line}\n`;
+  }
+  if (names.length === 1 && !out.parts.length) out.parts.push({ name: names[0], text: text.replace(/^#\s+.+/m, '').trim() });
+  return out;
 }
 
 /** The team's seats: how many the budget pays for, who waits, and what is free. */
@@ -270,6 +332,7 @@ export async function run(argv) {
       source: { type: 'string' }, provides: { type: 'string' }, days: { type: 'string' },
       out: { type: 'string' }, agent: { type: 'string' }, force: { type: 'boolean' }, limit: { type: 'string' },
       catalog: { type: 'boolean' },
+      at: { type: 'string' }, task: { type: 'string' }, parts: { type: 'string' }, repeat: { type: 'string' }, ask: { type: 'string' }, seen: { type: 'string' },
       help: { type: 'boolean', short: 'h' },
     },
   });
@@ -352,6 +415,58 @@ export async function run(argv) {
         show(o.json ? r : uiText(r), o.json);
         break;
       }
+      case 'workflow': {
+        const w = h.workflow, usage = 'harness workflow list | use | add | set | move | remove | forget | undo | export';
+        /* A ready-made one by its id, or what someone shared, from its file. */
+        const what = x => (x && /\.json$/i.test(x) ? fs.readFileSync(x, 'utf8') : x);
+        const yes = x => { const k = String(o[x]); if (!['yes', 'no'].includes(k)) throw new HarnessError('invalid', `--${x} is yes or no.`); return k === 'yes'; };
+        const settings = () => ({
+          ...(o.note != null ? { note: o.note } : {}), ...(o.repeat != null ? { repeat: o.repeat } : {}), ...(o.ask != null ? { ask: yes('ask') } : {}),
+          ...(o.name != null ? { name: o.name } : {}), ...(o.task != null ? { task: o.task } : {}), ...(o.seen != null ? { seen: yes('seen') } : {}),
+          ...(o.parts != null ? { parts: String(o.parts).split(';').map(x => x.trim()).filter(Boolean) } : {}),
+        });
+        const missing = x => { if (!x) throw new HarnessError('invalid', usage); return x; };
+        if (a === 'list') {
+          const [steps, sets] = [w.library(), w.sets()];
+          show(o.json ? { steps, sets } : libraryText(steps, sets), o.json);
+          break;
+        }
+        if (a === 'export') {
+          const text = JSON.stringify(w.share(b), null, 2) + '\n';
+          if (o.out) { fs.writeFileSync(o.out, text); say(`Wrote ${o.out}.`); } else process.stdout.write(text);
+          break;
+        }
+        if (a === 'forget') { w.forget(OWNER, missing(b)); say(`${b} is gone. What it made stays.`); break; }
+        if (a === 'use') w.use(OWNER, what(missing(b)));
+        else if (a === 'add') {
+          const { note, ...own } = settings();
+          w.plug(OWNER, b ? what(b) : own, { ...(o.at != null ? { at: Number(o.at) } : {}), ...(b ? own : {}), ...(note != null ? { note } : {}) });
+        } else if (a === 'set') w.set(OWNER, missing(b), settings());
+        else if (a === 'move') w.move(OWNER, missing(b), Number(c));
+        else if (a === 'remove') w.unplug(OWNER, missing(b));
+        else if (a === 'undo') w.undo(OWNER);
+        else if (a) throw new HarnessError('invalid', usage);
+        show(o.json ? w.view(OWNER) : workflowText(w.view(OWNER)), o.json);
+        break;
+      }
+      case 'made': {
+        const one = id => { if (!id) throw new HarnessError('invalid', 'harness made <id> | use <id> | back <id> --note "…" | drop <id> | export <id> --out file.md | write <step> <file.md>'); return id; };
+        if (a === 'list' || !a) {
+          const list = a ? h.made.list() : [...h.made.list({ status: 'waiting' }), ...h.made.inUse()];
+          show(o.json ? list : list.map(madeLine).join('\n') || 'Nothing yet. The steps of the workflow that make something: harness workflow', o.json);
+        } else if (a === 'export') {
+          const md = madeMarkdown(h.made.get(one(b)));
+          if (o.out) { fs.writeFileSync(o.out, md); say(`Wrote ${o.out}. Change it, and then: harness made write ${h.made.get(b).step} ${o.out}`); } else process.stdout.write(md);
+        } else if (['use', 'back', 'drop', 'write'].includes(a)) {
+          const m = a === 'use' ? h.made.use(OWNER, one(b)) : a === 'back' ? h.made.back(OWNER, one(b), o.note) : a === 'drop' ? h.made.drop(OWNER, one(b))
+            : h.made.save(OWNER, one(b), readMade(fs.readFileSync(one(c), 'utf8'), h.made.stepOf(b).parts));
+          show(o.json ? m : madeLine(m), o.json);
+        } else {
+          const m = h.made.get(a === 'show' ? one(b) : a);
+          show(o.json ? m : `${madeLine(m)}${m.serves.length ? `\nServes ${m.serves.join(', ')}` : ''}${m.note ? `\nYou asked: ${m.note}` : ''}\n\n${h.made.text(m.id)}`, o.json);
+        }
+        break;
+      }
       case 'source': {
         if (a === 'add') {
           const s = h.data.addSource(OWNER, { id: b, kind: o.kind, provides: o.provides, note: o.note });
@@ -391,7 +506,7 @@ export async function run(argv) {
       }
       case 'approvals': {
         const list = h.approvals.list({ status: 'pending' });
-        show(o.json ? list : list.map(x => [`${x.id}  ${x.type}  ${x.summary}  (${x.requestedBy})`, ...x.reasons.map(r => `    · ${r}`)].join('\n')).join('\n') || 'Nothing waits for you.', o.json);
+        show(o.json ? list : list.map(x => [`${x.id}  ${x.type}  ${x.summary}  (${x.requestedBy})`, ...x.reasons.map(r => `    · ${r}`), ...(x.type === 'made' ? [`    · ${READ(x.subject)}`] : [])].join('\n')).join('\n') || 'Nothing waits for you.', o.json);
         break;
       }
       case 'approve':

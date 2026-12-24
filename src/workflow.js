@@ -1,0 +1,533 @@
+/* The workflow: the steps the owner plugs together for the team, in the order the owner wants. A step is a
+   building block. It works as soon as it is plugged in, wherever it is put, and taking one out leaves
+   the others working. There are four types:
+   - understand  what is really going on, with the techniques of Wicked Problems (understand.js);
+   - test        an A/B test with real customers, decided by the owner's numbers (experiments.js);
+   - growth      watches for people who come by themselves, beside the other steps (growth.js);
+   - make        something the team makes together, like an offer or a marketing and sales funnel (made.js).
+   A step of the last type is text, never code: a name, what to make, and the parts it must have. So an
+   owner can make one in a minute and share it, and it can't do more than ask the team for a text.
+
+   Some things aren't steps, so nobody can take them out and no step can change them: the plan (PvE) that
+   everything serves, the meetings everything is decided in, the checks and the owner's yes before
+   customers see a test, the budget, the stop button, and that only real-world data counts.
+
+   The team goes through the steps from top to bottom, and each waits for the ones before it. Steps after
+   the tests start once a test has ended; then the team starts again at the top, with what it learned. */
+import { need, fail, clean, list, and, OWNER, SYSTEM } from './util.js';
+import { ENDED } from './experiments.js';
+
+export const REPEATS = { once: 'once', round: 'again after every test', week: 'every week' };
+export const MAX_STEPS = 12;
+export const MAX_PARTS = 8;
+export const STEP_FORMAT = 'agent-harness/step@1';
+export const WORKFLOW_FORMAT = 'agent-harness/workflow@1';
+/** The part of a step that names no parts. */
+export const ONE_PART = 'The text';
+
+const make = (id, rank, group, name, what, task, parts, more = {}) => ({
+  id, type: 'make', rank, group, name, what, task, parts, repeat: 'once', ask: false, seen: false, ...more,
+});
+/* What customers will read waits for the owner's yes, unless the owner turns that off. */
+const shown = { ask: true, seen: true };
+
+/** The steps that come with the harness. rank says where a step fits best: a new one goes before the first
+    step with a higher rank, and the owner can move it from there. A step with needsTest has nothing to say
+    before a test has ended, wherever it stands. */
+export const LIBRARY = [
+  make('customers', 10, 'understand', 'Your customers',
+    'Who they are, what they want to get done, and what holds them back.',
+    'Work out who the customers of this business are, so that every later step speaks to real people and not to everyone. Use what the plan, the numbers and earlier tests say. Say what is known, what is a guess, and how to find out.',
+    ['Who they are', 'What they want to get done', 'What holds them back', 'Where to find them', 'The words they use', 'What we still guess, and how to find out']),
+  { id: 'understand', type: 'understand', rank: 20, group: 'understand', name: 'Understand the problem',
+    what: 'Finds out what is really going on before anything is tried, and which explanations are worth testing.' },
+  make('offer', 30, 'make', 'The offer',
+    'What people get, what it costs, and why they would say yes.',
+    'Write the offer of this business the way a customer reads it. The price, the promises and the limits in the plan stay as they are.',
+    ['What you get', 'Who it is for', 'What it costs', 'Why this one', 'If it isn’t for you'], shown),
+  make('funnel', 40, 'sell', 'Marketing and sales funnel',
+    'The way from never having heard of you to buying and coming back, with a number to watch at every stage.',
+    'Design the marketing and sales funnel: how someone goes from never having heard of this business to paying, and to coming back. For every stage, say what people see, what they do next, and the one number that shows whether it works. Then name the weakest stage, because the next test should be about that one.',
+    ['How people find you', 'What they see first', 'The first small step', 'How they decide to buy', 'After they buy', 'How they come back and tell others', 'The weakest stage, and what to test there']),
+  make('pages', 50, 'make', 'The page',
+    'The text of your page, ready to put online.',
+    'Write the text of the one page this business needs most now, from top to bottom, ready to put online. Short sentences, concrete, and nothing that isn’t true.',
+    ['Headline', 'First lines', 'How it works', 'What it costs', 'Questions people ask', 'The button'], shown),
+  make('content', 60, 'sell', 'Content plan',
+    'What to post or write this week, so that people find you without ads.',
+    'Make the content plan for this week: what to post or write so that people find this business by themselves, without paying for ads. Write the posts themselves, ready to use, and say where and when each goes.',
+    ['What this week is about', 'The posts, ready to use', 'Where and when', 'How we see that it works'], { ...shown, repeat: 'week' }),
+  make('ads', 65, 'sell', 'Advertising plan',
+    'Where to advertise, for how much a day, and when to stop.',
+    'Make an advertising plan that stays within the budget in the plan: where to advertise and for whom, the ads themselves, how much a day, what a new customer may cost, and at which number to stop. Start small enough to learn from.',
+    ['Where, and for whom', 'The ads', 'How much a day', 'What a new customer may cost', 'When to stop'], shown),
+  make('service', 70, 'make', 'Customer service',
+    'Answers to what customers ask, and what to do when something goes wrong.',
+    'Write how this business helps its customers: the answers to what they ask most, what happens with a complaint or a refund, and when a person takes over. Where an AI answers, it says that it is an AI.',
+    ['What they ask most, with answers', 'Complaints', 'Refunds and cancelling', 'When a person takes over'], shown),
+  { id: 'test', type: 'test', rank: 80, group: 'learn', name: 'Test with real people',
+    what: 'Shows versions to real people and lets your numbers decide which one wins. You say yes before it starts.' },
+  make('lookback', 90, 'learn', 'Look back',
+    'After every test: what worked, what didn’t, and what to do differently.',
+    'Look back on the last test and on everything before it. What did the team expect, what do the numbers say, where was it wrong, and what does it do differently from now on? Only what the numbers show counts as learned.',
+    ['What we expected', 'What the numbers say', 'Where we were wrong', 'What we do differently now', 'What to try next'], { repeat: 'round', needsTest: true }),
+  { id: 'growth', type: 'growth', rank: 100, group: 'learn', name: 'Watch for growth',
+    what: 'Notices when more people come by themselves, finds out why, and puts more money towards it.' },
+];
+/** Where a step of the owner's own fits: just before the test. */
+const OWN_RANK = 75;
+
+/** Ready-made workflows, to start from or to switch to. */
+export const SETS = [
+  { id: 'test-and-learn', name: 'Test and learn', what: 'Understand what is going on, test the best idea with real people, learn from it, and go again.', steps: ['understand', 'test', 'growth'] },
+  { id: 'new-business', name: 'New business', what: 'From an idea to a page that real people see: your customers, the offer, the page, and then tests.', steps: ['customers', 'offer', 'pages', 'test', 'growth'] },
+  { id: 'funnel', name: 'Marketing and sales funnel', what: 'Draw the whole way to a sale, test the weakest stage first, and look back after every test.', steps: ['funnel', 'understand', 'test', 'lookback', 'growth'] },
+  { id: 'content', name: 'Found without ads', what: 'Know your customers, make a content plan every week, and put more towards what grows by itself.', steps: ['customers', 'content', 'growth'] },
+  { id: 'quick-tests', name: 'Quick tests', what: 'Straight from the plan to a test, and to the next one after that.', steps: ['test', 'growth'] },
+];
+
+const idsOf = steps => steps.map(s => s.id).join(' ');
+const builtIn = id => LIBRARY.find(s => s.id === id) || null;
+/** The settings of a step that differ from how it comes, as the workflow keeps them. */
+const settingsOf = (s, base) => ({
+  ...(s.note ? { note: s.note } : {}),
+  ...(s.repeat && s.repeat !== base.repeat ? { repeat: s.repeat } : {}),
+  ...(s.ask != null && s.ask !== base.ask ? { ask: s.ask } : {}),
+});
+
+/** A step of someone's own, checked: only text, a few choices, and nothing else. */
+export function checkStep(raw) {
+  need(raw && typeof raw === 'object' && !Array.isArray(raw), 'A step has a name, what the team makes in it, and the parts that must be in it.');
+  const name = clean(raw.name, 60);
+  need(name, 'Give the step a name.');
+  const task = clean(raw.task, 1000);
+  need(task, 'Say what the team should make in this step.');
+  const parts = [...new Set(list(raw.parts).map(p => clean(p, 80)).filter(Boolean))];
+  need(parts.length <= MAX_PARTS, `A step has at most ${MAX_PARTS} parts.`);
+  const seen = raw.seen === true;
+  const out = { name, what: clean(raw.what, 200), task, parts: parts.length ? parts : [ONE_PART], repeat: raw.repeat || 'once', ask: raw.ask == null ? seen : raw.ask === true, seen };
+  need(out.repeat in REPEATS, `How often is one of: ${Object.keys(REPEATS).join(', ')}.`);
+  return out;
+}
+
+/** Reads a step or a workflow someone shared, from its text or from the object in it. Nothing is plugged
+    in yet: whoever reads it can look at all of it first. */
+export function readShared(input) {
+  const no = 'That isn’t a step or a workflow. Copy it again, from the first { to the last }.';
+  let v = input;
+  if (typeof input === 'string') {
+    const text = input.trim().replace(/^```[a-z]*\s*/i, '').replace(/\s*```$/, '');
+    need(text, 'Paste a step or a workflow first.');
+    need(text.length <= 40000, 'That is too long for a step or a workflow.');
+    try { v = JSON.parse(text); } catch { fail('invalid', no); }
+  }
+  need(v && typeof v === 'object' && !Array.isArray(v), no);
+  if (v.format === WORKFLOW_FORMAT) {
+    const steps = list(v.steps);
+    need(steps.length && steps.length <= MAX_STEPS, `A workflow has 1 to ${MAX_STEPS} steps.`);
+    return { kind: 'workflow', name: clean(v.name, 60), steps: steps.map(readStep) };
+  }
+  need(v.format === STEP_FORMAT, no);
+  return { kind: 'step', step: readStep(v) };
+}
+
+/** One step as it is shared or proposed: the id of one that comes with the harness, with the choices made
+    for it, or a step of someone's own in full. */
+export function readStep(v) {
+  const id = typeof v === 'string' ? v : v && typeof v === 'object' ? v.step : null;
+  if (id == null) return checkStep(v);
+  const base = builtIn(id);
+  need(base, `There is no step called "${clean(String(id), 40)}" here.`, 'not_found');
+  const out = { step: base.id };
+  if (typeof v === 'string' || base.type !== 'make') return out;
+  if (v.repeat != null) {
+    need(v.repeat in REPEATS, `How often is one of: ${Object.keys(REPEATS).join(', ')}.`);
+    out.repeat = v.repeat;
+  }
+  if (v.ask != null) out.ask = v.ask === true;
+  return out;
+}
+
+export class Workflow {
+  constructor(h) { this.h = h; }
+
+  /* ---- the steps there are ---- */
+
+  /** A step by its id, as it comes: one from the harness, or one of the owner's own. */
+  known(id) {
+    const own = this.h.store.get('step', id);
+    return builtIn(id) || (own && !own.gone ? { ...own, type: 'make', own: true, rank: OWN_RANK, group: 'own' } : null);
+  }
+
+  /** Every step that can be plugged in, and whether it is. */
+  library() {
+    const own = this.h.store.all('step').filter(s => !s.gone).map(s => this.known(s.id));
+    return [...LIBRARY, ...own].map(s => ({ ...s, plugged: this.has(s.id) }));
+  }
+
+  /** The ready-made workflows, and which one this is. */
+  sets() {
+    const { set } = this.get();
+    return SETS.map(s => ({ ...s, steps: s.steps.map(builtIn), current: s.id === set }));
+  }
+
+  /* ---- the workflow now ---- */
+
+  /** The steps as they are plugged in: order has the ones the team goes through, beside the ones that run
+      next to them. Without a choice of the owner's, it is the first ready-made workflow. */
+  get() {
+    const saved = this.h.store.get('meta', 'workflow');
+    let steps = saved ? saved.steps.map(({ id, ...settings }) => { const s = this.known(id); return s && { ...s, ...settings }; }).filter(Boolean) : [];
+    if (!steps.some(s => s.type !== 'growth')) steps = SETS[0].steps.map(builtIn);
+    const set = SETS.find(x => x.steps.join(' ') === idsOf(steps));
+    return {
+      set: set ? set.id : null, name: set ? set.name : (saved && saved.name) || 'Your own workflow', by: saved ? saved.by : null,
+      steps, order: steps.filter(s => s.type !== 'growth'), beside: steps.filter(s => s.type === 'growth'),
+    };
+  }
+
+  /** A step that is plugged in, or null. */
+  step(id) { return this.get().steps.find(s => s.id === id) || null; }
+
+  has(id) { return !!this.step(id); }
+
+  /* ---- the owner changes it ---- */
+
+  /** Plugs a step in: one of the harness's or the owner's own by its id, or a new one in full. at is its
+      place, from 1; without it, the step goes where it fits best. note, repeat and ask as in set. */
+  plug(actor, what, { at, ...patch } = {}) {
+    return this.change(actor, steps => {
+      const s = this.take(what, OWNER);
+      need(!steps.some(x => x.id === s.id), `“${this.known(s.id).name}” is in the workflow already.`, 'conflict');
+      const { rank } = this.known(s.id);
+      const place = at != null ? this.place(at, steps) : steps.findIndex(x => this.known(x.id).rank > rank);
+      steps.splice(place < 0 ? steps.length : place, 0, s);
+      if (Object.keys(patch).length) this.adjust(steps, s.id, patch);
+      return { what: 'plugged', step: s.id, name: this.known(s.id).name };
+    });
+  }
+
+  /** Takes a step out. The team stops a meeting on it and starts nothing new for it. What it made stays, and
+      a test that runs goes on until it has its answer. */
+  unplug(actor, id) {
+    return this.change(actor, steps => {
+      const i = this.at(id, steps);
+      const { name } = this.known(id);
+      steps.splice(i, 1);
+      return { what: 'unplugged', step: id, name };
+    });
+  }
+
+  /** Puts a step in another place, from 1. */
+  move(actor, id, to) {
+    return this.change(actor, steps => {
+      const i = this.at(id, steps);
+      const s = this.known(id);
+      need(s.type !== 'growth', `“${s.name}” runs beside the other steps, so it has no place in the order.`, 'conflict');
+      const [one] = steps.splice(i, 1);
+      steps.splice(this.place(to, steps), 0, one);
+      return { what: 'moved', step: id, name: s.name };
+    });
+  }
+
+  /** Changes how a step is done: note (what the team should know), repeat and ask. A step of the owner's own
+      can change altogether; a meeting on it then starts again. */
+  set(actor, id, patch = {}) {
+    return this.change(actor, steps => {
+      this.adjust(steps, id, patch);
+      return { what: 'set', step: id, name: this.known(id).name };
+    });
+  }
+
+  /** One step in the list gets other settings, checked. */
+  adjust(steps, id, patch) {
+    const i = this.at(id, steps);
+    const base = this.known(id);
+    need(base.own || !['name', 'what', 'task', 'parts', 'seen'].some(k => k in patch), `“${base.name}” comes with the harness: only what the team should know, how often, and whether it waits for you can change. For something else, make a step of your own.`, 'conflict');
+    need(base.type === 'make' || !['repeat', 'ask'].some(k => k in patch), `“${base.name}” has no such choice.`, 'conflict');
+    const now = { ...base, ...steps[i], ...patch };
+    now.note = clean(now.note, 500);
+    if (base.type === 'make') {
+      need(now.repeat in REPEATS, `How often is one of: ${Object.keys(REPEATS).join(', ')}.`);
+      now.ask = now.ask === true;
+    }
+    if (base.own) {
+      const next = checkStep(now);
+      this.h.store.put('step', id, { ...this.h.store.get('step', id), ...next }, this.h.now());
+      const open = this.h.meeting.openOn('make', id);
+      if (open && ['name', 'task', 'parts'].some(k => JSON.stringify(next[k]) !== JSON.stringify(base[k]))) {
+        this.h.meeting.void(SYSTEM, open.id, 'The owner changed this step, so the team starts it again.', { changed: true });
+      }
+    }
+    steps[i] = { id, ...settingsOf(now, this.known(id)) };
+  }
+
+  /** Switches to a ready-made workflow, by its id, or to one someone shared, also as the text it was copied
+      as. What the team should know about a step stays with it, and so does everything that was made. */
+  use(actor, what) {
+    return this.change(actor, steps => {
+      const notes = new Map(steps.filter(s => s.note).map(s => [s.id, s.note]));
+      const set = typeof what === 'string' ? SETS.find(s => s.id === what) : null;
+      need(set || typeof what !== 'string' || what.includes('{'), `There is no ready-made workflow "${what}". There are: ${SETS.map(s => s.id).join(', ')}.`, 'not_found');
+      const shared = set ? { kind: 'workflow', name: set.name, steps: set.steps } : readShared(what);
+      need(shared.kind === 'workflow', 'That is one step, not a workflow: plug it in.', 'conflict');
+      steps.splice(0, steps.length, ...shared.steps.map(s => this.take(s, OWNER)).map(s => ({ ...s, ...(notes.has(s.id) ? { note: notes.get(s.id) } : {}) })));
+      return { what: 'replaced', step: '', name: shared.name || 'Your own workflow', rename: set ? '' : shared.name };
+    });
+  }
+
+  /** Takes the last change back: the steps are as they were before it. A meeting that the change ended
+      starts anew. Only one change can be taken back, and not what set changed. */
+  undo(actor) {
+    this.h.requireOwner(actor, 'Only the owner changes the workflow: it says how the team works.');
+    return this.h.store.tx(() => {
+      const { before: was } = this.h.store.get('meta', 'workflow') || {};
+      need(was, 'There is no change to take back.', 'conflict');
+      const before = this.get();
+      this.h.store.put('meta', 'workflow', { ...was, at: this.h.now() }, this.h.now());
+      this.settle(before);
+      this.h.log(OWNER, 'workflow.changed', '', { what: 'undone', name: this.get().name });
+      return this.get();
+    });
+  }
+
+  /** Whether there is a change to take back. */
+  canUndo() { return !!(this.h.store.get('meta', 'workflow') || {}).before; }
+
+  /** Throws away a step of the owner's own that isn't plugged in. What it made stays. */
+  forget(actor, id) {
+    this.h.requireOwner(actor);
+    const own = this.h.store.get('step', id);
+    need(own && !own.gone, `There is no step of yours called "${id}".`, 'not_found');
+    need(!this.has(id), `“${own.name}” is in the workflow: take it out first.`, 'conflict');
+    this.h.store.put('step', id, { ...own, gone: true }, this.h.now());
+    const { before, ...now } = this.h.store.get('meta', 'workflow') || {};
+    if (before && before.steps.some(s => s.id === id)) this.h.store.put('meta', 'workflow', now, this.h.now());
+    return { forgotten: id };
+  }
+
+  /** What Claude proposes together with the plan. The owner sees it and agrees to it with the plan, and it
+      counts until the owner changes a step: from then on only the owner does. */
+  propose(steps) {
+    return this.h.store.tx(() => {
+      const now = this.h.store.get('meta', 'workflow');
+      if (now && now.by === OWNER) return this.get();
+      const before = this.get();
+      const taken = list(steps).map(s => this.take(readStep(s), SYSTEM));
+      this.keep(taken.filter((s, i) => taken.findIndex(x => x.id === s.id) === i), SYSTEM);
+      for (const s of this.h.store.all('step')) if (s.by === SYSTEM && !s.gone && !this.has(s.id)) this.h.store.put('step', s.id, { ...s, gone: true }, this.h.now());
+      if (idsOf(before.steps) !== idsOf(this.get().steps)) this.h.log(SYSTEM, 'workflow.proposed', '', { steps: this.get().steps.map(s => s.name) });
+      return this.get();
+    });
+  }
+
+  /** One step as the workflow keeps it, from an id, a step in full, or the text of one someone shared. A new
+      step of someone's own joins the owner's; the same one twice is one step. */
+  take(what, by) {
+    if (typeof what === 'string' && !what.includes('{')) {
+      const s = this.known(what);
+      need(s, `There is no step "${what}". There are: ${this.library().map(x => x.id).join(', ')}.`, 'not_found');
+      return { id: s.id };
+    }
+    const s = typeof what === 'string' || (what && what.format) ? readShared(what).step : what && what.step ? readStep(what) : checkStep(what);
+    need(s, 'That is a workflow, not one step: use it as a whole.', 'conflict');
+    if (s.step) return { id: s.step, ...settingsOf(s, builtIn(s.step)) };
+    const same = this.h.store.all('step').find(x => !x.gone && ['name', 'task', 'parts', 'seen'].every(k => JSON.stringify(x[k]) === JSON.stringify(s[k])));
+    if (same) return { id: same.id, ...settingsOf(s, same) };
+    const id = `own-${this.h.store.next('step')}`;
+    this.h.store.insert('step', id, { id, ...s, by, createdAt: this.h.now() }, this.h.now());
+    return { id };
+  }
+
+  at(id, steps) {
+    const i = steps.findIndex(s => s.id === id);
+    need(i >= 0, `"${id}" isn't in the workflow. The steps: ${steps.map(s => s.id).join(', ')}.`, 'not_found');
+    return i;
+  }
+
+  /** A place in the order, from 1, as a place in the list. */
+  place(to, steps) {
+    const n = steps.filter(s => s.id !== 'growth').length;
+    need(Number.isInteger(to) && to >= 1, 'A place is a whole number, from 1.');
+    return Math.min(to - 1, n);
+  }
+
+  /** Every change of the owner's goes through here: made, checked as a whole, and carried through. */
+  change(actor, fn) {
+    this.h.requireOwner(actor, 'Only the owner changes the workflow: it says how the team works.');
+    return this.h.store.tx(() => {
+      const before = this.get();
+      const steps = before.steps.map(s => ({ id: s.id, ...settingsOf(s, this.known(s.id)) }));
+      const { name = '', by = SYSTEM } = this.h.store.get('meta', 'workflow') || {};
+      const was = { name, by, steps: [...steps] };
+      const { rename, ...done } = fn(steps);
+      this.keep(steps, OWNER, rename, done.what === 'set' ? null : was);
+      this.settle(before);
+      this.h.log(OWNER, 'workflow.changed', done.step, { what: done.what, name: done.name });
+      return this.get();
+    });
+  }
+
+  /** Saves the steps, if they make a workflow. before: how they were, for undo. */
+  keep(steps, by, name, before = null) {
+    need(new Set(steps.map(s => s.id)).size === steps.length, 'A step can be in the workflow only once.');
+    need(steps.length <= MAX_STEPS, `A workflow has at most ${MAX_STEPS} steps.`, 'conflict');
+    need(steps.some(s => s.id !== 'growth'), 'Keep at least one step for the team to do. To stop the team for a while, pause everything.', 'conflict');
+    const sorted = [...steps.filter(s => s.id !== 'growth'), ...steps.filter(s => s.id === 'growth')];
+    const was = this.h.store.get('meta', 'workflow');
+    this.h.store.put('meta', 'workflow', { name: name ?? (was && was.name) ?? '', steps: sorted, by, at: this.h.now(), ...(before ? { before } : {}) }, this.h.now());
+  }
+
+  /** Carries a change through: a meeting on a step that is gone stops, and steps that just came in start from
+      now, not from everything that happened without them. */
+  settle(before) {
+    const had = id => before.steps.some(s => s.id === id);
+    for (const r of this.h.meeting.deciding()) {
+      if (this.stepFor(r.work.kind, r.work.subject) === null) this.h.meeting.void(SYSTEM, r.id, 'The owner took this step out of the workflow.', { changed: true });
+    }
+    if (had('growth') && !this.has('growth')) this.h.growth.unplugged();
+    if (!had('growth') && this.has('growth')) this.h.growth.plugged();
+    if (!had('understand') && this.has('understand')) this.h.understand.plugged();
+  }
+
+  /* ---- what the team does now ---- */
+
+  /** How many tests have run and ended: every one closes a round, and the team starts at the top again. */
+  rounds() { return this.h.store.all('experiment').filter(e => e.startedAt && ENDED.includes(e.status)).length; }
+
+  /** The step a piece of work belongs to. null: its step isn't plugged in. undefined: work no step is about,
+      like a change to the plan, spending, or a report on a task. */
+  stepFor(kind, subject = '') {
+    if (kind === 'make') return this.step(subject);
+    if (kind === 'experiment' || kind === 'revision') return this.step('test');
+    if (kind !== 'analysis') return undefined;
+    const f = subject ? this.h.store.get('finding', subject) : null;
+    return this.step('understand') || (f && f.kind === 'growth' ? this.step('growth') : null);
+  }
+
+  /** The steps in the order the team looks at them now, each with whether it has work: once a test has
+      ended, first what comes after the tests, because that is about the test just done; then from the top. */
+  queue() {
+    const { order } = this.get();
+    const t = order.findIndex(s => s.type === 'test');
+    const rounds = this.rounds();
+    const steps = t < 0 ? order : [...(rounds ? order.slice(t + 1) : []), ...order.slice(0, t + 1)];
+    return steps.map(s => {
+      if (s.type === 'make') return { ...s, ...this.h.made.state(s, rounds) };
+      if (s.type === 'understand') return { ...s, due: !!this.h.understand.work() };
+      return s;
+    });
+  }
+
+  /** Whether the team may start on a piece of work now. The steps are the owner's: work whose step isn't
+      plugged in isn't done, and what a step makes comes before the steps after it. */
+  ready(kind, subject = '') {
+    const s = this.stepFor(kind, subject);
+    if (s === undefined) return;
+    const steps = `The steps: ${and(this.get().steps.map(x => `“${x.name}”`))}.`;
+    if (!s) {
+      const missing = kind === 'make' ? this.known(subject) : builtIn(kind === 'analysis' ? 'understand' : 'test');
+      need(missing, `There is no step "${subject}". ${steps}`, 'not_found');
+      fail('conflict', `“${missing.name}” isn’t in the owner’s workflow now. ${steps}`);
+    }
+    if (kind !== 'make' && kind !== 'experiment') return;
+    if (kind === 'make') need(s.type === 'make', `“${s.name}” isn’t a step the team makes something in.`);
+    const queue = this.queue();
+    const i = queue.findIndex(x => x.id === s.id);
+    need(i >= 0, `“${s.name}” comes after the tests: it starts once a test has ended.`, 'conflict');
+    if (kind === 'make') {
+      need(!queue[i].waiting, `“${s.name}” waits for the owner’s yes, on ${queue[i].waiting}.`, 'conflict');
+      need(!queue[i].early, `“${s.name}” starts once a test has ended.`, 'conflict');
+      need(queue[i].due, `“${s.name}” is done: ${queue[i].made || 'nothing more to make'}.${queue[i].next ? ` It is due again on ${queue[i].next}.` : ''}`, 'conflict');
+    }
+    const first = queue.slice(0, i).find(x => (x.type === 'make' ? x.due || x.waiting : kind === 'make' && x.due));
+    need(!first, first && `First comes “${first.name}”${first.waiting ? `: ${first.waiting} waits for the owner’s yes` : ''}.`, 'conflict');
+  }
+
+  /** What the team does next, by the steps: { step, kind, subject, text }, or { step, wait, text } when it
+      waits for the owner, for real numbers, or for a next time. An agent reads what to do and with which
+      tool, the owner what the team does. */
+  next(reader) {
+    const on = (s, agent, owner) => `“${s.name}”: ${reader === OWNER ? owner : agent}`;
+    const analysis = (s, { subject }) => ({ step: s.id, kind: 'analysis', subject, text: on(s,
+      `${subject ? `answer ${subject} with an analysis` : 'draft an analysis'} (understand_save).`, `the team ${subject ? `answers ${subject} with an analysis` : 'drafts an analysis'}.`) });
+    const queue = this.queue();
+    const growing = queue.some(s => s.type === 'understand') ? null : this.has('growth') && this.h.understand.work({ growth: true });
+    if (growing) return analysis(this.step('growth'), growing);
+    for (const s of queue) {
+      const yours = id => ({ step: s.id, wait: 'owner', text: on(s, `${id} waits for the owner’s yes.`, `${id} waits for your yes.`) });
+      if (s.type === 'make') {
+        if (s.waiting) return yours(s.waiting);
+        if (s.due) {
+          const back = s.why === 'sent_back' ? this.h.made.get(s.made).note : '';
+          return { step: s.id, kind: 'make', subject: s.id, text: on(s, `draft your version (make_draft, step "${s.id}").${back ? ` The owner sent ${s.made} back: ${back}` : ''}`, back ? `the team makes it again. You sent ${s.made} back: ${back}` : 'the team makes it.') };
+        }
+      } else if (s.type === 'understand') {
+        const w = this.h.understand.work();
+        if (w) return analysis(s, w);
+      } else {
+        const all = this.h.store.all('experiment');
+        const has = status => all.find(e => status.includes(e.status));
+        const live = has(['running', 'paused']), asked = has(['awaiting_approval']), draft = has(['draft']);
+        if (asked) return yours(asked.id);
+        if (live) return { step: s.id, wait: 'data', text: on(s, `${live.id} is ${live.status}, and the owner’s data decides it.`, `${live.id} is ${live.status}, and your data decides it.`) };
+        if (draft) {
+          const again = draft.blocked || draft.rejected;
+          return { step: s.id, kind: 'launch', subject: draft.id, text: on(s, `launch ${draft.id} (experiment_launch)${again ? ', after a rewrite (experiment_revise)' : ''}.`, `the team ${again ? 'rewrites and ' : ''}launches ${draft.id}.`) };
+        }
+        return { step: s.id, kind: 'experiment', subject: '', text: on(s, 'draft the next test (experiment_design).', 'the team drafts the next test.') };
+      }
+    }
+    const later = queue.filter(s => s.next).sort((a, b) => a.next.localeCompare(b.next))[0];
+    return { step: null, wait: later ? 'time' : 'done', text: later ? `Every step is done. “${later.name}” is due again on ${later.next}.` : 'Every step is done.' };
+  }
+
+  /** The workflow for anyone to read: every step, where it is, and what comes next. */
+  view(reader) {
+    const w = this.get(), next = this.next(reader);
+    const met = new Set(this.h.meeting.deciding().map(r => (this.stepFor(r.work.kind, r.work.subject) || {}).id));
+    const tests = this.h.store.all('experiment');
+    const stateOf = s => {
+      if (s.type === 'growth') return 'beside';
+      if (met.has(s.id)) return 'now';
+      if (s.type === 'make') {
+        const m = this.h.made.state(s);
+        return m.waiting ? 'waiting' : m.early ? 'later' : !m.due ? 'done' : next.step === s.id ? 'now' : 'later';
+      }
+      if (s.type === 'test' && tests.some(e => e.status === 'awaiting_approval')) return 'waiting';
+      if (s.type === 'test' && tests.some(e => ['running', 'paused'].includes(e.status))) return 'running';
+      if (next.step === s.id) return 'now';
+      return s.type === 'understand' && !this.h.understand.work() ? 'done' : 'later';
+    };
+    return {
+      name: w.name,
+      steps: w.steps.map(s => {
+        const last = s.type === 'make' ? this.h.made.latest(s.id) : null;
+        return {
+          step: s.id, name: s.name, state: stateOf(s), what: s.what || s.task,
+          ...(s.type === 'make' ? { parts: s.parts, repeat: REPEATS[s.repeat], waitsForOwner: s.ask, customersReadIt: s.seen } : {}),
+          ...(s.note ? { ownerSays: s.note } : {}), ...(last ? { made: { id: last.id, title: last.title, status: last.status } } : {}),
+        };
+      }),
+      next: next.text,
+    };
+  }
+
+  /* ---- sharing ---- */
+
+  /** A step or the whole workflow, to give to someone else. What the owner told the team about a step stays
+      out: that is about this business. */
+  share(id) {
+    const one = s => {
+      if (!s.own) return { step: s.id, ...(({ note: _note, ...rest }) => rest)(settingsOf(s, builtIn(s.id))) };
+      return { name: s.name, ...(s.what ? { what: s.what } : {}), task: s.task, parts: s.parts, repeat: s.repeat, ask: s.ask, seen: s.seen };
+    };
+    if (id) {
+      const s = this.step(id) || this.known(id);
+      need(s, `There is no step "${id}".`, 'not_found');
+      return { format: STEP_FORMAT, ...one(s) };
+    }
+    const w = this.get();
+    return { format: WORKFLOW_FORMAT, name: w.name, steps: w.steps.map(one).map(s => (Object.keys(s).length === 1 ? s.step : s)) };
+  }
+}

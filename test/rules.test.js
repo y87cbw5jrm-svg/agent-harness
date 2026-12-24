@@ -14,9 +14,10 @@ test('honest pages pass', () => {
 });
 
 test('false urgency and scarcity are blocked, in English and Dutch', () => {
-  for (const copy of ['Only 3 spots left!', 'Hurry, offer ends soon', 'Last chance to join', '12 people are viewing this', 'Nog maar 2 plekken', 'OP = OP', 'Wees er snel bij']) {
+  for (const copy of ['Only 3 spots left!', 'Hurry, offer ends soon', 'Last chance to join', '12 people are viewing this', 'Nog maar 2 plekken', 'OP = OP', 'Wees er snel bij', 'Only this week!', 'Today only: half price', 'Alleen deze week']) {
     assert.deepEqual(codes({ variants: [page(copy)] }).blocks, ['fake_urgency'], copy);
   }
+  assert.deepEqual(codes({ variants: [page('You see only this week’s dinners, and next week’s on Sunday.')] }).blocks, []);
   assert.deepEqual(codes({ variants: [page('Plan your week.', { countdown: true })] }).blocks, ['fake_urgency'], 'a countdown with nothing behind it');
 });
 

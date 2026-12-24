@@ -2,7 +2,7 @@
    actor first: "owner", or an agent's id. The MCP server gives each agent the same methods, with its
    own id filled in; the owner's command line uses "owner". */
 import { Store } from './store.js';
-import { need, fail, clean, dayOf, plural, OWNER, SYSTEM, TEAM, AGENT_ID, HarnessError } from './util.js';
+import { need, fail, clean, dayOf, plural, and, OWNER, SYSTEM, TEAM, AGENT_ID, HarnessError } from './util.js';
 import { Pve } from './pve.js';
 import { Tasks } from './tasks.js';
 import { Meeting } from './meeting.js';
@@ -12,6 +12,8 @@ import { Data, SOURCE_KINDS, FRESH_DAYS } from './data.js';
 import { Growth, GROWTH } from './growth.js';
 import { Autonomy, Spend, DEFAULT_POLICY, ALWAYS_OWNER } from './autonomy.js';
 import { Approvals } from './approvals.js';
+import { Workflow } from './workflow.js';
+import { Made } from './made.js';
 import { checkLaunch } from './rules.js';
 import { ADVICE, catalog, formatKit } from './ui.js';
 
@@ -31,6 +33,8 @@ export class Harness {
     this.autonomy = new Autonomy(this);
     this.spend = new Spend(this);
     this.approvals = new Approvals(this);
+    this.workflow = new Workflow(this);
+    this.made = new Made(this);
 
     /* The owner's answer on a change the team proposed also scores the team's forecast that the owner
        would agree. */
@@ -57,8 +61,13 @@ export class Harness {
       approve: a => this.experiments.approveLaunch(a),
       reject: (a, note) => this.experiments.rejectLaunch(a, note),
     });
+    this.approvals.on('made', {
+      approve: a => this.made.approved(a.subject),
+      reject: (a, note) => this.made.rejected(a.subject, note),
+    });
     /* Every kind of agent work is decided in a meeting of all the agents (meeting.js): each drafts its
-       own, the team picks one, estimates, talks and estimates again, and the pick becomes the team's. */
+       own, the team picks one, estimates, talks and estimates again, and the pick becomes the team's.
+       When it is time for which work is the owner's to say, in the workflow (workflow.js). */
     const cur = () => this.policy().currency;
     const winsB = d => `The chance that version B (${d.variants[1].name}) beats the control`;
     this.meeting.on('analysis', {
@@ -118,6 +127,15 @@ export class Harness {
       forecast: () => 'The chance that the owner would find the task as this report says',
       floor: 0.5,
       adopt: (d, round) => this.tasks.adopt(round.work.subject, d),
+    });
+    this.meeting.on('make', {
+      question: step => this.made.forMeeting(step),
+      check: (input, step) => this.made.check(input, step),
+      summary: d => `${d.title}: ${d.parts.map(p => p.text).join(' ')}`,
+      forecast: () => 'The chance that the owner uses it without changes',
+      adopt: (d, round) => this.made.adopt(d, round.work.subject),
+      link: work => (work.waiting ? { made: work.id } : null),
+      never: work => (work.waiting ? null : 'This step doesn’t wait for the owner’s yes, so nothing answers this forecast.'),
     });
 
     this.approvals.on('spend', {
@@ -369,6 +387,7 @@ export class Harness {
     const findings = this.understand.findings({ open: true }).map(f => ({ id: f.id, kind: f.kind, summary: f.summary }));
     const experiments = this.experiments.list(actor).filter(e => !ENDED.includes(e.status));
     const m = this.data.money({ days: 28 });
+    const flow = this.workflow.view(actor);
     const unclassed = this.growth.channels().filter(c => c.kind === 'unknown').map(c => c.channel);
     const base = {
       workspace: (this.workspace() || {}).name,
@@ -382,6 +401,7 @@ export class Harness {
         ...(unclassed.length ? { channelsWithoutAClass: unclassed, note: `Only organic channels are watched for growth. The owner classes these: harness channel <name> organic|paid` } : {}),
       },
       sources: this.data.sources().map(s => ({ id: s.id, kind: s.kind, status: s.status, provides: s.provides, lastImport: s.lastImport, fresh: s.fresh })),
+      workflow: { name: flow.name, steps: flow.steps.map(({ step, name, state, made }) => ({ step, name, state, ...(made ? { made } : {}) })), next: flow.next },
       pves: this.pve.list(),
       ui: this.uiSummary(),
       seats: this.teamSeats(),
@@ -393,7 +413,7 @@ export class Harness {
     if (actor === OWNER) {
       return {
         ...base,
-        approvals: this.approvals.list({ status: 'pending' }).map(a => ({ id: a.id, type: a.type, summary: a.summary, requestedBy: a.requestedBy, reasons: a.reasons })),
+        approvals: this.approvals.list({ status: 'pending' }).map(a => ({ id: a.id, type: a.type, subject: a.subject, summary: a.summary, requestedBy: a.requestedBy, reasons: a.reasons })),
         team: this.autonomy.team(),
         agents: this.agents().map(a => (a.status === 'active' ? { ...this.autonomy.level(a.id), status: a.status } : { agent: a.id, status: a.status })),
         meetings,
@@ -408,7 +428,20 @@ export class Harness {
       waitingForYou: meetings.filter(r => r.waitingForYou),
       teamRequests: this.approvals.list({ status: 'pending' }).filter(a => a.requestedBy !== OWNER).map(a => ({ id: a.id, type: a.type, summary: a.summary, reasons: a.reasons })),
       alwaysOwner: ALWAYS_OWNER,
-      next: 'Nobody here owns a piece of work: the team does. Meetings waiting for you come first: draft your own version, vote, estimate, talk and estimate again. Every analysis, test design, PvE change, spending request and task report is decided that way, and what the team picks is the team\'s. Then research flagged organic growth: no money moves until the team has picked an analysis that answers its finding. Then work on open findings and gaps: every task, experiment and euro must serve an item in the PvE. Only real-world data from the owner’s sources counts as progress, and profit is the gold standard.',
+      next: this.nextFor(meetings.filter(r => r.waitingForYou)),
     };
+  }
+
+  /** What an agent does now, in words: its meetings, then the step of the owner's workflow that is due. */
+  nextFor(meetings) {
+    if (!this.pve.root()) return 'There is no PvE yet. The owner writes it, and nothing starts before it.';
+    const step = this.workflow.next();
+    return [
+      this.stopped() ? 'The owner stopped everything: nothing launches or spends until the owner goes on.' : '',
+      meetings.length ? `Meetings waiting for you come first: ${and(meetings.map(r => `${r.id} (${r.stage})`))}. Draft your own version, vote, estimate, talk and estimate again.` : 'No meeting waits for you.',
+      step.wait ? `The workflow waits. ${step.text}` : `Then the next step of the workflow. ${step.text}`,
+      step.wait ? 'Meanwhile, work on the team’s open tasks, on findings and on gaps in the PvE.' : '',
+      'Nobody here owns a piece of work: whatever a step makes, every analysis, test design, PvE change, spending request and task report is decided in a meeting, and what the team picks is the team’s. Every task, experiment and euro must serve an item in the PvE. Only real-world data from the owner’s sources counts as progress, and profit is the gold standard.',
+    ].filter(Boolean).join(' ');
   }
 }

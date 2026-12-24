@@ -6,9 +6,9 @@ import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { createServer } from '../src/mcp.js';
+import { createServer, INSTRUCTIONS } from '../src/mcp.js';
 import { OWNER } from '../src/harness.js';
-import { workspace, analysis, ROOT } from './helpers.js';
+import { workspace, analysis, version, ROOT } from './helpers.js';
 
 async function connect(h, agent) {
   const server = createServer(h, agent);
@@ -32,17 +32,23 @@ test('every agent gets the same tools, acting as itself', async () => {
   const ana = await connect(h, 'ana');
   try {
     const { tools } = await ana.listTools();
-    assert.equal(tools.length, 32);
-    for (const name of ['status', 'pve_get', 'pve_propose', 'ui_kit', 'launch_check', 'meeting_get', 'meeting_draft', 'meeting_vote', 'meeting_estimate', 'meeting_talk', 'meeting_reestimate', 'meeting_open', 'track_record', 'understand_save', 'experiment_design', 'experiment_revise', 'experiment_launch', 'spend_request', 'task_complete', 'money', 'sources', 'growth']) {
+    assert.equal(tools.length, 35);
+    for (const name of ['status', 'workflow', 'make_draft', 'made_get', 'pve_get', 'pve_propose', 'ui_kit', 'launch_check', 'meeting_get', 'meeting_draft', 'meeting_vote', 'meeting_estimate', 'meeting_talk', 'meeting_reestimate', 'meeting_open', 'track_record', 'understand_save', 'experiment_design', 'experiment_revise', 'experiment_launch', 'spend_request', 'task_complete', 'money', 'sources', 'growth']) {
       assert.ok(tools.some(t => t.name === name), name);
     }
     assert.ok(!tools.some(t => /approve|stop|resolve|close|cancel|cap/.test(t.name)), 'the owner’s decisions are not tools');
+    assert.ok(!tools.some(t => /plug|step|workflow_/.test(t.name)), 'only the owner changes the steps');
     assert.ok(!tools.some(t => t.name === 'experiment_record' || /import|ingest|source_add/.test(t.name)), 'agents can’t write the data they are judged on');
     assert.ok(!tools.some(t => /seal|reseal|answer|withdraw|overrule/.test(t.name)), 'no author answers or withdraws work: the team decides');
     const instructions = ana.getInstructions();
+    /* Claude Code cuts both off after 4,096 characters, so what comes later is never read. */
+    assert.ok(instructions.length <= 4096, `the instructions are ${instructions.length} characters`);
+    for (const t of tools) assert.ok(t.description.length <= 4096, t.name);
+    for (const [name] of instructions.matchAll(/\b[a-z]+_[a-z]+\b/g)) assert.ok(tools.some(t => t.name === name) || name === 'not_run', `${name} is no tool`);
+    assert.match(instructions, /The owner plugs the team's work together from steps, like building blocks/);
     assert.match(instructions, /programme of requirements/);
     assert.match(instructions, /Only real-world data counts as progress, and profit is the gold standard/);
-    assert.match(instructions, /Research it first: no money moves until the team has\npicked an analysis that answers its finding/);
+    assert.match(instructions, /Research it first: no money moves\s+until the team has picked an analysis that answers its finding/);
     assert.match(instructions, /Nobody here owns a piece of work: the team does, and every agent is responsible for all of it\./);
     assert.match(instructions, /Draft: every agent seals its own draft of the work, or passes/);
     assert.match(instructions, /Before you design anything customers see, read ui_kit and build from the kit in the PvE/);
@@ -197,6 +203,55 @@ test('work goes to a meeting: drafts without names, a vote, a reveal, talk, and 
     });
     assert.equal(designed.error, false, 'once the team has picked an analysis, tests are drafted from it');
     assert.equal(designed.value.work.kind, 'experiment');
+  } finally {
+    await Promise.all([ana, ben, cas].map(c => c.close()));
+  }
+});
+
+test('the owner’s workflow over MCP: agents see the step that is next, draft it, and build on what is in use', async () => {
+  const { h } = workspace();
+  h.workflow.use(OWNER, 'new-business');
+  h.workflow.set(OWNER, 'customers', { note: 'Only families with children.' });
+  const [ana, ben, cas] = await Promise.all(['ana', 'ben', 'cas'].map(a => connect(h, a)));
+  try {
+    const first = (await call(ana, 'status')).value;
+    assert.match(first.next, /^No meeting waits for you\. Then the next step of the workflow\. “Your customers”: draft your version \(make_draft, step "customers"\)\./);
+    assert.deepEqual(first.workflow.steps.map(s => `${s.step} ${s.state}`), ['customers now', 'offer later', 'pages later', 'test later', 'growth beside']);
+    const steps = (await call(ana, 'workflow')).value;
+    assert.equal(steps.name, 'New business');
+    assert.deepEqual([steps.steps[0].ownerSays, steps.steps[0].parts.length, steps.steps[1].waitsForOwner, steps.steps[1].customersReadIt], ['Only families with children.', 6, true, true]);
+    assert.deepEqual((await call(ana, 'made_get')).value, [], 'nothing made yet');
+
+    /* What comes later waits, and work of a step that isn't plugged in isn't done. */
+    assert.match((await call(ana, 'make_draft', { step: 'offer', ...version(h, 'offer') })).text, /^conflict: First comes “Your customers”\.$/);
+    assert.match((await call(ana, 'understand_save', analysis())).text, /^conflict: “Understand the problem” isn’t in the owner’s workflow now\. The steps: “Your customers”/);
+    assert.match((await call(ana, 'make_draft', { step: 'customers', ...version(h, 'customers', { parts: [{ name: 'Who they are', text: 'Busy families.' }] }) })).text, /^invalid: “Your customers” needs every part\. Missing: What they want to get done, /);
+
+    /* ana and ben each draft a version, cas passes; the team picks one, and works from it at once. */
+    const round = (await call(ana, 'make_draft', { step: 'customers', ...version(h, 'customers', { title: 'Two busy parents' }) })).value.id;
+    assert.match((await call(ben, 'status')).value.next, new RegExp(`^Meetings waiting for you come first: ${round} \\(Draft\\)\\.`));
+    await call(ben, 'meeting_draft', { round, draft: version(h, 'customers', { title: 'One tired parent' }) });
+    const drafts = (await call(cas, 'meeting_draft', { round, pass: true })).value.drafts;
+    assert.match(drafts[0].text, /^(?:Two busy parents|One tired parent)/);
+    const pick = drafts.find(d => d.text.startsWith('Two busy parents')).id;
+    for (const c of [ana, ben, cas]) await call(c, 'meeting_vote', { round, votes: { [pick]: 3 } });
+    const items = h.meeting.get(round).items.map(i => i.id);
+    const say = f => items.map(item => ({ item, probability: item === pick ? 70 : 30, ...f }));
+    for (const c of [ana, ben, cas]) await call(c, 'meeting_estimate', { round, estimates: say({ reason: 'It names what they do on a Sunday.' }) });
+    for (const c of [ana, ben, cas]) await call(c, 'meeting_talk', { round, remarks: [] });
+    for (const c of [ana, ben, cas]) await call(c, 'meeting_reestimate', { round, estimates: say({}), moved: 'none' });
+    assert.deepEqual((await call(cas, 'meeting_get', { round })).value.decision.work.id, 'made-1');
+    const inUse = (await call(cas, 'made_get')).value;
+    assert.deepEqual(inUse.map(m => [m.id, m.step, m.title, m.status, m.by]), [['made-1', 'customers', 'Two busy parents', 'in_use', 'team']]);
+    assert.equal((await call(cas, 'made_get', { id: 'made-1' })).value.parts.length, 6);
+    assert.match((await call(cas, 'status')).value.next, /“The offer”: draft your version \(make_draft, step "offer"\)/);
+
+    /* While the owner's yes is awaited, the team can do other work; sent back, the step is due again. */
+    const offer = h.made.adopt(h.made.check(version(h, 'offer'), 'offer'), 'offer');
+    assert.match((await call(ana, 'status')).value.next, /The workflow waits\. “The offer”: made-2 waits for the owner’s yes\. Meanwhile, work on the team’s open tasks/);
+    assert.match((await call(ana, 'make_draft', { step: 'offer', ...version(h, 'offer') })).text, /“The offer” waits for the owner’s yes, on made-2/);
+    h.made.back(OWNER, offer.id, 'Say what it costs first.');
+    assert.match((await call(ana, 'status')).value.next, /“The offer”: draft your version \(make_draft, step "offer"\)\. The owner sent made-2 back: Say what it costs first\./);
   } finally {
     await Promise.all([ana, ben, cas].map(c => c.close()));
   }

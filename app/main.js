@@ -5,14 +5,15 @@
    saves, and carries out what the owner taps; views.js says what it all looks like. */
 import { Harness, OWNER } from '../src/harness.js';
 import { MemoryStore } from '../src/store-memory.js';
+import { readShared } from '../src/workflow.js';
 import {
   appState, startBusiness, interviewTurn, agree, reopen, keepPlan, questionsAfter, run, nextStep, retryLaunch, retryWork, lookAgain, dropTest, goOn, shownToAll,
 } from './agents.js';
 import { crew, icon, me, sprite } from './art.js';
-import { plain, planCopy, brief, afterBrief, story, turnOf, whereText, whenText, testView, onDay, localDay } from './words.js';
+import { plain, planCopy, brief, afterBrief, story, turnOf, whereText, whenText, testView, onDay, localDay, madeList } from './words.js';
 import { typeIn, typesIn, keepTyping, saveDay, wouldEnd, oddities, savedText, importFile, expectFile, exampleFile, openDays } from './numbers.js';
 import { Saver, SaveConflict } from './persist.js';
-import { TABS, chatView, draftView, flowStrip, homeList, howView, profitText, profitView, tabBar, waitingCount } from './views.js';
+import { TABS, blocksView, chatView, draftView, editorView, flowStrip, homeList, howView, profitText, profitView, tabBar, waitingCount } from './views.js';
 
 const $ = id => document.getElementById(id);
 const clock = () => new Date().toISOString();
@@ -22,10 +23,14 @@ const mouse = window.matchMedia('(hover: hover) and (pointer: fine)');
 /* Ideas to start from, for someone who wants to see how it goes first. */
 const IDEAS = ['Meal plans for busy families, €6 a month', 'Bookkeeping help for freelancers', 'Bike repairs at people’s homes'];
 
+/* The steps while the owner arranges them: what editorView shows, whether they are open and from which button,
+   and whether the team goes on when they are put away. */
+const arranging = (more = {}) => ({ open: false, go: false, add: null, mode: '', shared: null, edit: '', fresh: '', ...more });
+
 /* The state of the screen. The business itself is in h. */
 const ui = {
   claude: false, granted: false, denied: false, phone: narrow.matches, tab: 'today', opened: {}, more: {}, asking: '', problem: '', busy: null,
-  day: null, odd: [], error: {}, note: {}, person: {}, file: null, ahead: 0,
+  day: null, odd: [], error: {}, note: {}, person: {}, file: null, ahead: 0, steps: arranging(),
 };
 let typed = {}; /* what is typed in fields the page draws, by field id, so that drawing again keeps it */
 let sample = null, saver = null, h = null, bid = null;
@@ -77,6 +82,9 @@ function message(e, unknown = 'Something went wrong. Try again.') {
 let toastTimer = null;
 function toast(text, bad = false) {
   clearTimeout(toastTimer);
+  /* An open dialog covers the rest of the page: the message goes in it. */
+  const place = [...document.querySelectorAll('dialog[open]')].pop() || document.body;
+  if ($('toast').parentElement !== place) place.append($('toast'));
   $('toast').textContent = text;
   $('toast').className = bad ? 'bad' : '';
   $('toast').hidden = !text;
@@ -171,9 +179,9 @@ function draw(id, view) {
   const range = inside && at.selectionStart != null ? [at.selectionStart, at.selectionEnd] : null;
   el.innerHTML = text;
   el.drawn = text;
-  for (const f of el.querySelectorAll('[data-keep]')) if (f.id in typed) f.value = typed[f.id];
+  for (const f of el.querySelectorAll('[data-keep]')) if (f.id in typed) f[f.type === 'checkbox' ? 'checked' : 'value'] = typed[f.id];
   if (!inside) return true;
-  if ($(inside)) {
+  if ($(inside) && !$(inside).disabled) {
     $(inside).focus({ preventScroll: true });
     if (range) try { $(inside).setSelectionRange(...range); } catch { /* not every field has a selection */ }
   } else if (el.tabIndex === -1) el.focus({ preventScroll: true });
@@ -181,6 +189,7 @@ function draw(id, view) {
 }
 
 function show(view) {
+  putAway();
   $('home').hidden = view !== 'home';
   $('biz').hidden = view !== 'biz';
   $('back').hidden = view !== 'biz';
@@ -220,6 +229,7 @@ function render() {
   const app = appState(h);
   const talking = !app.agreedAt;
   const running = !!ui.busy && ui.busy.kind === 'run';
+  if (ui.steps.open) draw('editor-body', editorView(h, ui));
   $('biz-name').textContent = h.workspace()?.name || 'A business';
   $('where').textContent = running ? 'The team is working' : whereText(h);
   $('where').hidden = !talking && ui.tab === 'today'; /* there the flow shows it */
@@ -271,6 +281,7 @@ setInterval(tick, 1000);
 /** Goes to a tab, and to one thing in it. */
 function go(tab, id = '') {
   ui.tab = tab;
+  if (/^made-/.test(id) && !madeList(h).ids.includes(id)) ui.more.made = true;
   if (id) ui.opened[/^round-/.test(id) ? `meet-${id}` : id] = true;
   render();
   const at = id && ($(`at-${id}`) || $(id));
@@ -339,13 +350,14 @@ async function work() {
       await run(mine, ask, { signal: ctl.signal, onProgress: p => { if (now()) { Object.assign(busy, p); render(); } }, onStep: () => { if (now()) render(); }, save: persist });
     } while (now() && !ctl.signal.aborted && keepTyping(mine));
   } catch (e) {
-    if (now()) failed(e);
+    if (now() && !busy.changed) failed(e);
   }
   if (ui.busy === busy) ui.busy = null;
   if (h !== mine) return;
   render();
   persist();
-  if (!ui.problem && !ctl.signal.aborted) $('status').textContent = `The team is done for now. ${whereText(h)}.`;
+  if (busy.again) work();
+  else if (!ui.problem && !ctl.signal.aborted) $('status').textContent = `The team is done for now. ${whereText(h)}.`;
 }
 
 /** Something the owner decides. When that gives the team something to do, the team goes on with it.
@@ -367,6 +379,123 @@ function act(fn, { start = true } = {}) {
   persist();
   if (start && idle && nextStep(h).kind !== 'wait') work();
   return true;
+}
+
+/* ---------- arranging the steps ---------- */
+
+/** Opens the steps over the page. Until they are put away, the team starts nothing because of them: half of
+    a new order isn't one yet. */
+function openSteps() {
+  ui.steps = arranging({ open: true, from: document.activeElement?.id });
+  $('editor').showModal();
+  render();
+  $('editor').scrollTop = 0;
+  $('editor-title').focus();
+}
+
+function putAway() {
+  ui.steps = arranging();
+  if ($('editor').open) $('editor').close();
+  toast('');
+}
+
+/** The steps are put away: the team goes on when they gave it something to do. */
+function stepsDone() {
+  if (!ui.steps.open) return;
+  const { go: goes, from } = ui.steps;
+  putAway();
+  if (!h) return;
+  render();
+  $(from)?.focus({ preventScroll: true });
+  if (!goes || nextStep(h).kind === 'wait') return;
+  if (ui.busy) ui.busy.again = true; /* it is still putting down what the steps no longer have */
+  else work();
+}
+
+/** What the team has in its hands now. When a change of the steps changes this, it starts again. */
+function inHand() {
+  const { kind, call, round } = ui.busy.step || {};
+  if (kind === 'launch') return h.workflow.has('test') ? kind : 'gone';
+  if (round) return h.meeting.get(round).state === 'void' ? 'gone' : round;
+  if (!call) return '';
+  const met = h.meeting.openOn(call.work, call.subject);
+  return met ? met.id : JSON.stringify([nextStep(h).call, h.workflow.stepFor(call.work, call.subject)]);
+}
+
+/** What is open in the steps, in place of what was. */
+const opened = (more = {}) => { ui.steps = arranging({ open: true, go: ui.steps.go, from: ui.steps.from, ...more }); };
+
+/** A change of the steps. A team that had nothing to do, or that was busy with what changed, goes on once they
+    are put away; one that the owner stopped doesn't. Returns whether it went well. */
+function arrange(fn, more) {
+  const busy = ui.busy && ui.busy.kind === 'run' && !ui.busy.ctl.signal.aborted ? ui.busy : null;
+  const had = busy && inHand();
+  const idle = !ui.busy && nextStep(h).kind === 'wait';
+  if (!act(() => { fn(); opened(more); }, { start: false })) return false;
+  if (idle) ui.steps.go = true;
+  if (busy && inHand() !== had) {
+    busy.changed = true;
+    ui.steps.go = true;
+    busy.ctl.abort();
+  }
+  return true;
+}
+
+/** Something opened or closed in the steps, where the owner looks next. */
+function lookAt(id, block = 'nearest') {
+  render();
+  $(id)?.scrollIntoView({ block });
+  $(id)?.focus({ preventScroll: true });
+}
+
+/** Plugs a step in, and shows it in its place. */
+function plugIn(what) {
+  const { add } = ui.steps;
+  const had = new Set(h.workflow.get().steps.map(s => s.id));
+  if (!arrange(() => h.workflow.plug(OWNER, what, add ? { at: add } : {}))) return false;
+  ui.steps.fresh = h.workflow.get().steps.find(s => !had.has(s.id)).id;
+  lookAt(`block-${ui.steps.fresh}`, 'center');
+  return true;
+}
+
+/** Moves a step. It stays where it is on the screen, so that the next tap moves it on. */
+function shift(d, arrow, other) {
+  const top = () => $(`block-${d.id}`).getBoundingClientRect().top;
+  const was = top();
+  if (!arrange(() => h.workflow.move(OWNER, d.id, Number(d.to)), { fresh: d.id })) return;
+  $('editor').scrollTop += top() - was;
+  if ($(`b-${arrow}-${d.id}`).disabled) $(`b-${other}-${d.id}`).focus({ preventScroll: true });
+}
+
+/** What is filled in about a step. own: a step of the owner's own, with everything that makes it. */
+function stepFields(id, { own, make }) {
+  const f = k => `s-${id}-${k}`;
+  return {
+    ...(own ? { name: field(f('name')), task: field(f('task')), parts: field(f('parts')).split('\n').map(p => p.trim()).filter(Boolean), seen: ticked(f('seen')) } : {}),
+    ...(make ? { repeat: field(f('repeat')), ask: ticked(f('ask')) } : {}),
+  };
+}
+
+/** Says what a step of the owner's own still misses. */
+function incomplete(id) {
+  if (!field(`s-${id}-name`)) missing(`s-${id}-name`, 'Give the step a name.');
+  else if (!field(`s-${id}-task`)) missing(`s-${id}-task`, 'Say what the team should make.');
+  else return false;
+  return true;
+}
+
+function forget(start) { for (const id of Object.keys(typed)) if (id.startsWith(start)) delete typed[id]; }
+
+/** Saves what the owner wrote instead of the team. */
+function writeMade(step) {
+  const s = h.made.stepOf(step);
+  const title = field(`w-${step}-title`);
+  const parts = s.parts.map((name, i) => ({ name, text: field(`w-${step}-${i}`) }));
+  const empty = parts.findIndex(p => !p.text);
+  if (!title) missing(`w-${step}-title`, 'Give it a title.');
+  else if (empty >= 0) missing(`w-${step}-${empty}`, s.parts.length > 1 ? `Fill in “${s.parts[empty]}” too.` : 'Write the text first.');
+  else if (act(() => h.made.save(OWNER, step, { title, parts }))) { forget(`w-${step}-`); toast('Saved. The team works from yours now.'); return true; }
+  return false;
 }
 
 /* ---------- opening and leaving a business ---------- */
@@ -421,6 +550,7 @@ async function openBusiness(id, was) {
 }
 
 async function goHome() {
+  putAway();
   ui.tab = 'today'; /* that is where it opens again, with what was typed */
   keepTyped();
   ui.busy?.ctl.abort();
@@ -438,7 +568,8 @@ async function goHome() {
 
 /* ---------- what the owner taps ---------- */
 
-const field = id => (typed[id] ?? $(id)?.value ?? '').trim();
+const field = id => String(typed[id] ?? $(id)?.value ?? '').trim();
+const ticked = id => typed[id] ?? $(id)?.checked ?? false;
 /** Something has to be filled in first: say what, and put the cursor there. */
 function missing(id, text) { toast(text, true); $(id)?.focus(); }
 
@@ -462,6 +593,60 @@ const ACTIONS = {
   'retry-work': d => act(() => retryWork(h, d.id)),
   'retry-launch': d => act(() => retryLaunch(h, d.id)),
   'look-again': () => act(() => lookAgain(h)),
+  /* what the team made */
+  'use-made': d => { if (act(() => h.made.use(OWNER, d.id))) toTop(); },
+  'back-made': d => {
+    const why = field(`change-${d.id}`);
+    if (!why) missing(`change-${d.id}`, 'Say what should be different.');
+    else if (act(() => h.made.back(OWNER, d.id, why))) { delete typed[`change-${d.id}`]; if (ui.tab === 'today') toTop(); }
+  },
+  'drop-made': d => act(() => h.made.drop(OWNER, d.id)),
+  'write-made': d => { if (writeMade(d.id) && ui.tab === 'today') toTop(); },
+  'copy-made': d => copy(h.made.text(d.id)),
+  /* the steps */
+  steps: () => openSteps(),
+  'steps-done': () => $('editor').close(),
+  'undo-steps': () => arrange(() => h.workflow.undo(OWNER)),
+  add: d => { opened({ add: Number(d.n) }); lookAt('choose'); },
+  'ready-made': () => lookAt('ready', 'start'),
+  'add-own': () => { ui.steps.mode = 'own'; lookAt('choose', 'start'); $('s-new-name').focus({ preventScroll: true }); },
+  'add-paste': d => { Object.assign(ui.steps, { mode: 'paste', shared: null, edit: '' }, d.n ? { add: null } : {}); lookAt(d.n ? 'share' : 'choose'); $('s-shared').focus({ preventScroll: true }); },
+  'add-stop': () => { opened(); forget('s-shared'); render(); },
+  plug: d => plugIn(d.id),
+  'plug-own': () => { if (!incomplete('new') && plugIn(stepFields('new', { own: true, make: true }))) forget('s-new-'); },
+  'look-shared': () => {
+    const text = field('s-shared');
+    if (!text) { missing('s-shared', 'Paste it first.'); return; }
+    ui.steps.shared = { ...readShared(text), text };
+    lookAt(ui.steps.add == null ? 'share' : 'choose');
+  },
+  'plug-shared': () => {
+    const { shared } = ui.steps;
+    if (shared.kind === 'step' ? !plugIn(shared.step) : !arrange(() => h.workflow.use(OWNER, shared.text))) return;
+    forget('s-shared');
+    if (shared.kind === 'workflow') changedAll();
+  },
+  'use-set': d => { if (arrange(() => h.workflow.use(OWNER, d.id))) changedAll(); },
+  'step-up': d => shift(d, 'step-up', 'step-down'),
+  'step-down': d => shift(d, 'step-down', 'step-up'),
+  'take-out': d => arrange(() => h.workflow.unplug(OWNER, d.id)),
+  'edit-step': d => {
+    const id = d.id || ui.steps.edit;
+    forget(`s-${id}-`);
+    opened({ edit: d.id || '' });
+    lookAt(d.id ? `block-${id}` : `b-edit-step-${id}`);
+    if (d.id) $(`block-${id}`).querySelector('[data-keep]').focus({ preventScroll: true });
+  },
+  'save-step': d => {
+    const s = h.workflow.step(d.id);
+    if (s.own && incomplete(d.id)) return;
+    if (!arrange(() => h.workflow.set(OWNER, d.id, { note: field(`s-${d.id}-note`), ...stepFields(d.id, { own: s.own, make: s.type === 'make' }) }), { fresh: d.id })) return;
+    forget(`s-${d.id}-`);
+    lookAt(`b-edit-step-${d.id}`);
+  },
+  'forget-step': d => act(() => h.workflow.forget(OWNER, d.id), { start: false }),
+  'copy-step': d => copy(JSON.stringify(h.workflow.share(d.id), null, 1)),
+  'copy-steps': () => copy(JSON.stringify(h.workflow.share(), null, 1)),
   /* a test */
   approve: d => {
     if (!act(() => h.approvals.decide(OWNER, d.id, 'approve')) || !d.exp) return;
@@ -473,8 +658,8 @@ const ACTIONS = {
   ask: d => {
     ui.asking = d.id;
     render();
-    const box = $(d.id.startsWith('change:') ? `change-${d.id.slice(7)}` : d.id === 'file' ? 'file-from' : 'b-never-mind');
-    box?.focus();
+    const [what, about] = d.id.split(':');
+    $({ change: `change-${about}`, write: `w-${about}-title`, file: 'file-from' }[what] || 'b-never-mind')?.focus();
   },
   'never-mind': () => { ui.asking = ''; ui.odd = []; render(); },
   'send-back': d => {
@@ -510,6 +695,8 @@ const ACTIONS = {
   import: () => bringIn(),
   'copy-example': () => copy(exampleFile(h)),
   /* getting around */
+  'flow-back': () => $('line').scrollBy({ left: -552, behavior: 'smooth' }),
+  'flow-on': () => $('line').scrollBy({ left: 552, behavior: 'smooth' }),
   tab: d => go(d.tab),
   see: d => go(d.tab, d.id || ''),
   more: d => { ui.more[d.id] = !ui.more[d.id]; render(); },
@@ -527,6 +714,13 @@ const ACTIONS = {
     toast('Deleted.');
   },
 };
+
+/** All the steps are other ones: the owner sees them from the top. */
+function changedAll() {
+  $('editor').scrollTop = 0;
+  $('editor-title').focus({ preventScroll: true });
+  toast('These are your steps now. Undo brings the old ones back.');
+}
 
 function pickDay(day) {
   Object.assign(ui, { day, odd: [], error: { ...ui.error, day: '' }, note: { ...ui.note, day: '' } });
@@ -612,7 +806,7 @@ document.addEventListener('input', e => {
   clearTimeout(keepSoon);
   keepSoon = setTimeout(keepTyped, 400); /* a page that is killed gets no chance to do it later */
   if (!e.target.matches('[data-keep]')) return;
-  typed[e.target.id] = e.target.value;
+  typed[e.target.id] = e.target.type === 'checkbox' ? e.target.checked : e.target.value;
   if (ui.odd.length && e.target.matches('[data-day]')) { ui.odd = []; render(); } /* the question was about the old number */
 });
 
@@ -634,9 +828,10 @@ document.addEventListener('keydown', e => {
   const el = e.target;
   if (e.key === 'Enter' && el.matches('#panel input:not([type=checkbox],[type=file],[type=date])')) {
     e.preventDefault();
-    /* A day is saved with its button, never halfway: here Enter goes to the next field. */
-    const after = [...$('panel').querySelectorAll(el.closest('#day-form') ? '#day-form input[data-day], #day-form button.primary' : 'button.primary, button[data-act=who]')].find(x => el.compareDocumentPosition(x) & Node.DOCUMENT_POSITION_FOLLOWING);
-    if (el.closest('#day-form')) after?.focus(); else after?.click();
+    /* A form of several fields is saved with its button, never halfway: there Enter goes to the next field. */
+    const form = el.closest('#day-form, .write');
+    const after = [...$('panel').querySelectorAll(form ? '#day-form input[data-day], #day-form button.primary, .write [data-keep]' : 'button.primary, button[data-act=who]')].find(x => el.compareDocumentPosition(x) & Node.DOCUMENT_POSITION_FOLLOWING);
+    if (form) after?.focus(); else after?.click();
   }
   if (el.getAttribute?.('role') === 'tab') {
     const i = TABS.findIndex(t => t[0] === ui.tab), to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: TABS.length - 1 }[e.key];
@@ -682,6 +877,7 @@ $('say').addEventListener('keydown', e => {
   if (e.key === 'Enter' && !e.isComposing && (e.metaKey || e.ctrlKey || (mouse.matches && !e.shiftKey))) { e.preventDefault(); $('say-form').requestSubmit(); }
 });
 $('back').addEventListener('click', goHome);
+$('editor').addEventListener('close', stepsDone); /* also with Escape */
 narrow.addEventListener('change', () => { ui.phone = narrow.matches; render(); });
 addEventListener('resize', centre);
 addEventListener('hashchange', () => {
@@ -702,6 +898,7 @@ $('sprite').innerHTML = sprite();
 $('brand').innerHTML = `${me()}Agent harness`;
 $('peek').innerHTML = crew(['ana', 'cas', 'dex']);
 $('steps').innerHTML = howView();
+$('blocks').innerHTML = String(blocksView());
 $('tries').innerHTML = IDEAS.map((text, i) => `<button type="button" id="idea-${i}" data-act="idea" data-text="${text}">${icon('up')}${text}</button>`).join('');
 
 const use = async name => { try { return await window.claude.use(name); } catch { return null; } };

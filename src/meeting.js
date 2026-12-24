@@ -28,7 +28,7 @@ import { ENDED } from './experiments.js';
 export const EVIDENCE_KINDS = { data: 'Data or result', past: 'Past outcome', doc: 'Document', exp: 'Experience only' };
 export const WORK = {
   analysis: 'analysis', experiment: 'test design', revision: 'rewrite of a test',
-  proposal: 'PvE change', spend: 'spending', task: 'task report',
+  proposal: 'PvE change', spend: 'spending', task: 'task report', make: 'version of what the step makes',
 };
 export const STAGES = {
   draft: 'Draft', vote: 'Pick', round1: 'Estimate', talk: 'Talk', round2: 'Re-estimate',
@@ -105,6 +105,9 @@ export class Meeting {
     return this.all().find(r => r.work && r.work.kind === kind && r.work.subject === (subject || '') && SEALING.includes(r.state)) || null;
   }
 
+  /** Every meeting that is deciding on a piece of work now. */
+  deciding() { return this.all().filter(r => r.work && SEALING.includes(r.state)); }
+
   /** The last meeting on a decision, cancelled ones left out. */
   about(kind, subject = '') {
     let found = null;
@@ -158,7 +161,7 @@ export class Meeting {
     need(invited.length, 'There are no active agents to hold a meeting.', 'conflict');
     const id = `round-${this.h.store.next('round')}`;
     const round = {
-      v: VERSION, id, question, context: clean(context, 2000), openedAt: this.h.now(), invited, state,
+      v: VERSION, id, question, context: clean(context, 4000), openedAt: this.h.now(), invited, state,
       work: work || null, drafts: [], votes: null, items: items || [], remarks: [],
       link: link || null, answer: null, decision: null, outcome: null,
     };
@@ -194,7 +197,9 @@ export class Meeting {
   }
 
   /** Opens the meeting on one of the team's decisions, unless one is open on it already. Every active
-      agent is invited to draft. Anyone may call it: the harness when a step needs it, an agent, the owner. */
+      agent is invited to draft. Anyone may call it: the harness when a step needs it, an agent, the owner.
+      For the team it has to be time for it in the owner's workflow (workflow.js); the owner may call it
+      at any time. */
   call(actor, kind, subject = '') {
     const handler = this.kinds[kind];
     need(handler, `Unknown kind of work "${kind}".`);
@@ -202,8 +207,11 @@ export class Meeting {
     return this.h.store.tx(() => {
       const open = this.openOn(kind, subject);
       if (open) return open;
+      if (actor !== OWNER) this.h.workflow.ready(kind, subject);
       const q = handler.question(subject);
-      return this.insert(actor, { question: clean(q.question, 300), context: q.context, work: { kind, subject }, state: 'draft' });
+      const step = this.h.workflow.stepFor(kind, subject);
+      const context = step && step.note ? `${q.context} The owner says about this step: ${step.note}` : q.context;
+      return this.insert(actor, { question: clean(q.question, 300), context, work: { kind, subject }, state: 'draft' });
     });
   }
 
@@ -607,8 +615,9 @@ export class Meeting {
   }
 
   /** Cancels a meeting. Before its decision nothing has been made, so nothing is undone; after it the
-      work stays, and only its forecast is cancelled, unscored. */
-  void(actor, roundId, reason, { replaced = false } = {}) {
+      work stays, and only its forecast is cancelled, unscored. replaced: something newer took its place.
+      changed: the owner changed the workflow, so the team didn't fail to decide. */
+  void(actor, roundId, reason, { replaced = false, changed = false } = {}) {
     need(actor === OWNER || actor === SYSTEM, 'Only the owner can cancel a meeting.', 'forbidden');
     return this.h.store.tx(() => {
       const round = this.get(roundId);
@@ -617,8 +626,9 @@ export class Meeting {
       round.note = clean(reason, 500);
       round.resolvedAt = this.h.now();
       if (replaced) round.replaced = true;
+      if (changed) round.changed = true;
       this.save(round);
-      this.h.log(actor, 'meeting.voided', roundId, { reason: round.note, ...(replaced ? { replaced } : {}) });
+      this.h.log(actor, 'meeting.voided', roundId, { reason: round.note, ...(replaced ? { replaced } : {}), ...(changed ? { changed } : {}) });
       return round;
     });
   }
@@ -710,6 +720,7 @@ export class Meeting {
     }
     if (round.note && (round.state === 'void' || round.state === 'resolved')) out.note = round.note;
     if (round.replaced) out.replaced = true;
+    if (round.changed) out.changed = true;
     const next = this.nextFor(actor, round);
     if (next) out.next = next;
     return out;

@@ -1,11 +1,12 @@
 /* What the owner reads. The harness speaks in metrics, ids and percentages, so that nothing is vague; the
    owner is a person with an idea, probably on a phone. This turns what the harness holds into everyday
-   sentences: the plan's limits and goals, tests and their results, meetings, what waits for the owner,
-   what happened, and why something was refused. It only reads: nothing here changes the business. */
+   sentences: the plan's limits and goals, the steps and what the team made in them, tests and their
+   results, meetings, what waits for the owner, what happened, and why something was refused. It only reads: nothing here changes the business. */
 import { OWNER } from '../src/harness.js';
 import { money, plural, and } from '../src/util.js';
 import { parseMetric } from '../src/pve.js';
 import { parseKit } from '../src/ui.js';
+import { ENDED } from '../src/experiments.js';
 import { ACTIVE, appState, looseDoc, nextStep, todo, keeps } from './agents.js';
 
 const DAY = 86400000;
@@ -13,6 +14,10 @@ export const cap = s => (s ? s[0].toUpperCase() + s.slice(1) : '');
 const low = s => (/^[A-Z][a-z]/.test(s) ? s[0].toLowerCase() + s.slice(1) : s);
 const stop = s => { const t = String(s || '').trim(); return !t || /[.!?…]["”’)]?$/.test(t) ? t : `${t}.`; };
 const num = n => Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 });
+/** A title between quotes, unless it has them already. */
+const quoted = s => (/^“[^“”]*”$/.test(s) ? s : `“${s}”`);
+/** The start of a longer text, cut between two words. */
+const start = (s, max) => (s.length <= max ? s : `${s.slice(0, max).replace(/\s+\S*$/, '')}…`);
 
 /** An amount the way people write it: €150, or €12.50. */
 export const amount = (x, currency) => money(x, currency, Math.round(x * 100) % 100 === 0 ? 0 : 2);
@@ -155,6 +160,71 @@ export function planCopy(h) {
   ].join('\n');
 }
 
+/* ---------- the steps, and what the team makes in them ---------- */
+
+/* What each step makes: as the subject of a meeting, and as a thing. A step of the owner's own has only
+   its name. */
+const MAKES = {
+  customers: ['Who your customers are', 'the picture of your customers'], offer: ['What the offer says', 'the offer'],
+  funnel: ['How people find you and buy', 'the marketing and sales funnel'], pages: ['What the page says', 'the page'],
+  content: ['What to post this week', 'the content plan'], ads: ['Where and how to advertise', 'the advertising plan'],
+  service: ['How to help customers', 'the customer service guide'], lookback: ['What the last test taught', 'the look back'],
+};
+/** A step's name, also when it was thrown away. */
+const stepName = (h, id) => (h.workflow.known(id) || h.store.get('step', id) || { name: 'a step' }).name;
+const makes = (h, id) => MAKES[id] || [quoted(stepName(h, id)), quoted(stepName(h, id))];
+/** What a step makes, as a thing: the offer, or “Recipe of the week”. */
+export const thing = (h, id) => makes(h, id)[1];
+
+/** How often a step is done and whether it waits for the owner. tests: whether the steps have a test. */
+export function habit(s, tests = true) {
+  if (s.type && s.type !== 'make') return '';
+  if (s.needsTest && !tests) return 'It needs a test that has ended, and your steps have no test.';
+  const often = { once: 'Once', week: 'Every week', round: tests ? 'Again after every test' : 'Once, because there is no test to come after' }[s.repeat];
+  return `${often}${s.ask ? ', and it waits for your yes' : ''}.`;
+}
+
+/* What became of something the team made. */
+const MADE = { waiting: ['Waits for your yes', 'you'], in_use: ['In use', 'good'], sent_back: ['Being made again', 'team'], dropped: ['Put aside', ''], replaced: ['Earlier', ''] };
+
+/** Everything the page shows about one thing the team, or the owner, made. */
+export function madeView(h, id) {
+  const m = h.made.get(id);
+  const met = h.meeting.madeIt('made', id);
+  const chance = met ? h.meeting.view(OWNER, met.id).decision : null;
+  const root = h.pve.root();
+  const [label, tone] = MADE[m.status] || ['', ''];
+  return {
+    id, step: m.step, thing: thing(h, m.step), title: m.title, named: quoted(m.title) === thing(h, m.step), /* a title that only says the step's name */ parts: m.parts, label, tone, status: m.status, mine: m.by === OWNER,
+    when: m.usedAt || m.createdAt, note: m.status === 'sent_back' ? m.note : '',
+    chance: chance ? chance.chance : null, meeting: met ? met.id : null,
+    serves: m.serves.map(ref => h.pve.resolve(ref)).filter(f => f && f.item && f.item.text).map(f => f.item.text.replace(/[.]$/, '')),
+    plugged: h.workflow.has(m.step), seen: !!(h.workflow.known(m.step) || {}).seen,
+    stale: m.status === 'in_use' && !!root && m.pveVersion !== root.version,
+  };
+}
+
+/** What the team made, in the order of the steps: what counts now for each. all: what came before it too. */
+export function madeList(h, { all = false } = {}) {
+  const order = h.workflow.get().steps.map(s => s.id);
+  const place = m => { const i = order.indexOf(m.step); return i < 0 ? order.length : i; };
+  const every = h.store.all('made');
+  const now = m => ['in_use', 'waiting'].includes(m.status) || (m.status !== 'replaced' && h.made.latest(m.step).id === m.id);
+  const kept = every.filter(now).sort((a, b) => place(a) - place(b));
+  const earlier = every.filter(m => !now(m)).reverse();
+  return { ids: [...kept, ...(all ? earlier : [])].map(m => m.id), earlier: earlier.length };
+}
+
+/** The steps with where each is: { id, type, name, label, tone }. */
+export function stepsNow(h) {
+  const LABELS = { beside: ['Beside the others', ''], now: ['Now', 'team'], waiting: ['Waits for your yes', 'you'], done: ['Done', 'good'], running: ['Running', 'live'], later: ['Later', ''] };
+  const states = new Map(h.workflow.view().steps.map(s => [s.step, s.state]));
+  return h.workflow.get().steps.map(s => {
+    const [label, tone] = LABELS[states.get(s.id)] || LABELS.later;
+    return { ...s, label, tone };
+  });
+}
+
 /* ---------- names in place of ids ---------- */
 
 const titleOf = (h, kind, id) => { const r = h.store.get(kind, id); return r && r.title ? `“${r.title}”` : ''; };
@@ -169,6 +239,8 @@ export function tidy(h, text, names = {}) {
     .replace(/\bE\d+\b/g, m => known(m) || m)
     .replace(/\bexp-\d+\b(?:,? (?=“))?(?:“[^”]*”,?)?/g, m => titleOf(h, 'experiment', /exp-\d+/.exec(m)[0]) || 'the test')
     .replace(/\btask-\d+\b/g, m => titleOf(h, 'task', m) || 'the task')
+    .replace(/\bmade-\d+\b(?:,? (?=“))?(?:“[^”]*”,?)?/g, m => titleOf(h, 'made', /made-\d+/.exec(m)[0]) || 'what the team made')
+    .replace(/“?\bown-\d+\b”?/g, m => quoted(stepName(h, /own-\d+/.exec(m)[0])))
     .replace(/\banalysis-\d+\b/g, 'the analysis').replace(/\bfinding-\d+\b/g, 'what the numbers showed').replace(/\bround-\d+\b/g, 'the meeting').replace(/\bgrowth-\d+\b/g, 'the growth')
     .replace(/\b[a-z][a-z0-9-]{0,39}:[A-Z]\d+\b/g, ref => { const f = h.pve.resolve(ref); return f && f.item && f.item.text ? `“${f.item.text.replace(/[.]$/, '')}”` : ref; })
     .replace(/\b([a-z][a-z_]*)\/([a-z][a-z_]*)\b/g, (m, a, b) => (isMetric(h, a) && isMetric(h, b) ? `${nameOf(h, a)} out of ${nameOf(h, b)}` : m));
@@ -192,6 +264,9 @@ const REASONS = [
   [/^No data source provides (.+?), so a guardrail could never be checked/, (h, m) => `Nobody brings in ${listed(h, m[1])} yet, so a limit in your plan couldn’t be checked.`],
   [/^No payments source is connected/, () => 'Nobody brings in the money yet, so profit can’t be measured.'],
   [/^The team is rewriting /, () => 'The team is still changing it.'],
+  [/^The owner took this step out of the workflow\./, () => 'You took this step out.'],
+  [/^The owner changed this step, so the team starts it again\./, () => 'You changed this step, so the team starts it again.'],
+  [/^The owner made it, so the team doesn’t have to\./, () => 'You wrote it yourself.'],
   [/^The owner has stopped/, () => 'You paused everything.'],
   [/^Version ([A-D]) uses (.+?) with no real deadline or stock behind it\./, (h, m) => `Version ${m[1]} pushes people with ${m[2]}, and nothing real is behind it.`],
   [/^Version ([A-D]) uses (.+?), backed by a declared (?:deadline|stock count) \((.+)\)\. The owner confirms/, (h, m) => `Version ${m[1]} says ${m[2]} (${m[3]}). Say yes only if that is true.`],
@@ -339,6 +414,7 @@ export function workTitle(h, kind, subject) {
     return 'A limit the business already breaks';
   }
   if (kind === 'experiment') return 'Which test to run next';
+  if (kind === 'make') return makes(h, subject)[0];
   if (kind === 'revision') return `What to change in ${titleOf(h, 'experiment', subject) || 'the test'}`;
   if (kind === 'task') return `How ${titleOf(h, 'task', subject) || 'a task'} turned out`;
   return kind === 'spend' ? 'What to spend money on' : kind === 'proposal' ? 'A change to the plan' : 'A forecast';
@@ -349,6 +425,7 @@ const LIVE = ['draft', 'vote', 'round1', 'talk', 'round2'];
 function proposalOf(h, kind, d) {
   if (kind === 'analysis') return [d.title || d.question, d.conclusion];
   if (kind === 'experiment') return [d.title, d.variants.slice(1).map(v => `${v.name}: ${v.description || v.copy}`).join(' ')];
+  if (kind === 'make') return [d.title, start(d.parts.map(p => p.text).join(' ').replace(/\s+/g, ' '), 280)];
   if (kind === 'revision') return [and(d.variants.slice(1).map(v => v.name)), d.variants.slice(1).map(v => (v.copy ? `“${v.copy}”` : v.description)).join(' ')];
   return [d.title || d.purpose || d.description || 'A proposal', d.reason || d.note || ''];
 }
@@ -387,10 +464,10 @@ export function meetingView(h, id) {
   else if (v.state === 'void') decided = v.replaced ? 'A newer version took its place.' : plain(h, v.note || 'It was cancelled.');
   return {
     id, kind, title, live, state: v.state,
-    label: live ? 'Now' : v.state === 'void' ? (v.replaced ? 'Replaced' : 'No decision') : v.state === 'closed' ? 'Not going ahead' : 'Decided',
-    tone: live ? 'live' : v.state === 'closed' || (v.state === 'void' && !v.replaced) ? 'bad' : v.state === 'void' ? '' : 'good',
+    label: live ? 'Now' : v.state === 'void' ? (v.replaced ? 'Replaced' : v.changed ? 'Stopped' : 'No decision') : d && !d.goes ? 'Not going ahead' : 'Decided',
+    tone: live ? 'live' : (d && !d.goes && v.state !== 'void') || (v.state === 'void' && !v.replaced && !v.changed) ? 'bad' : v.state === 'void' ? '' : 'good',
     chosen: d && d.goes ? names[d.item] : '', decided, votes: proposals.reduce((n, x) => n + (x.votes || 0), 0),
-    proposals, chances, chanceOf: kind === 'analysis' ? 'The chance that the first test of it finds a winner' : ['experiment', 'revision'].includes(kind) ? 'The chance that the new version wins' : 'The chance that it works out',
+    proposals, chances, chanceOf: kind === 'make' ? 'The chance that you use it as it is' : kind === 'analysis' ? 'The chance that the first test of it finds a winner' : ['experiment', 'revision'].includes(kind) ? 'The chance that the new version wins' : 'The chance that it works out',
     said: (v.remarks || []).map(r => tidy(h, r.text, names)),
     outcome: v.outcome ? (v.outcome === 'yes' ? 'The forecast came true.' : 'The forecast didn’t come true.') : '',
     progress: v.progress, invited: v.invited,
@@ -477,8 +554,10 @@ export function todoView(h, x) {
   switch (x.kind) {
     case 'stuck': {
       const [kind, ...rest] = x.id.split(':');
-      return { title: 'The team couldn’t agree', text: `They met ${x.tries} times about “${low(workTitle(h, kind, rest.join(':')))}” and didn’t go ahead.`, points };
+      return { title: 'The team couldn’t agree', text: `They met ${x.tries} times about ${quoted(low(workTitle(h, kind, rest.join(':'))))} and didn’t go ahead.`, points };
     }
+    case 'made': return { title: `Read ${thing(h, x.step)}`, text: 'The team made it. Nothing is done with it until you say yes.', points: [] };
+    case 'done': return { title: 'Every step is done', text: 'Plug in another step, or let one come back every week, and the team goes on.', points: [] };
     case 'after': return {
       title: `Show everyone version ${x.version}${x.won ? '' : ' again'}`,
       text: `“${exp.title}” ${x.won ? 'is finished' : 'is over'}. ${resultText(h, exp)} ${x.won ? `From now on everyone gets “${x.name}”` : `Everyone gets “${x.name}” again`}, and the test can be taken out.`, points: [],
@@ -499,14 +578,19 @@ export function todoView(h, x) {
   }
 }
 
+/** When the step that comes back first is due again. */
+export const againText = (h, next) => `${cap(thing(h, next.step))} is due again ${onDay(next.next, localDay(h.now()))}`;
+
 /** Where the business is, in a line: for its header, and for the list of businesses, where it has to stay
     true for days (lasting). */
 export function whereText(h, { lasting = false } = {}) {
   if (!appState(h).agreedAt) return h.pve.root() ? 'Changing the plan' : 'Making the plan';
   if (h.stopped()) return 'Everything is paused';
-  if (nextStep(h).kind !== 'wait') return 'The team can go on';
+  const next = nextStep(h);
+  if (next.kind !== 'wait') return 'The team can go on';
   const x = todo(h).find(t => t.kind !== 'task');
-  if (!x) return 'Nothing waits for you';
+  if (!x) return next.why === 'later' ? againText(h, next) : 'Nothing waits for you';
+  if (x.kind === 'done') return 'Every step is done';
   if (x.kind !== 'running') return `Waits for you: ${low(todoView(h, x).title)}`;
   const t = testView(h, x.id);
   return `“${t.title}” is running${lasting ? '' : `, day ${t.day.n} of about ${t.day.of}`}`;
@@ -515,41 +599,94 @@ export function whereText(h, { lasting = false } = {}) {
 /* What the owner does at the station where a test gets its yes. */
 const YES = { data: 'Choose how the numbers come in', approval: 'Get it ready and start it', blocked: 'Fix what stands in the way' };
 
-/** The five stations every test passes, and where this business is: what is behind it, what happens now and
-    whose turn it is, and what comes next. step: what the agents do at this moment, if they are at work.
-    asks: a running test waits for numbers from the owner. Each station leads to its place in the app. */
+/* The stations of a test, from choosing it to the numbers that decide. */
+const TEST = ['meet', 'yes', 'people', 'win'];
+/** The icon of a step: most have their own. */
+export const stepPic = id => ({ test: 'tests', growth: 'grow' }[id] || (/^own-/.test(id) ? 'own' : id));
+
+/** The stations of this business, in the order of its steps: the plan, one for each thing the team makes,
+    and four for a test. It says what is done, what happens now and whose turn it is, what goes on beside
+    that, and what comes next. step: what the agents do at this moment, if they are at work. asks: a running
+    test waits for numbers from the owner. Each station leads to its place in the app. */
 export function flowView(h, { step = null, asks = false } = {}) {
+  const today = localDay(h.now());
   const next = nextStep(h);
   const does = step || (next.kind !== 'wait' ? next : null);
   const waiting = todo(h), first = waiting.find(x => x.kind !== 'task') || waiting[0] || {};
-  let at = 1, exp = null;
-  if (does) {
-    const work = does.round ? h.meeting.get(does.round).work : does.call ? { kind: does.call.work, subject: does.call.subject } : null;
-    exp = does.kind === 'launch' ? h.experiments.get(does.experiment) : work && work.kind === 'revision' ? h.experiments.get(work.subject) : null;
-    at = does.kind === 'launch' ? 2 : 1;
-  } else if (first.kind === 'after') {
-    exp = h.experiments.get(first.id);
-    at = 4;
-  } else {
-    exp = h.store.all('experiment').filter(e => ACTIVE.includes(e.status)).pop() || null;
-    at = !exp || first.kind === 'stuck' ? 1 : ['running', 'paused'].includes(exp.status) ? 3 : 2;
-  }
+  const work = does ? (does.round ? h.meeting.get(does.round).work : does.call ? { kind: does.call.work, subject: does.call.subject } : null)
+    : first.kind === 'stuck' ? { kind: next.work, subject: next.subject } : null;
+  const { order } = h.workflow.get();
+  const testAt = order.findIndex(s => s.type === 'test');
+  const exps = h.store.all('experiment');
+  const active = exps.filter(e => ACTIVE.includes(e.status) && (testAt >= 0 || e.status !== 'draft')).pop() || null;
+
+  /* Where it is now. Finding out what is going on, right before a test, is part of choosing that test. */
+  const apart = order.some((s, i) => s.type === 'understand' && i + 1 !== testAt);
+  const looks = order.some(s => s.type === 'understand') ? (apart ? 'understand' : 'meet') : 'growth';
+  const place = w => (w.kind === 'make' ? w.subject : w.kind === 'analysis' ? looks : 'meet');
+  let at = null;
+  if (does) at = does.kind === 'launch' ? 'yes' : work ? place(work) : null;
+  else if (first.kind === 'after') at = 'win';
+  else if (work) at = place(work);
+  else if (next.why === 'made') at = next.step;
+  else if (active) at = ['running', 'paused'].includes(active.status) ? 'people' : 'yes';
+  else if (next.why === 'done') at = 'more';
+  else if (next.why === 'later') at = next.step;
+  else if (next.why === 'stopped') { const s = h.workflow.next(); at = s.kind ? place(s) : s.step || 'more'; }
+
+  /* The test it is about, and how far that is. */
+  const behind = testAt >= 0 && order.slice(testAt + 1).some(s => s.id === at);
+  const exp = first.kind === 'after' && at === 'win' ? h.experiments.get(first.id)
+    : does && TEST.includes(at) ? (does.kind === 'launch' ? h.experiments.get(does.experiment) : work && work.kind === 'revision' ? h.experiments.get(work.subject) : null)
+      : active || (behind ? exps.filter(e => e.startedAt && ENDED.includes(e.status)).pop() : null) || null;
+  const over = !!exp && ENDED.includes(exp.status);
+  const far = TEST.includes(at) ? TEST.indexOf(at) : active ? (['running', 'paused'].includes(active.status) ? 2 : 1) : behind ? TEST.length : -1;
   const t = exp && testView(h, exp.id);
-  const [turn, tone] = h.stopped() || (at === 3 && exp.status === 'paused') ? ['Paused', '']
+
+  const [turn, tone] = h.stopped() || (at === 'people' && exp.status === 'paused') ? ['Paused', '']
     : step ? ['Team at work', 'team'] : does ? ['Ready to go on', 'you']
-      : first.kind && (first.kind !== 'running' || asks) ? ['Your turn', 'you'] : at === 3 ? ['Running', 'live'] : ['Done for now', ''];
-  const choosing = does ? stepView(h, does).title : first.kind === 'stuck' ? workTitle(h, ...first.id.split(/:(.*)/s)) : first.kind === 'tested' ? 'Look for new ideas' : 'What to test next';
-  const stations = [
-    { id: 'plan', by: 'you', done: ['Agreed', 'The plan'], to: ['plan'] },
-    { id: 'meet', by: 'team', done: ['The team chose', exp && exp.title], now: exp ? exp.title : choosing, to: exp ? ['tests', exp.id] : ['team'] },
-    { id: 'yes', by: 'you', done: ['You said yes', exp && exp.startedAt ? `Started ${dayText(localDay(exp.startedAt), localDay(h.now()))}` : ''], now: does ? 'A last check before the start' : YES[first.kind] || 'Start it', next: ['You', 'Say yes to start it'], to: ['tests', exp && exp.id] },
-    { id: 'people', by: 'live', done: ['Real people', 'Tried the versions'], now: t && t.day ? `Day ${t.day.n} of about ${t.day.of}` : '', next: ['Real people', 'Try the versions'], to: ['numbers'] },
-    { id: 'win', by: 'good', now: at === 4 ? `Version ${first.version} for everyone` : '', next: ['The numbers', 'Decide which one wins'], to: ['tests', exp && exp.id] },
-  ];
-  return stations.map((s, i) => {
-    const state = i < at ? 'done' : i === at ? 'now' : 'next';
-    const [tag, title] = state === 'now' ? [turn, s.now] : s[state];
-    return { id: s.id, by: s.by, state, tag, tone: state === 'now' ? tone : '', title, to: state === 'done' ? s.to.filter(Boolean) : null };
+      : first.kind && (first.kind !== 'running' || asks) ? ['Your turn', 'you'] : at === 'people' ? ['Running', 'live'] : ['Done for now', ''];
+  const about = does ? stepView(h, does).title : first.kind === 'stuck' ? workTitle(h, work.kind, work.subject) : '';
+
+  const stations = [{ id: 'plan', by: 'you', state: 'done', done: ['Agreed', 'The plan'], to: ['plan'] }];
+  const testing = () => {
+    const own = waiting.find(x => exp && x.kind !== 'task' && (x.id === exp.id || x.experiment === exp.id)) || {};
+    [
+      { id: 'meet', by: 'team', done: ['The team chose', exp && exp.title], now: exp ? exp.title : about || (first.kind === 'tested' ? 'Look for new ideas' : 'What to test next'), next: ['The team', 'Chooses a test'], to: exp ? ['tests', exp.id] : ['team'] },
+      { id: 'yes', by: 'you', done: ['You said yes', exp && exp.startedAt ? `Started ${dayText(localDay(exp.startedAt), today)}` : ''], now: does && at === 'yes' ? 'A last check before the start' : YES[own.kind] || 'Start it', on: ['Your turn', 'you'], next: ['You', 'Say yes to start it'], to: ['tests', exp && exp.id] },
+      { id: 'people', by: 'live', done: ['Real people', 'Tried the versions'], now: t && t.day ? `Day ${t.day.n} of about ${t.day.of}` : '', on: exp && exp.status === 'paused' ? ['Paused', ''] : asks ? ['Your turn', 'you'] : ['Running', 'live'], next: ['Real people', 'Try the versions'], to: ['numbers'] },
+      { id: 'win', by: 'good', done: ['The numbers', t ? t.label : ''], now: at === 'win' ? `Version ${first.version} for everyone` : '', next: ['The numbers', 'Decide which one wins'], to: ['tests', exp && exp.id] },
+    ].forEach((s, i) => stations.push({ ...s, state: i < far ? 'done' : i > far ? 'next' : s.id === at ? 'now' : 'on' }));
+  };
+  const queue = new Map(h.workflow.queue().map(s => [s.id, s]));
+  order.forEach((s, i) => {
+    if (s.type === 'test') { testing(); return; }
+    if (s.type === 'understand' && i + 1 === testAt) return;
+    const q = queue.get(s.id); /* none for a step that starts once a test has ended */
+    const state = s.id === at ? 'now' : q && q.waiting ? 'on' : !q || q.due || q.early || (s.repeat === 'round' && i > testAt && !over) ? 'next' : 'done';
+    if (s.type === 'understand') {
+      stations.push({ id: s.id, by: 'team', state, done: ['The team looked into', 'What is really going on'], now: about || s.name, next: ['The team', s.name], to: ['tests'] });
+      return;
+    }
+    const m = h.made.list({ step: s.id, status: 'in_use' }).pop() || h.made.latest(s.id);
+    stations.push({
+      id: s.id, by: 'team', state, done: m ? [m.status === 'dropped' ? 'Put aside' : m.by === OWNER ? 'You wrote' : 'The team made', m.title] : null,
+      now: about || (q && q.waiting ? `Read ${thing(h, s.id)}` : next.why === 'later' ? `Again ${onDay(next.next, today)}` : s.name),
+      on: ['Your turn', 'you'], next: ['The team', s.name], to: ['team', m && m.id],
+    });
+  });
+  /* A test goes on until it has its answer, also when the owner took the step that tests out. */
+  if (testAt < 0 && (active || at === 'win')) testing();
+  if (at === 'growth') stations.push({ id: 'growth', by: 'team', state: 'now', now: about });
+  if (at === 'more') stations.push({ id: 'more', by: 'you', state: 'now', now: 'Plug in the next step' });
+  if (!stations.some(s => s.state === 'now')) Object.assign(stations[1], { state: 'now', now: about || stations[1].now });
+
+  return stations.map(s => {
+    const [tag, title] = s.state === 'now' ? [turn, s.now] : s.state === 'on' ? [s.on[0], s.now] : s[s.state];
+    return {
+      id: s.id, pic: s.id === 'more' ? 'plus' : stepPic(s.id), by: s.by, state: s.state, tag, tone: s.state === 'now' ? tone : s.state === 'on' ? s.on[1] : '', title,
+      to: s.state === 'done' || (s.state === 'on' && s.id === 'people') ? s.to.filter(Boolean) : null,
+    };
   });
 }
 
@@ -586,6 +723,10 @@ export function thinkingView(h) {
 /* ---------- what happened ---------- */
 
 const expName = (h, id) => titleOf(h, 'experiment', id) || 'a test';
+const titled = (h, step, title) => (thing(h, step) === quoted(title) ? thing(h, step) : `${thing(h, step)}: ${quoted(title)}`);
+const madeThing = (h, id) => { const m = h.store.get('made', id); return m ? thing(h, m.step) : 'what the team made'; };
+/* What the owner did with the steps. */
+const ACTS = { plugged: 'plugged in', unplugged: 'took out', moved: 'moved', set: 'changed', replaced: 'switched to' };
 
 /* Events that tell the owner something, in words. The rest stay in the full log. */
 const EVENTS = {
@@ -595,7 +736,8 @@ const EVENTS = {
   'meeting.decided': (h, e) => {
     const m = meetingView(h, e.subject);
     const to = ['team', e.subject];
-    if (!m.chosen) return { text: `The team met about “${low(m.title)}” and didn’t go ahead`, detail: m.decided, tone: 'bad', to };
+    if (!m.chosen) return { text: `The team met about ${quoted(low(m.title))} and didn’t go ahead`, detail: m.decided, tone: 'bad', to };
+    if (m.kind === 'make') { const { work } = h.meeting.get(e.subject); return { text: `The team made ${titled(h, work.subject, m.chosen)}`, detail: m.decided, to: ['team', h.meeting.get(e.subject).decision.work.id] }; }
     const pick = m.proposals.find(p => p.chosen);
     if (m.kind === 'experiment') return { text: `The team chose a test: “${m.chosen}”`, detail: m.decided, to };
     if (m.kind === 'analysis') return { text: `${m.title}: the team decided`, detail: pick.text, to };
@@ -603,11 +745,14 @@ const EVENTS = {
   },
   'meeting.voided': (h, e) => {
     const m = meetingView(h, e.subject);
-    return e.data.replaced || m.chosen ? null : { text: `A meeting ended without a decision: ${low(m.title)}`, detail: m.decided, tone: 'bad', to: ['team', e.subject] };
+    return e.data.replaced || e.data.changed || m.chosen ? null : { text: `A meeting ended without a decision: ${low(m.title)}`, detail: m.decided, tone: 'bad', to: ['team', e.subject] };
   },
   'approval.requested': (h, e) => (e.data.type === 'launch' ? { text: `The team asked you to start ${expName(h, e.data.subject)}` } : null),
-  'approval.approved': (h, e) => (e.data.type === 'launch' ? { text: `You started ${expName(h, e.data.subject)}`, to: ['tests', e.data.subject] } : null),
-  'approval.rejected': (h, e) => (e.data.type === 'launch' ? { text: `You sent ${expName(h, e.data.subject)} back to the team`, detail: e.data.note ? `“${e.data.note}”` : '' } : null),
+  'approval.approved': (h, e) => ({ launch: { text: `You started ${expName(h, e.data.subject)}`, to: ['tests', e.data.subject] }, made: { text: `You said yes to ${madeThing(h, e.data.subject)}`, to: ['team', e.data.subject] } }[e.data.type]),
+  'approval.rejected': (h, e) => (['launch', 'made'].includes(e.data.type) ? { text: `You sent ${e.data.type === 'made' ? madeThing(h, e.data.subject) : expName(h, e.data.subject)} back to the team`, detail: e.data.note ? `“${e.data.note}”` : '' } : null),
+  'made.saved': (h, e) => (e.actor === OWNER ? { text: `You wrote ${titled(h, e.data.step, e.data.title)}`, to: ['team', e.subject] } : null),
+  'made.sent_back': (h, e) => ({ text: `You sent ${thing(h, e.data.step)} back to the team`, detail: `“${e.data.note}”` }),
+  'made.dropped': (h, e) => ({ text: `You put ${thing(h, e.data.step)} aside` }),
   'experiment.blocked': (h, e) => ({ text: `${expName(h, e.subject)} was held back by the rules for starting`, detail: e.data.blocks.map(b => plain(h, b)).join(' '), tone: 'bad', to: ['tests', e.subject] }),
   'experiment.launched': (h, e) => ({ text: e.actor === OWNER ? `${expName(h, e.subject)} goes on` : `The team started ${expName(h, e.subject)}`, to: ['tests', e.subject] }),
   'experiment.paused': (h, e) => ({ text: `${expName(h, e.subject)} was paused` }),
@@ -636,17 +781,34 @@ export function story(h, { limit = 60 } = {}) {
   const events = h.store.events({ limit: -1 });
   const at = new Set(events.map(e => `${e.type} ${e.at}`));
   const out = [];
-  let joined = [];
+  let joined = [], acts = [], undone = 0;
+  /* Arranging the steps takes several taps: that is one thing that happened. */
+  const arranged = () => {
+    if (!acts.length) return;
+    const did = new Map();
+    for (const e of [...acts].reverse()) did.set(e.data.what, [...new Set([...(did.get(e.data.what) || []), `“${e.data.name}”`])]);
+    const said = [...did].map(([what, names]) => `You ${ACTS[what]} ${and(names)}`);
+    out.push({ at: acts[0].at, text: said.length > 1 ? 'You changed the steps' : said[0], ...(said.length > 1 ? { detail: `${said.join('. ')}.` } : {}) });
+    acts = [];
+  };
   for (const e of events) {
+    if (e.type === 'workflow.changed') {
+      if (e.data.what === 'undone') undone += 1;
+      else if (undone) undone -= 1;
+      else acts.push(e);
+      continue;
+    }
     if (e.type === 'agent.added') { joined.unshift(e.subject); joined.at = e.at; continue; }
     if (joined.length) { out.push({ at: joined.at, text: `${joined.length === 1 ? 'An agent' : `${cap(plural(joined.length, 'agent'))}`} joined the team: ${and(joined.map(cap))}`, to: ['team'] }); joined = []; }
     if (out.length >= limit) break;
     if (TOGETHER[e.type] && at.has(`${TOGETHER[e.type]} ${e.at}`)) continue;
     const said = EVENTS[e.type] && EVENTS[e.type](h, e);
     if (!said) continue;
+    arranged();
     const last = out[out.length - 1];
     if (last && last.text === said.text && !said.detail) continue; /* two sources, one act */
     out.push({ at: e.at, ...said });
   }
+  arranged();
   return out.slice(0, limit);
 }

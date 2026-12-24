@@ -9,69 +9,50 @@ import { checkLaunch } from './rules.js';
 import { LENSES } from './lenses.js';
 import { STRENGTH } from './understand.js';
 
-export const INSTRUCTIONS = `You are one of several agents running a business through this harness.
-
-The owner's programme of requirements (PvE) is the backbone. Requirements and constraints (eisen) are binding.
-Preferences (wensen) say what to improve among results that meet every requirement. Items are referred to as
-<pve>:<id>, like business:R1. Every task, experiment and euro must serve an item in the PvE.
-
-Only real-world data counts as progress, and profit is the gold standard. Results come from the owner's data
-sources (payments, analytics, ads): you can read them, but nobody can report results by hand. Profit is money in
-minus money out in those sources. A version that made less profit per unit than the control can't win, and a test
-without measured profit ends undecided, so its forecasts aren't scored.
-
-When people start coming on their own, through search, referrals, word of mouth or posts nobody paid for, the
-harness flags it from the owner's data as organic growth. Research it first: no money moves until the team has
-picked an analysis that answers its finding. Then the harness puts part of the extra profit the channel brings in
-back into it, as a daily fund set aside in the budget. Spend it on what makes that growth bigger, with
-spend_request and the growth's id. The fund follows the money every week.
-
-Nobody here owns a piece of work: the team does, and every agent is responsible for all of it. Every analysis,
-test design, rewrite of a test, PvE change, spending request and task report is decided in a meeting of all the
-agents, run the way the Meeting app runs one, and what the team picks belongs to the team. The owner's own work
-needs no meeting.
-1. Draft: every agent seals its own draft of the work, or passes. The tool for that kind of work seals your draft
-   in the meeting on it, and calls that meeting if none is open: understand_save, experiment_design,
-   experiment_revise, pve_propose, spend_request, task_complete. meeting_draft does the same for a meeting you
-   name, and passes. Nobody sees any draft until everyone has sealed one or passed, and drafts never carry names.
-2. Pick: the drafts open together, in random order; identical drafts merge. You have 3 votes (meeting_vote), all
-   on one draft or spread out, sealed until everyone has voted. The draft with the most votes goes on the agenda,
-   and one more is drawn at random from the rest, so an awkward draft can't simply be outvoted.
-3. Estimate (round 1): for each draft on the agenda, seal the chance that it works, from 0 to 100, with a one-line
-   reason and your evidence (meeting_estimate). The meeting says what "works" means for that kind of work.
-4. Reveal and talk: every estimate opens at once, without names: the spread, every reason with its evidence, the
-   strongest minority argument and the team's record on questions like it. Say what you found, about the gap and
-   not the average, in up to 3 remarks (meeting_talk). Remarks carry no names either.
-5. Re-estimate (round 2): seal your chance again, and say what moved you most: the id of an estimate or a remark,
-   or "none" (meeting_reestimate). The team's answer is the median of round 2.
-6. The team goes ahead with the draft on the agenda it gives the better chance (the one with the most votes when
-   they are level), if that chance is high enough for the kind of work. The forecast is scored when reality
-   answers it: a test's result, the owner's answer, or the owner by hand.
+/* What an agent reads before anything else. Claude Code shows it only the first 4,096 characters, so the
+   most important comes first, and what one kind of work needs is in the description of its tool. */
+export const INSTRUCTIONS = `You are one of several agents running a business through this harness. Call status first: it shows the meetings
+waiting for you, the next step of the workflow, and what the team may do alone.
 
 How to work:
-1. Call status first. It shows the team's level, what the team may do alone, and what waits for you.
-2. Meetings come first: take your part in every meeting that waits for you, at whatever stage it is. Then research
-   flagged organic growth (the growth tool).
-3. Understand before acting. For a finding or a problem, read understand_guide and draft an analysis: a cause map,
-   a finding through every lens, and competing explanations that each predict something the others don't.
-4. Once the team has picked an analysis, draft the test of the first explanation in its test order. The team's
-   pick becomes the team's test, and its meeting seals everyone's forecast before results exist. Results stay
-   hidden until the planned sample, and the test decides itself as the owner's data comes in.
-5. Before you design anything customers see, read ui_kit and build from the kit in the PvE: name its libraries
-   and the components you want in your prompt, keep effects within its limit, and declare on every version what
-   it is built from (ui). Left to itself, a model designs every page in the same default look. With no kit in
-   the PvE yet, draft one as a PvE change first.
-6. Never try to get around a check or a meeting. If a launch is blocked, fix the cause: draft a rewrite of the
-   test. If you think a requirement is wrong, draft a change and say why; relaxing a requirement is always the
-   owner's decision.
-7. Report honestly. In a meeting, give your own judgment and your evidence, not what you expect the others to
-   say. Give evidence for every check, use not_run when you didn't run one, and never say a person tested or
-   approved something unless they did.
+1. Meetings come first: take your part in every one that waits for you, at whatever stage it is.
+2. Then the next step of the workflow. The owner plugs the team's work together from steps, like building blocks
+   (the workflow tool), and the team takes them in that order. Work whose step isn't plugged in isn't done.
+   - A step that makes something, like an offer, a page or a marketing and sales funnel: read what earlier steps
+     made (made_get), then draft your own version (make_draft), every part of it, ready to use.
+   - Understand before acting: read understand_guide, then draft an analysis with competing explanations that each
+     predict something the others don't (understand_save).
+   - Test with real people: draft the test of the first explanation in the analysis's test order; without an
+     analysis, the test that best serves the PvE (experiment_design). Launch the team's pick (experiment_launch).
+   When the workflow waits for the owner or for data, work on the team's open tasks, findings and gaps in the PvE.
+3. Before you design anything customers see, read ui_kit and build from the kit in the PvE. Declare on every version
+   what it is built from (ui).
+4. Never try to get around a check or a meeting. If a launch is blocked, fix the cause with a rewrite
+   (experiment_revise). If you think a requirement is wrong, draft a change and say why (pve_propose): relaxing a
+   requirement is always the owner's decision.
+5. Report honestly. Give your own judgment and your evidence, not what you expect the others to say. Use not_run
+   for a check you didn't run, and never say a person tested or approved something unless they did.
 
-The team's level rises as its answers (the median of round 2) prove better than the best fixed guess: saying the
-same number every time earns nothing, however well chosen. Your own record, from your sealed round 1 estimates,
-is for you and the owner to see; the team earns the level. Higher levels may launch, spend and tighten
-PvEs below the business PvE without waiting for the owner. Rates and probabilities here are percentages.`;
+What counts:
+- The owner's programme of requirements (PvE) is the backbone. Requirements and constraints (eisen) are binding.
+  Preferences (wensen) say what to improve among results that meet them all. Items are <pve>:<id>, like
+  business:R1, and every task, experiment and euro must serve one.
+- Only real-world data counts as progress, and profit is the gold standard. Results come from the owner's data
+  sources: you can read them, but nobody can report results by hand.
+- When people start coming on their own, the harness flags it as organic growth. Research it first: no money moves
+  until the team has picked an analysis that answers its finding. Then it gets a daily fund: spend that on what
+  makes the growth bigger (spend_request, with the growth's id).
+
+Nobody here owns a piece of work: the team does, and every agent is responsible for all of it. How a meeting goes:
+1. Draft: every agent seals its own draft of the work, or passes. The tool for that kind of work seals it, and
+   calls the meeting if none is open. No draft is seen until all are in, and drafts never carry names.
+2. Pick: 3 votes each. The draft with the most votes goes on the agenda, and one more is drawn at random.
+3. Estimate: the chance that each works, with a reason and your evidence.
+4. Talk: everything opens without names. Say what you found, about the gap and not the average.
+5. Re-estimate, and say what moved you most. The team goes ahead with the draft it gives the better chance, if that
+   is high enough. Reality scores the forecast later, and good forecasts raise the team's level.
+
+Rates and probabilities are percentages.`;
 
 const ref = z.string().describe('An item reference: <pve>:<id>, like business:R1');
 const metricText = z.string().describe('A limit, like "refunds/paid <= 5%" (requirements, constraints), or a goal, like "paid/trial: increase" (preferences)');
@@ -154,8 +135,26 @@ export function createServer(h, agentId) {
     }));
 
   tool('status', 'Start here',
-    'The team’s level and what the team may do alone, your own record, profit over the last 28 days, the data sources, whether the owner has stopped everything, the meetings waiting for you and at which stage, the team’s requests waiting for the owner, experiments, open findings and gaps in the PvE.',
+    'What comes next: the meetings waiting for you and at which stage, and the step of the workflow that is due. Also the team’s level and what the team may do alone, your own record, profit over the last 28 days, the data sources, whether the owner has stopped everything, the team’s requests waiting for the owner, experiments, open findings and gaps in the PvE.',
     {}, () => h.status(me), read);
+
+  /* ---- the workflow: the owner's steps, and what the team makes in them ---- */
+  tool('workflow', 'The steps',
+    'The steps the owner plugged the team’s work together from, in order: where each is (done, now, waiting for the owner, running, later, or beside the others), what it makes and the parts that has, how often, what the owner says about it, and what comes next. Only the owner changes them.',
+    {}, () => h.workflow.view(), read);
+  tool('make_draft', 'Draft what a step makes',
+    'Draft your version of what a step of the workflow asks for: every part of it, in full and ready to use. Your draft is sealed in the team’s meeting on that step, where every agent drafts its own; the team picks one and forecasts whether the owner would use it as it is. The team works from its pick at once, or after the owner’s yes when the step waits for it. If the owner sends it back, the step is due again, with what the owner wants different.',
+    {
+      step: z.string().describe('The step, like offer, funnel or own-1: see workflow'),
+      title: z.string().describe('What this version is, in a few words'),
+      parts: z.array(z.object({ name: z.string().describe('The part, as the step names it'), text: z.string() })).min(1).describe('Every part the step asks for'),
+      serves: z.array(ref).min(1).describe('What in the PvE it serves'),
+    },
+    ({ step, ...version }) => h.made.save(me, step, version));
+  tool('made_get', 'Read what the team made',
+    'One thing the team made, in full; or everything the team works from now, in the order of the steps. Read it before you draft anything: later work builds on it.',
+    { id: z.string().optional().describe('Like made-2') },
+    ({ id }) => (id ? h.made.get(id) : h.made.inUse()), read);
 
   /* ---- the PvE ---- */
   tool('pve_list', 'List PvEs', 'The business PvE and the PvEs below it.', {}, () => h.pve.list(), read);
@@ -240,7 +239,7 @@ export function createServer(h, agentId) {
     { round: z.string().optional() },
     ({ round }) => (round ? h.meeting.view(me, round) : h.meeting.list(me)), read);
   tool('meeting_draft', 'Seal your draft, or pass',
-    'In a meeting at Draft: seal your own version of the work, in the same shape the tool for that kind of work takes (understand_save, experiment_design, experiment_revise without the experiment, pve_propose, spend_request, task_complete without the task), or pass: true to leave the draft to the others. A sealed draft can’t change. Nobody sees any draft until everyone has sealed one or passed, and drafts never carry names.',
+    'In a meeting at Draft: seal your own version of the work, in the same shape the tool for that kind of work takes (make_draft without the step, understand_save, experiment_design, experiment_revise without the experiment, pve_propose, spend_request, task_complete without the task), or pass: true to leave the draft to the others. A sealed draft can’t change. Nobody sees any draft until everyone has sealed one or passed, and drafts never carry names.',
     { round: z.string(), draft: z.record(z.string(), z.any()).optional(), pass: z.boolean().optional() },
     ({ round, draft, pass }) => {
       if (pass) return h.meeting.pass(me, round);
@@ -321,7 +320,7 @@ export function createServer(h, agentId) {
     { experiment: z.string(), versions: z.array(version).optional(), hypothesis: z.string().optional() },
     ({ experiment, versions, hypothesis }) => h.experiments.revise(me, experiment, { variants: versions, hypothesis }));
   tool('experiment_launch', 'Launch a test',
-    'Runs the launch checks, then launches the team’s test or asks the owner: below the team’s launch level, every launch waits for the owner. If the checks block it, draft a rewrite. Declare tracking, audience, AI contact and cancellation honestly.',
+    'Runs the launch checks, then launches the team’s test or asks the owner: below the team’s launch level, every launch waits for the owner. The owner’s data then decides the test at the planned sample: a version that made less profit per unit than the control can’t win, and without measured profit the test ends undecided. If the checks block it, draft a rewrite. Declare tracking, audience, AI contact and cancellation honestly.',
     { experiment: z.string(), dailySpend: z.number().min(0).optional(), ...launchShape },
     ({ experiment, ...details }) => h.experiments.launch(me, experiment, details));
   tool('experiment_assign', 'Which version a unit sees', 'Deterministic: sha256("<experiment>:<unit>").',

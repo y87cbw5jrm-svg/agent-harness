@@ -153,11 +153,13 @@ export class Growth {
 
   /* ---- the weekly judgment ---- */
 
-  /** Judges every week that has ended and whose data is in, once. Then funds follow the money. */
+  /** Judges every week that has ended and whose data is in, once. Then funds follow the money. When the
+      owner took watching for growth out of the workflow, the weeks pass without a judgment. */
   check() {
     return this.h.store.tx(() => {
       const coverage = this.h.store.channelCoverage();
       if (!coverage.length) return [];
+      const watching = this.h.workflow.has('growth');
       const lastEnded = addDays(mondayOf(dayOf(this.h.now())), -7);
       const state = this.h.store.get('meta', 'growth') || { judged: {}, money: null };
       const lastData = new Map(this.h.store.sourceStats().map(s => [s.source, dayOf(s.last)]));
@@ -176,7 +178,7 @@ export class Growth {
         const cov = span(coverage.filter(c => c.metric === metric));
         let week = state.judged[metric] ? addDays(state.judged[metric], 7) : firstFullWeek(cov.first);
         while (week <= lastEnded && addDays(week, 6) <= cov.end) {
-          events.push(...this.judgeWeek(metric, week, firstFullWeek(cov.first)));
+          if (watching) events.push(...this.judgeWeek(metric, week, firstFullWeek(cov.first)));
           state.judged[metric] = week;
           week = addDays(week, 7);
         }
@@ -193,6 +195,23 @@ export class Growth {
       this.h.store.put('meta', 'growth', state, this.h.now());
       return events;
     });
+  }
+
+  /** The step went out of the workflow: no money is set aside for growth any more, and research that hadn't
+      started isn't needed. */
+  unplugged() {
+    for (const g of this.list({ open: true })) {
+      this.end(g, 'closed', 'The owner took watching for growth out of the workflow.');
+      if (g.status === 'flagged') this.h.understand.pass(g.finding);
+    }
+  }
+
+  /** The step came into the workflow: the last week is judged again, so it works at once. */
+  plugged() {
+    const state = this.h.store.get('meta', 'growth');
+    if (!state) return;
+    state.judged = Object.fromEntries(Object.entries(state.judged).map(([metric, week]) => [metric, addDays(week, -7)]));
+    this.h.store.put('meta', 'growth', state, this.h.now());
   }
 
   /** One week of one metric, for every organic channel that has it. */

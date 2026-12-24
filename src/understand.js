@@ -142,7 +142,28 @@ export class Understand {
   }
 
   findings({ open } = {}) {
-    return this.h.store.all('finding').filter(f => !open || !(f.analyses && f.analyses.length));
+    return this.h.store.all('finding').filter(f => !open || !(f.passed || (f.analyses && f.analyses.length)));
+  }
+
+  /* ---- as a step of the workflow (workflow.js) ---- */
+
+  /** What there is to analyse now: the oldest open finding, or the business itself while nothing was
+      analysed yet. null when there is nothing. growth: only what organic growth asks for. */
+  work({ growth = false } = {}) {
+    const f = this.findings({ open: true }).find(x => !growth || x.kind === 'growth');
+    if (f) return { subject: f.id };
+    return !growth && !this.h.store.all('analysis').length ? { subject: '' } : null;
+  }
+
+  /** A finding nobody has to analyse any more. It stays, for everyone to read. */
+  pass(id) {
+    this.h.store.put('finding', id, { ...this.finding(id), passed: this.h.now() }, this.h.now());
+  }
+
+  /** The step came into the workflow. The newest finding is worth an analysis, which reads all results
+      anyway; the ones before it have had their time. */
+  plugged() {
+    for (const f of this.findings({ open: true }).filter(x => x.kind !== 'growth').slice(0, -1)) this.pass(f.id);
   }
 }
 

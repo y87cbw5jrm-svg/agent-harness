@@ -12,6 +12,9 @@
    ahead if the team gives it enough. The demo says who drafted what; the meetings never do.
    Before anyone designs a page, the team agrees on a UI kit: the libraries every page is built from.
    From then on every version says what it is built from, and the launch checks hold it to the kit.
+   All season the team takes the two steps of the default workflow: understand the problem, and test with
+   real people. After it the owner plugs in two more, like building blocks: a marketing and sales funnel,
+   and a step of the owner's own that waits for a yes.
    The team has one agent for every €50 of the daily budget: a fourth agent, dex, waits for a seat all
    season, and joins when the owner raises the budget at the end.
    Nothing here is real, so nothing here counts as progress: that takes a real business's profit.
@@ -691,6 +694,61 @@ export async function runDemo({ out = 'harness-demo', quiet = false, seed = 10, 
   say(`   Waiting for the owner: ${h.approvals.list({ status: 'pending' }).map(x => `${x.id} (${x.summary})`).join(', ') || 'nothing'}.`);
   say(`   ${h.store.eventCount()} events in the append-only log.`);
 
+  act('After the season · The owner plugs in the next steps');
+  const steps = () => { const { order, beside } = h.workflow.get(); return `${order.map(s => s.name).join(' → ')}; beside them ${beside.map(s => s.name).join(', ')}`; };
+  say(`   All season the team worked by the default workflow: ${steps()}.`);
+  h.workflow.plug(OWNER, 'funnel', { at: 1 });
+  const { id: recipeStep } = h.workflow.plug(OWNER, {
+    name: 'Guest recipe', what: 'A recipe for the readers of the cooking blog.', repeat: 'once', ask: true, seen: true,
+    task: 'Write a guest recipe for the cooking blog that sends people: one dinner its readers can plan and cook this week.',
+    parts: ['The recipe', 'Why its readers would try it'],
+  }, { at: 2, note: 'No links in the text: the blog adds its own.' }).order[1];
+  say('   The owner plugs in two more, like building blocks: a marketing and sales funnel from the library, and a step of the owner’s own that waits for a yes.');
+  say(`   Now: ${steps()}.`);
+  /** One version of what a step makes, with a text for each of its parts. */
+  const make = (id, title, texts, serves) => ({ title, serves, parts: h.workflow.step(id).parts.map((name, i) => ({ name, text: texts[i] })) });
+  h.made.save('ana', 'funnel', make('funnel', 'From a search to every Sunday', [
+    'People search for a weekly meal plan (about 300 visits a day) or read about us on the cooking blog (about 110). Number: visits a day per channel.',
+    'One line: seven dinners planned in five minutes. Number: the share of visitors who start a trial.',
+    'They plan their first week with us. Number: trials with a plan on day 1.',
+    'On day 14 they see the weeks they planned, and then the price, €6 a month. Number: paying customers for every 100 trials.',
+    'Next week’s plan is ready on Sunday. Number: refunds for every 100 paying customers.',
+    'They share the shopping list at home, and the blog’s readers bring others. Number: customers who came through someone else.',
+    'How they decide to buy: 9 of 10 trials end without paying. Test what they see on day 14.',
+  ], ['business:P1', 'business:P2']));
+  h.made.save('ben', 'funnel', make('funnel', 'More ads on top', [
+    'Search ads. Number: clicks.', 'The home page. Number: visits.', 'The trial. Number: trials.', 'The price. Number: paying customers.', 'A welcome email. Number: opens.', 'A discount for a friend. Number: codes used.',
+    'How people find us: buy more ads.',
+  ], ['business:P1']));
+  const funnelMet = hold('make', 'funnel', {
+    votes: { cas: 'ana' }, p1: (a, by) => (by === 'ana' ? { ana: 0.7, ben: 0.6, cas: 0.55 } : { ana: 0.25, ben: 0.7, cas: 0.45 })[a],
+    why: (a, p) => (p >= 0.5 ? 'It says what to watch at every stage.' : 'It names no weak spot we could test.'),
+    talk: { ana: [{ text: 'Nine in ten trials end without paying. More visitors don’t change that.', about: 'ben', ref: 'business:P1', evidence: { kind: 'data', source: 'Trial cohorts' } }] },
+  });
+  const funnel = h.made.get(funnelMet.decision.work.id);
+  say(`   The funnel comes first. ana and ben each draft one, cas passes. The team gives ana's ${pct(answer(funnelMet).round2)} and ben's ${pct(funnelMet.answer[funnelMet.agenda.find(i => i.id !== funnelMet.decision.item).id].round2)}, so ${funnel.id}, “${funnel.title}”, is in use:`);
+  say(`   “${funnel.parts[funnel.parts.length - 1].text}”`);
+  const recipe = (first, why) => make(recipeStep, 'One-pan dinner for a full week', [`${first} One pan, 25 minutes: chicken or chickpeas, peppers and rice. Cook double and Tuesday is done too.`, why], ['business:P2']);
+  let refused = '';
+  try { h.made.save('ben', recipeStep, recipe('Only this week!', 'On Sunday it is gone.')); } catch (e) { refused = e.message; }
+  say(`   Then the guest recipe. ben's draft opens with “Only this week!”, and is refused before anyone sees it: ${refused}`);
+  const asked = [];
+  const cook = why => {
+    h.made.save('ana', recipeStep, recipe('For evenings when nobody wants to think.', why));
+    const v = hold('make', recipeStep, { p1: fixed({ ana: 0.65, ben: 0.8, cas: 0.5 }), why: () => 'Its readers cook on weeknights.' });
+    asked.push(v.id);
+    return h.made.get(v.decision.work.id);
+  };
+  const before = cook('It is quick, and the shopping list is short.');
+  say(`   ana drafts it without. The team's pick, ${before.id}, waits for the owner (${before.approval}).`);
+  h.approvals.decide(OWNER, before.approval, 'reject', 'Say how it works for picky eaters: three readers asked.');
+  say(`   The owner sends it back: “${h.made.get(before.id).note}” So the step is due again, with those words.`);
+  const after = cook('Everyone picks from the same pan, so a picky eater eats along: leave the peppers in big pieces.');
+  h.approvals.decide(OWNER, after.approval, 'approve');
+  const outcomes = asked.map(id => h.meeting.view(OWNER, id));
+  say(`   ${after.id} answers it, and the owner says yes. Both answers score the team's forecasts (${outcomes.map(v => `${pct(answer(v).round2)}: ${v.outcome}`).join('; ')}).`);
+  say(`   Next: ${h.workflow.next(OWNER).text} Every later step works from ${and(h.made.inUse().map(x => x.id))}.`);
+
   act('After the season · A bigger budget seats a bigger team');
   h.pve.propose(OWNER, { pve: 'business', reason: 'The season paid for itself: more room for ads.', change: { op: 'update', section: 'constraints', id: 'C1', item: { text: 'Advertising costs at most €200 a day.', metric: 'daily_spend <= 200' } } });
   const seats = h.teamSeats();
@@ -710,6 +768,8 @@ export async function runDemo({ out = 'harness-demo', quiet = false, seed = 10, 
     pending: h.approvals.list({ status: 'pending' }).length,
     ui: h.ui().kits.map(k => `${k.ref} ${k.kit}`),
     seats,
+    workflow: h.workflow.get().steps.map(s => s.id),
+    made: h.store.all('made').map(x => `${x.id} ${x.step} ${x.status}`),
     meetings,
     events: h.store.eventCount(),
   };

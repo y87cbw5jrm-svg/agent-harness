@@ -1,6 +1,7 @@
 /* The owner's view as one static HTML page. It opens with profit, the gold standard, and the sources it
-   comes from; then organic growth, what waits for you, the team and its level, the PvEs with their gaps,
-   experiments, the team's meetings, findings and recent activity. */
+   comes from; then organic growth, what waits for you, the workflow with what the team made in its steps,
+   the team and its level, the PvEs with their gaps, experiments, the team's meetings, findings and recent
+   activity. */
 import { OWNER, TEAM, money, perUnit, plural, and } from './util.js';
 import { formatMetric } from './pve.js';
 import { formatKit } from './ui.js';
@@ -16,6 +17,9 @@ const STATE = {
   vote: 'blue', round1: 'blue', talk: 'blue', round2: 'blue', answered: 'blue', resolved: 'green', void: 'grey',
   flagged: 'amber', researched: 'blue', funded: 'green', faded: 'grey', closed: 'grey',
 };
+/* Where a step of the workflow is, and what became of what the team made. */
+const STEP = { done: ['done', 'green'], now: ['now', 'blue'], waiting: ['waits for you', 'amber'], running: ['running', 'blue'], later: ['later', 'grey'], beside: ['beside the others', 'grey'] };
+const MADE = { waiting: ['waits for you', 'amber'], in_use: ['in use', 'green'], sent_back: ['being made again', 'blue'], replaced: ['replaced', 'grey'], dropped: ['put aside', 'grey'] };
 const HOW = { votes: 'most votes', draw: 'drawn at random', only: 'the only draft' };
 const who = x => (x === TEAM ? 'the team' : x === OWNER ? 'you' : x);
 const evidence = e => (e ? ` <span class="sub">[${esc(EVIDENCE_KINDS[e.kind] || e.kind)}${e.source ? `: ${esc(e.source)}` : ''}]</span>` : '');
@@ -34,7 +38,7 @@ h2{font-size:19px;margin:36px 0 12px}h3{font-size:16px;margin:0 0 6px}p{margin:6
 details{margin-top:8px}summary{cursor:pointer}.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:14px}th,td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--line);vertical-align:top}
 th{font-weight:600;color:var(--mut);font-size:12px;text-transform:uppercase;letter-spacing:.04em}td.n{font-variant-numeric:tabular-nums;white-space:nowrap}
 ul{margin:6px 0;padding-left:20px}li{margin:3px 0}code{font:13px ui-monospace,SFMono-Regular,Menlo,monospace;background:#efede8;border-radius:5px;padding:1px 5px}
-.item{padding:8px 0;border-top:1px solid var(--line)}.item:first-child{border-top:0}.id{font:600 13px ui-monospace,Menlo,monospace;color:var(--mut);margin-right:6px}
+.made h4{font-size:14px;margin:12px 0 2px}.made p{margin:0;white-space:pre-line}.item{padding:8px 0;border-top:1px solid var(--line)}.item:first-child{border-top:0}.id{font:600 13px ui-monospace,Menlo,monospace;color:var(--mut);margin-right:6px}
 .sub{font-size:13px;color:var(--mut)}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}.stat b{display:block;font-size:22px}
 .indent{margin-left:18px;border-left:2px solid var(--line);padding-left:14px}footer{margin-top:40px;font-size:13px;color:var(--mut)}
 `;
@@ -114,15 +118,30 @@ export function renderReport(h) {
     ${channels.map(c => `<tr><td>${esc(c.channel)}</td><td>${c.kind === 'unknown' ? badge('no class yet', 'amber') : esc(c.kind)}${c.setBy === OWNER ? ' <span class="sub">(set by you)</span>' : ''}</td><td class="n">${c.rows.toLocaleString('en-US')}</td></tr>`).join('')}</tbody></table>
     <p class="sub">Only organic channels are watched, and you decide which: <code>harness channel &lt;name&gt; organic|paid</code>. A flag needs research before money moves. Then ${Math.round(h.policy().reinvest * 100)}% of the extra profit goes back into the channel, once it stands out from the usual swing two weeks running, within ${Math.round(h.policy().growthShare * 100)}% of the business budget.</p></div>` : ''}</section>`);
 
+  /* What the team made, to read in full. */
+  const madeText = id => `<div class="made">${h.made.get(id).parts.map((p, i, all) => `${all.length > 1 ? `<h4>${esc(p.name)}</h4>` : ''}<p>${esc(p.text)}</p>`).join('')}</div>`;
   parts.push(`<section><h2>Waiting for you</h2>${approvals.map(a => `<div class="card">
     <p>${badge(a.type.replace('_', ' '), 'amber')}<b>${esc(a.summary)}</b></p>
     <p class="sub">Asked by ${esc(a.requestedBy)}, ${when(a.createdAt)}</p>
-    <ul>${a.reasons.map(r => `<li>${esc(r)}</li>`).join('')}</ul>
+    <ul>${a.reasons.map(r => `<li>${esc(r)}</li>`).join('')}</ul>${a.type === 'made' ? madeText(a.subject) : ''}
     <p class="sub"><code>harness approve ${esc(a.id)}</code> or <code>harness reject ${esc(a.id)} --note "…"</code></p></div>`).join('')}
     ${toScore.map(r => `<div class="card"><p>${badge('to score', 'amber')}<b>${esc(r.question)}</b> <span class="id">${esc(r.id)}</span></p>
     <p class="sub">${r.decision ? `The team went ahead at ${r.decision.chance}%${r.decision.work ? `: ${esc(r.decision.work.kind)} ${esc(r.decision.work.id)}` : ''}. ` : ''}No test answers this forecast, so you score it when you know: it builds the team's record.</p>
     <p class="sub"><code>harness resolve ${esc(r.id)} yes|no</code></p></div>`).join('')}
     ${approvals.length || toScore.length ? '' : '<p class="mut">Nothing. The agents are working within what they may do alone.</p>'}</section>`);
+
+  const flow = h.workflow.view(OWNER);
+  const stay = h.made.inUse().filter(x => !h.workflow.has(x.step));
+  parts.push(`<section><h2>The workflow</h2><div class="card"><p><b>${esc(flow.name)}</b></p>
+    ${flow.steps.map(s => {
+      const how = s.parts ? [s.repeat, s.waitsForOwner ? 'waits for your yes' : null, s.customersReadIt ? 'customers read it' : null].filter(Boolean).join(', ') : '';
+      return `<div class="item"><p>${badge(...STEP[s.state])}<b>${esc(s.name)}</b> <span class="id">${esc(s.step)}</span></p>
+      <p class="sub">${esc(s.what)}${how ? ` ${esc(how[0].toUpperCase() + how.slice(1))}.` : ''}</p>${s.ownerSays ? `<p class="sub">You told the team: ${esc(s.ownerSays)}</p>` : ''}
+      ${s.made ? `<details><summary class="sub"><span class="id">${esc(s.made.id)}</span>“${esc(s.made.title)}”, ${esc(MADE[s.made.status][0])}</summary>${madeText(s.made.id)}</details>` : ''}</div>`;
+    }).join('')}
+    <p class="sub" style="margin-top:12px"><b>Next.</b> ${esc(flow.next)}</p>
+    ${stay.length ? `<p class="sub">Still in use, from steps that are out of the workflow: ${stay.map(x => `“${esc(x.title)}” (<code>harness made ${esc(x.id)}</code>)`).join(', ')}.</p>` : ''}
+    <p class="sub">Plug steps in, take them out and move them with <code>harness workflow</code>. The plan always comes first, the team decides in meetings, and only real numbers decide a test, whatever the steps are.</p></div></section>`);
 
   const can = [level.limits.dailySpend ? `spend up to ${money(level.limits.dailySpend, level.limits.currency)} a day` : null,
     level.limits.launchAlone ? 'launch tests' : null, level.limits.changePvesBelowBusinessAlone ? 'add to and tighten PvEs below the business one' : null].filter(Boolean);

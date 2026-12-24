@@ -214,9 +214,10 @@ export class Experiments {
     const going = this.h.store.all('experiment').filter(e => !ENDED.includes(e.status)).map(e => `${e.id} "${e.title}" (${e.status})`);
     const analyses = this.h.store.all('analysis');
     const a = analyses[analyses.length - 1];
+    const made = this.h.made.inUse().map(m => `${m.id} “${m.title}” (${m.name})`);
     return {
       question: 'Which test does the team run next?',
-      context: `${a ? `The latest analysis, ${a.id}: ${a.conclusion} ` : ''}${going.length ? `Not ended yet: ${going.join(', ')}.` : 'No test is running.'}`,
+      context: `${a ? `The latest analysis, ${a.id}: ${a.conclusion} ` : ''}${made.length ? `What the team made and works from: ${made.join(', ')}. ` : ''}${going.length ? `Not ended yet: ${going.join(', ')}.` : 'No test is running.'}`,
     };
   }
 

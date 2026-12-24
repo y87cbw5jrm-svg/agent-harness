@@ -6,10 +6,10 @@
    APP_SHOTS=<folder> also saves those screens as pictures. */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { open, agreedBusiness, shooter, noBrowser } from './browser.js';
+import { open, agreedBusiness, plannedBusiness, shooter, noBrowser } from './browser.js';
 
 /* Nothing an owner reads may look like code: no metric names, ids, comparisons or leaked values. */
-const CODE = /\b[a-z]+_[a-z_]+\b|\b(?:exp|task|round|analysis|finding|growth)-\d+\b|\b(?:draft|remark|estimate)-[0-9a-f]{8}\b|[<>]=|\bbusiness:[A-Z]\d|paid\/trial|\bundefined\b|\bNaN\b|\[object|\bnull\b/;
+const CODE = /\b[a-z]+_[a-z_]+\b|\b(?:exp|task|round|analysis|finding|growth|made|own|step)-\d+\b|\b(?:draft|remark|estimate)-[0-9a-f]{8}\b|[<>]=|\bbusiness:[A-Z]\d|paid\/trial|\bundefined\b|\bNaN\b|\[object|\bnull\b/;
 async function plainWords(page, where) {
   const text = await page.locator('body').innerText();
   assert.doesNotMatch(text, CODE, `${where} reads like code`);
@@ -99,7 +99,7 @@ describe('the app page', { concurrency: 3, skip: noBrowser }, () => {
     assert.match(meeting, /Decided\s*Which test to run next\s*A guided first week[\s\S]*9 votes[\s\S]*What they expect[\s\S]*20 to 45 in 100, then 33[\s\S]*What they said\s[\s\S]*Refunds must stay under 5%/);
     assert.doesNotMatch(meeting, /\b(ana|ben|cas)\b/i);
     assert.deepEqual(await page.evaluate(() => [document.querySelectorAll('#panel .face').length, document.querySelectorAll('[id^=at-round] .face').length]), [3, 0], 'the faces show the team, never who said what');
-    assert.match(await text('#panel'), /^3 agents\s*Your budget of €150 a day pays for 3 agents[^\n]*\s*Nobody is in charge[^\n]*\s*Ana\s*Ben\s*Cas\s*Their meetings/);
+    assert.match(await text('#panel'), /^3 agents\s*Your budget of €150 a day pays for 3 agents[^\n]*\s*Nobody is in charge[^\n]*\s*Ana\s*Ben\s*Cas\s*The steps they take\s*Understand the problem\s*Done\s*Test with real people\s*Now\s*Watch for growth\s*Beside the others\s*Change the steps\s*Their meetings/);
     await plainWords(page, 'the team');
     await shoot('team');
 
@@ -142,7 +142,8 @@ describe('the app page', { concurrency: 3, skip: noBrowser }, () => {
     await wait('h2', '“A guided first week” is running');
 
     /* What is behind the business in its flow leads to its place. */
-    assert.match(await text('#flow'), /^Agreed\s*The plan\s*The team chose\s*A guided first week\s*You said yes\s*Started today\s*Running\s*Day 1 of about 18\s*The numbers\s*Decide which one wins$/);
+    assert.match(await text('#line'), /^Agreed\s*The plan\s*The team chose\s*A guided first week\s*You said yes\s*Started today\s*Running\s*Day 1 of about 18\s*The numbers\s*Decide which one wins$/);
+    assert.match(await text('#flow'), /^Test and learn\s*Change the steps\s*Agreed/);
     await page.click('#b-flow-meet');
     await wait('#tab-tests[aria-selected=true]');
     assert.equal(await page.locator('#flow').isVisible(), false, 'the flow is on the first tab only');
@@ -369,6 +370,176 @@ describe('the app page', { concurrency: 3, skip: noBrowser }, () => {
     assert.match(await text('#tab-today'), /^Today\s*1\s*waiting for you$/);
   }));
 
+  it('lets the owner plug the steps together like blocks, and read, change and use what the team makes', () => using(undefined, {}, async ({ page, url, problems, text, shoot, wait }) => {
+    const names = () => page.locator('#editor .chain h3').allInnerTexts();
+    const plug = async (place, id) => { await page.click(`#b-add-${place}`); await page.click(`#b-plug-${id}`); await page.locator(`#block-${id}.fresh`).waitFor(); };
+    await plannedBusiness(page, url);
+    assert.match(await text('#agree-card'), /The steps it takes\s*Understand the problem\s*Test with real people\s*Watch for growth\s*Change the steps\s*Until it needs you, that takes about 30 questions to Claude/);
+    await page.click('#b-steps-plan');
+    assert.deepEqual(await names(), ['The plan', 'Understand the problem', 'Test with real people']);
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'editor-title', 'who can’t see the screen hears where they are');
+
+    /* In a place of the owner's choice, or where it fits best; and back. */
+    await plug(1, 'pages');
+    assert.deepEqual(await names(), ['The plan', 'The page', 'Understand the problem', 'Test with real people']);
+    await page.click('#b-undo-steps');
+    assert.deepEqual(await names(), ['The plan', 'Understand the problem', 'Test with real people']);
+    assert.ok(await page.locator('#b-undo-steps').isDisabled(), 'one step back, not more');
+    await plug(0, 'offer');
+    await plug(0, 'lookback');
+    assert.deepEqual(await names(), ['The plan', 'Understand the problem', 'The offer', 'Test with real people', 'Look back']);
+    assert.match(await text('#editor .chain'), /Once a test has ended\s*Look back/);
+
+    /* Moved, the step stays under the finger; at the end of the line the other arrow is the one that works. */
+    const top = () => page.evaluate(() => document.getElementById('block-offer').getBoundingClientRect().top);
+    await page.evaluate(() => { document.getElementById('editor').scrollTop = 330; });
+    const before = await top();
+    await page.click('#b-step-up-offer');
+    assert.ok(Math.abs(await top() - before) < 2, `it moved from ${before} to ${await top()}`);
+    assert.deepEqual(await names(), ['The plan', 'The offer', 'Understand the problem', 'Test with real people', 'Look back']);
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'b-step-down-offer');
+    await plainWords(page, 'the steps');
+    await shoot('steps');
+
+    /* A step of the owner's own: what is missing is said, and what was typed stays. */
+    await page.click('#b-add-2');
+    await shoot('steps-to-add');
+    await page.click('#b-add-own');
+    await page.fill('#s-new-parts', 'The recipe\nWhat it costs');
+    await page.click('#b-plug-own');
+    await wait('#editor #toast', 'Give the step a name.');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 's-new-name');
+    await page.fill('#s-new-name', 'Recipe of the week');
+    await page.fill('#s-new-task', 'One recipe that a family can cook in 20 minutes.');
+    await page.selectOption('#s-new-repeat', 'week');
+    await page.check('#s-new-seen');
+    await shoot('steps-own');
+    await page.click('#b-plug-own');
+    assert.deepEqual(await names(), ['The plan', 'The offer', 'Recipe of the week', 'Understand the problem', 'Test with real people', 'Look back']);
+    assert.match(await text('#block-own-1'), /One recipe that a family can cook in 20 minutes\.\s*Every week, and it waits for your yes\./);
+    await page.click('#b-edit-step-own-1');
+    assert.deepEqual([await page.inputValue('#s-own-1-parts'), await page.isChecked('#s-own-1-seen'), await page.inputValue('#s-own-1-repeat')], ['The recipe\nWhat it costs', true, 'week']);
+    await page.uncheck('#s-own-1-ask');
+    await page.fill('#s-own-1-note', 'Nothing with nuts.');
+    await page.click('#b-save-step-own-1');
+    assert.match(await text('#block-own-1'), /Every week\.\s*You told the team: “Nothing with nuts\.”/);
+
+    /* The last step can't be taken out; Escape puts the steps away like Done does. */
+    for (const id of ['lookback', 'understand', 'test', 'own-1', 'growth']) await page.click(`#b-take-out-${id}`);
+    await page.click('#b-take-out-offer');
+    await wait('#editor #toast.bad', 'Keep at least one step for the team to do.');
+    await page.click('#b-use-set-new-business');
+    await wait('#editor #toast', 'Undo brings the old ones back');
+    assert.deepEqual(await names(), ['The plan', 'Your customers', 'The offer', 'The page', 'Test with real people']);
+    await page.click('#b-take-out-customers');
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => document.activeElement.id === 'b-steps-plan'); /* back at the button that opened them */
+    assert.match(await text('#agree-card'), /The steps it takes\s*The offer\s*The page\s*Test with real people\s*Watch for growth\s*Change the steps\s*Until it needs you, that takes about 15 questions/);
+
+    /* The team makes the offer, and asks before anything is done with it. */
+    await speed(page, 2);
+    await page.click('#b-agree');
+    await wait('h2', 'Read the offer');
+    assert.match(await text('#panel'), /Seven dinners, five minutes\s*What you get\s*Seven dinners planned in five minutes[\s\S]*It serves this in your plan: more trial users become paying customers\.\s*The team gives it a chance of 33 in 100 that you use it as it is\./);
+    assert.equal(await page.locator('#flow .now').innerText().then(t => t.replace(/\s+/g, ' ')), 'Your turn Read the offer');
+    await plainWords(page, 'an offer to read');
+    await shoot('made');
+    await page.click('[id="b-ask-change:made-1"]');
+    await page.click('#b-back-made-made-1');
+    await wait('#toast', 'Say what should be different');
+    await page.fill('#change-made-1', 'Say that it works for picky children.');
+    await page.click('#b-back-made-made-1');
+    await wait('#b-use-made-made-2');
+    await page.click('[id="b-ask-write:offer"]');
+    assert.equal(await page.inputValue('#w-offer-title'), 'Seven dinners, five minutes', 'the owner starts from what the team made');
+    await page.fill('#w-offer-1', '');
+    await page.click('#b-write-made-offer');
+    await wait('#toast', 'Fill in “Who it is for” too.');
+    await page.fill('#w-offer-1', 'Families with picky children.');
+    await shoot('made-write');
+    await page.click('#b-write-made-offer');
+    await wait('h2', 'Read the page');
+    assert.match(await text('#line'), /You wrote\s*Seven dinners, five minutes\s*Your turn\s*Read the page/);
+    await page.click('#b-use-made-made-4');
+    await wait('h2', 'How will the numbers come in?');
+
+    /* All of it can be read and copied later. */
+    await page.click('#tab-team');
+    assert.match(await text('#panel'), /The steps they take\s*The offer\s*Once, and it waits for your yes\.\s*Done[\s\S]*What they made\s*In use\s*Seven dinners, five minutes\s*The offer, written by you\s*In use\s*The week, already planned\s*The page\s*Show 2 earlier ones\s*Their meetings/);
+    await page.click('#made-4 summary');
+    await page.click('#b-copy-made-made-4');
+    await wait('#toast', 'Copied');
+    assert.match(await page.evaluate(() => window.__copied), /^The week, already planned\n\nHeadline\nDinner for the whole week, planned in five minutes\n\n/);
+    await plainWords(page, 'what the team made');
+    await shoot('made-team');
+    assert.deepEqual(problems, []);
+  }));
+
+  it('changes the steps while the team is at work, and shares them', () => using(undefined, { width: 1280, height: 900 }, async ({ page, url, problems, text, shoot, wait }) => {
+    await plannedBusiness(page, url);
+    await page.click('#b-steps-plan');
+    await page.click('#b-use-set-new-business');
+    await page.click('#b-steps-done');
+    await speed(page, 120);
+    await page.click('#b-agree');
+
+    /* The step the team is on goes out: it puts that down, and waits until the owner has finished arranging. */
+    await wait('#line .now', 'Who your customers are');
+    await page.click('#b-steps-flow');
+    await wait('#block-customers', 'Now');
+    await page.click('#b-take-out-customers');
+    await page.waitForFunction(() => !document.querySelector('#line .busy'));
+    const asked = await page.evaluate(() => window.__asked);
+    await page.click('#b-step-down-offer');
+    await page.waitForTimeout(400);
+    assert.equal(await page.evaluate(() => window.__asked), asked, 'nothing new starts while the owner arranges the steps');
+    await speed(page, 2);
+    await page.click('#b-steps-done');
+    await wait('h2', 'Read the page');
+    assert.equal(await page.locator('.bad').count(), 0, 'nothing went wrong');
+    assert.match(await text('#story'), /You changed the steps\s*You (?:switched|took)[^\n]*/);
+    await page.click('#b-flow-on');
+    await shoot('long-flow');
+
+    /* Stopped by the owner, the team doesn't start because of a change. */
+    await speed(page, 200);
+    await page.click('[data-act=use-made]');
+    await wait('#line .now', 'What the offer says');
+    await page.click('[data-act=stop]');
+    await wait('#panel', 'Let the team go on');
+    await page.click('#b-steps-flow');
+    await page.click('#b-take-out-growth');
+    await page.click('#b-steps-done');
+    await page.waitForTimeout(300);
+    assert.equal(await page.locator('#line .busy').count(), 0);
+
+    /* Shared steps are shown in full before they are plugged in. */
+    await page.click('#b-steps-flow');
+    await page.click('#b-copy-steps');
+    await wait('#editor #toast', 'Copied');
+    const shared = JSON.parse(await page.evaluate(() => window.__copied));
+    assert.deepEqual([shared.format, shared.steps], ['agent-harness/workflow@1', ['pages', 'offer', 'test']]);
+    await page.click('#b-add-paste-all');
+    await page.fill('#s-shared', 'Hello');
+    await page.click('#b-look-shared');
+    await wait('#editor #toast.bad', 'That isn’t a step or a workflow.');
+    await page.fill('#s-shared', JSON.stringify({ ...shared, name: 'Sam’s way', steps: ['test', { name: 'Thank you note', task: 'A note for new customers.', parts: ['The note'], seen: true }] }));
+    await page.click('#b-look-shared');
+    assert.match(await text('#share'), /These are the steps of “Sam’s way”\s*Test with real people[\s\S]*Thank you note\s*The team makes: A note for new customers\.\s*What has to be in it: The note\.\s*Once, and it waits for your yes\. Customers will read it\.\s*They take the place of the steps you have now\./);
+    await shoot('steps-shared');
+    await page.click('#b-plug-shared');
+    assert.deepEqual(await page.locator('#editor .chain h3').allInnerTexts(), ['The plan', 'Test with real people', 'Thank you note']);
+
+    /* A step that isn't plugged in can be thrown away, after a question. */
+    await page.click('#b-take-out-own-1');
+    await page.click('#b-add-0');
+    await page.click('[id="b-ask-forget:own-1"]');
+    await page.click('#b-forget-step-own-1');
+    assert.equal(await page.locator('#b-plug-own-1').count(), 0);
+    await plainWords(page, 'shared steps');
+    assert.deepEqual(problems, []);
+  }));
+
   it('fits a team of twelve and texts as long as Claude writes them, and never asks Claude too much at once', () => using({ budget: 600, wordy: true, uiKit: true, wait: 14 }, {}, async ({ page, url, problems, text, shoot, wait }) => {
     await agreedBusiness(page, url);
     await speed(page, 1);
@@ -376,7 +547,7 @@ describe('the app page', { concurrency: 3, skip: noBrowser }, () => {
     assert.ok(await page.evaluate(() => window.__asked) > 120, 'two meetings of twelve');
     assert.ok(await page.evaluate(() => window.__most) <= 2, 'two questions at a time');
     await page.click('#tab-team');
-    assert.match(await text('#panel'), /^12 agents\s[\s\S]*\sAna\s*Ben\s*Cas\s*Dex\s*Eli\s*Fay\s*Gus\s*Hal\s*Ivy\s*Jon\s*Kai\s*Lou\s*Their meetings/);
+    assert.match(await text('#panel'), /^12 agents\s[\s\S]*\sAna\s*Ben\s*Cas\s*Dex\s*Eli\s*Fay\s*Gus\s*Hal\s*Ivy\s*Jon\s*Kai\s*Lou\s*The steps they take/);
     await page.locator('[id="why-round-2-0"] summary').click();
     await plainWords(page, 'a meeting of twelve');
     await shoot('long-team');
@@ -420,7 +591,7 @@ describe('the app page', { concurrency: 3, skip: noBrowser }, () => {
     await plainWords(page, 'the stuck team');
     await shoot('stuck');
     await page.click('#tab-team');
-    assert.match(await text('#panel'), /^5 agents\s*Your budget of €250 a day pays for 5 agents, one for every €50\.[\s\S]*Ana\s*Ben\s*Cas\s*Dex\s*Eli\s*Their meetings/);
+    assert.match(await text('#panel'), /^5 agents\s*Your budget of €250 a day pays for 5 agents, one for every €50\.[\s\S]*Ana\s*Ben\s*Cas\s*Dex\s*Eli\s*The steps they take/);
     assert.equal((await page.locator('#panel').innerText()).match(/No decision/g).length, 2);
     await page.click('#tab-today');
     await page.click('[data-act=retry-work]');

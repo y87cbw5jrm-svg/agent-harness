@@ -13,6 +13,10 @@
      launch checks block it and the team rewrites it from the kit.
    - budget: the daily advertising budget in the PvE, 150 by default. It decides how many agents the
      team has; agents after cas answer the way ana does, a little less sure.
+   - steps: the steps of the workflow the interview proposes, once the plan is complete.
+   - urgentStep: what ana makes for a step first pushes with false urgency, so the harness refuses it and
+     the app asks again.
+   - passMake: n: everyone passes in the first n meetings on something to make.
    - wordy: names and sentences as long as a real model tends to write them.
    - wait: the days before it is clear whether someone pays, in every test design. */
 const text = input => (Array.isArray(input) ? input.map(t => t.content).join('\n\n') : String(input));
@@ -92,6 +96,54 @@ function design(me, urgentCopy, ui, wait) {
   };
 }
 
+/* What the agents make in a step of the workflow, part by part. ana and ben make the same, which merges;
+   cas makes a shorter one. */
+const PARTS = {
+  'Who they are': 'Parents who both work, with children between 4 and 14. They cook at home on at least four evenings a week.',
+  'What they want to get done': 'Know on Sunday what everyone eats all week, and shop once.',
+  'What holds them back': 'They tried a planner before and stopped after two weeks, because choosing seven dinners took too long.',
+  'Where to find them': 'School newsletters, parenting forums and recipe blogs.',
+  'The words they use': '“What are we eating tonight?” and “I don’t want to think about it any more.”',
+  'What we still guess, and how to find out': 'That they plan on Sunday evening. Ask ten of them when they last made a plan, and what they were doing.',
+  'What you get': 'Seven dinners planned in five minutes, with one shopping list for the whole week.',
+  'Who it is for': 'Families who cook at home and are tired of deciding every evening.',
+  'What it costs': 'The first 14 days are free. After that it is €6 a month.',
+  'Why this one': 'You start from what your family already likes to eat, so nobody has to learn anything new.',
+  'If it isn’t for you': 'Stop with one click, at any time. You keep your recipes.',
+  Headline: 'Dinner for the whole week, planned in five minutes',
+  'First lines': 'Tell us what your family likes. You get seven dinners and one shopping list, and you can change all of it.',
+  'How it works': '1. Choose how many people eat along.\n2. Pick the dinners you like, or let us choose.\n3. Take the shopping list to the shop.',
+  'Questions people ask': 'Can I change a dinner? Yes, at any time.\nDo I have to pay first? No, the first 14 days are free.',
+  'The button': 'Plan my first week',
+  'How people find you': 'They search for “what to eat this week”, or a friend sends them a plan. Watch: visits.',
+  'What they see first': 'A finished week, for a family like theirs. Watch: how many of 100 visitors stay longer than ten seconds.',
+  'The first small step': 'They choose three dinners they like, without an account. Watch: trials.',
+  'How they decide to buy': 'After two weeks they have cooked from two plans, and they see what it costs to go on. Watch: paying customers.',
+  'After they buy': 'Every Sunday they get a new plan to change or keep. Watch: how many open it.',
+  'How they come back and tell others': 'They share a week with friends in one tap. Watch: new people who come through a shared plan.',
+  'The weakest stage, and what to test there': 'The first small step: most people leave before they have chosen a dinner. Test a first week that is already filled in.',
+  'What this week is about': 'Back to school: quick dinners for evenings with sports practice.',
+  'The posts, ready to use': 'Monday: “Five dinners you can have on the table in 20 minutes.”\nThursday: “What we cook when practice ends at seven.”',
+  'Where and when': 'On Instagram, and in the newsletter of the school. Both at four in the afternoon.',
+  'How we see that it works': 'More people who come by themselves next week than this week.',
+  'What we expected': 'That a guided first week would get more people to pay.',
+  'What the numbers say': 'It did: 12 of every 100 trials paid, against 8.',
+  'Where we were wrong': 'We thought the price would matter more. Nobody who left named it.',
+  'What we do differently now': 'We show a finished example before we ask for anything.',
+  'What to try next': 'The reminder on Sunday, because people who miss it don’t come back.',
+};
+
+function made(t, me, urgent) {
+  const name = /Task: make your own version of “([^”]+)”/.exec(t)[1];
+  const parts = [...t.matchAll(/\{"name": ("(?:[^"\\]|\\.)*"), "text": "\.\.\."\}/g)].map(m => JSON.parse(m[1]));
+  const text = p => (me === 'cas' ? (PARTS[p] || `${p}.`).split(/(?<=[.!?]) /)[0] : PARTS[p] || `${p}: as the owner asked.`);
+  const title = { 'Your customers': 'Two busy parents', 'The offer': 'Seven dinners, five minutes', 'The page': 'The week, already planned', 'Marketing and sales funnel': 'From a search to every Sunday', 'Content plan': 'Back to school', 'Look back': 'A finished example works' }[name] || name;
+  return {
+    title: me === 'cas' ? `${title}, in short` : title, serves: ['P1'],
+    parts: parts.map((p, i) => ({ name: p, text: urgent && !i ? `Hurry, only 3 left! ${text(p)}` : text(p) })),
+  };
+}
+
 /* The drafts in a vote prompt: "- draft-xxxx (yours): …" up to the next one. */
 function drafts(t) {
   const part = t.slice(t.indexOf('The drafts:'));
@@ -127,11 +179,11 @@ const LONG_NAMES = { trial: 'families who started a free trial', paid: 'families
 const longer = v => (Array.isArray(v) ? v.map(longer) : v && typeof v === 'object'
   ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === 'metricNames' ? LONG_NAMES : typeof x === 'string' ? x + (MORE[k] || '') : longer(x)])) : v);
 
-export function fakeClaude({ lensMissing = false, passAnalysis = 0, urgentCopy = false, uiKit = false, offKit = false, budget = 150, wordy = false, wait = 0 } = {}) {
+export function fakeClaude({ lensMissing = false, passAnalysis = 0, urgentCopy = false, uiKit = false, offKit = false, budget = 150, wordy = false, wait = 0, steps = null, urgentStep = false, passMake = 0 } = {}) {
   const ui = uiKit ? { off: offKit } : null;
   const draft = { ...DRAFT, constraints: [{ text: `Advertising costs at most €${budget} a day.`, metric: `daily_spend <= ${budget}` }, ...(uiKit ? [KIT] : [])] };
   let analyses = 0;
-  const analysisCalls = {};
+  const analysisCalls = {}, makeCalls = {};
   const calls = [];
   const inputs = [];
   const answer = async input => (wordy ? longer(await short(input)) : short(input));
@@ -144,7 +196,13 @@ export function fakeClaude({ lensMissing = false, passAnalysis = 0, urgentCopy =
       /* Turns alternate and end with the owner's, so the owner has spoken once more than Claude. */
       const owner = Array.isArray(input) ? input.filter(x => x.role === 'assistant').length + 1 : 1;
       if (owner <= 1) return { reply: 'Who is it for, and how do people pay?', suggestions: ['Busy families, a monthly subscription', 'Students, pay per week'], ready: false, language: 'English', metricNames: { paid: 'paying customers', trial: 'trials' }, pve: { title: 'Weekly meal planner', deliver: { deliverable: 'A meal-planning app' } } };
-      return { reply: `Here is the PvE: honest marketing, refunds under 5%, ads at most €${budget} a day, and more trial users paying. Do you agree?`, suggestions: [], ready: true, language: 'English', metricNames: { refunds: 'refunds' }, pve: draft };
+      return { reply: `Here is the PvE: honest marketing, refunds under 5%, ads at most €${budget} a day, and more trial users paying. Do you agree?`, suggestions: [], ready: true, language: 'English', metricNames: { refunds: 'refunds' }, pve: draft, ...(steps ? { steps } : {}) };
+    }
+    if (t.includes('Task: make your own version of')) {
+      const refusedBefore = t.includes('refused by the harness');
+      if (!refusedBefore) makeCalls[me] = (makeCalls[me] || 0) + 1;
+      if (makeCalls[me] <= passMake) return { pass: true };
+      return made(t, me, urgentStep && me === 'ana' && !refusedBefore);
     }
     if (t.includes('Wicked Problems analysis')) {
       const refusedBefore = t.includes('refused by the harness');
@@ -163,7 +221,7 @@ export function fakeClaude({ lensMissing = false, passAnalysis = 0, urgentCopy =
     }
     if (t.includes('Task: vote.')) {
       const list = drafts(t);
-      const best = list.find(d => /Start with a guided first week|Guided week/.test(d.body)) || list[0];
+      const best = list.find(d => /Start with a guided first week|Guided week/.test(d.body)) || list.sort((a, b) => b.body.length - a.body.length)[0];
       return { votes: { [best.id]: 3 } };
     }
     if (t.includes('Task: round 1.')) {

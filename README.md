@@ -3,10 +3,11 @@
 **Live app:** https://claude.ai/artifact/5mCnhS5ehKC1r4DbVa2xRN (opens in Claude, and runs on your own Claude account)
 
 A harness for AI agents that run a business together. The owner writes the programme of requirements
-(PvE). The agents do the work as a team: they analyse problems, run A/B tests in the marketing and sales
-funnel, and earn the team more room to act alone as its forecasts prove right. No agent owns a piece of
-work. Every analysis, test, PvE change, spending request and task report is decided by all of them in a
-meeting, run the way the Meeting app runs one.
+(PvE) and plugs the team's work together from steps, like building blocks: an offer, a page, a marketing
+and sales funnel, a test with real people, or a step of their own. The agents take those steps as a team,
+and earn it more room to act alone as its forecasts prove right. No agent owns a piece of work. Whatever a
+step makes, every analysis, test, PvE change, spending request and task report is decided by all of them in
+a meeting, run the way the Meeting app runs one.
 
 **Only real-world data counts as progress, and profit is the gold standard.** Results come from the
 owner's data sources (payments, analytics, ads), never from the agents. Profit is money in minus money
@@ -23,6 +24,9 @@ It combines three methods:
 
 Around these sit the parts a business needs:
 
+- **A plug and play workflow.** The owner plugs in the steps the team takes, in any order, takes them out
+  again and adds their own. It works at once, from the default or from a ready-made workflow. See
+  [The workflow](#the-workflow).
 - **Real-world data.** The owner connects sources and imports their rows, by hand or from a daily job.
   An import is all or nothing, every row keeps its source, and stored data can't be changed or deleted,
   not even by the owner. Agents read the data; none of their tools can write it.
@@ -73,8 +77,10 @@ refuses, a guardrail stopping a test that caused refunds, the stop button, a hal
 the launch checks block and the team rewrites, and which gets more people to pay but makes less money and
 so doesn't win, a cooking blog that starts sending people (flagged as organic growth, researched, then
 funded from its extra profit), a spending draft the team turns down, and the team's level rising as its
-forecasts are scored. The demo says who drafted what; the meetings never do. It ends with the season's
-profit, each agent's own record and the owner's report, `harness-demo/report.html`.
+forecasts are scored. After the season the owner plugs in two more steps, a marketing and sales funnel and
+one of the owner's own, a guest recipe for the blog, which the owner sends back once before saying yes. The
+demo says who drafted what; the meetings never do. It ends with the season's profit, each agent's own record
+and the owner's report, `harness-demo/report.html`.
 
 The demo agents are scripts, not language models, and its customers and money are simulated: by the
 harness's own rule, none of it is progress. Real agents connect over MCP and make the same calls.
@@ -84,10 +90,10 @@ harness's own rule, none of it is progress. Real agents connect over MCP and mak
 An app in Claude, for an owner who starts with nothing but an idea, on a phone or a computer. It speaks in
 the plan's own words, without ids, metric names or commands, and shows first what waits for the owner.
 
-Each business is a flow: five cards joined by lines, from the plan, what the team chose, your yes and the
-real people to the numbers that decide. What is done has a tick and leads to its place. Where the business
-is now is lit up, says whose turn it is, and is joined to the card with what to do. The agents are there as
-faces: they look around while the team works, sleep when everything is paused and smile when a test is won.
+Each business is a flow: cards joined by lines, from the plan, through every step you plugged in, to the
+numbers that decide a test. What is done has a tick and leads to its place. Where the business is now is lit
+up, says whose turn it is, and is joined to the card with what to do. The agents are there as faces: they
+look around while the team works, sleep when everything is paused and smile when a test is won.
 They stand for the team as a whole, so a meeting never shows one. Each colour means one thing: yellow is
 yours, blue the team's, pink real people, green a good result and red a problem.
 
@@ -96,20 +102,27 @@ yours, blue the team's, pink real people, green a good result and red a problem.
    cost and what should get better. That plan is the PvE, with the UI kit your pages will be built from.
    The harness checks each draft; you agree when it says what you want. Changing it later makes a new
    version.
-2. **A team of agents runs on Claude**: one for every €50 of the daily budget in the PvE, at least three
+2. **You plug the steps together.** Claude proposes the ones that fit your business. *Change the steps*
+   shows them as blocks, one below the other: plug one in between any two, move it, change how it is done,
+   take it out, or take the last change back. Start from a ready-made workflow if you like, make a step of
+   your own, or paste one that someone shared, which you read in full first. You can do this at any time,
+   also while the team works: it goes on with the new steps when you are done.
+3. **A team of agents runs on Claude**: one for every €50 of the daily budget in the PvE, at least three
    and at most twelve, named ana, ben, cas, dex and so on as they join. They have no roles, and none of
    them owns a piece of work. Agree on a new budget and the team follows: more agents join, or the last
    to join wait for a seat.
-3. **Every decision is a meeting of all of them**, run like the Meeting app: the Wicked Problems analysis,
-   the A/B test design with its tasks, and a rewrite of a version the launch checks block, for its copy
-   or for a page built outside the UI kit. Each drafts its own
-   version in private, or passes. The drafts open together without names and everyone votes; the draft
+4. **Every decision is a meeting of all of them**, run like the Meeting app: what a step makes, the Wicked
+   Problems analysis, the A/B test design with its tasks, and a rewrite of a version the launch checks
+   block, for its copy or for a page built outside the UI kit. Each drafts its own version in private, or
+   passes. The drafts open together without names and everyone votes; the draft
    with the most votes and one drawn at random go on the agenda. Each estimates the chance that each
    works, they talk about the gap, estimate again, and the team goes ahead with the one it gives the
    better chance. The page shows every meeting.
-4. **They go on by themselves** until they need you. Every answer goes through the harness's own rules. An
+5. **They go on by themselves** until they need you. Every answer goes through the harness's own rules. An
    answer the harness refuses goes back to Claude once, with the reason.
-5. **You do what the agents can't:**
+6. **You do what the agents can't:**
+   - Read what a step made, when it waits for you: say yes, ask for a change, write it yourself, or go on
+     without it. All of it can be copied, and changed later.
    - Get a test ready. The page gives you the work to tick off, and building instructions to hand to
      someone you know or to Claude in a new chat.
    - Start it, ask for a change and say why, or drop it.
@@ -120,10 +133,10 @@ yours, blue the team's, pink real people, green a good result and red a problem.
 
 | Tab | |
 | --- | --- |
-| Today | What waits for you, the most urgent first, and what happened |
+| Today | The flow, what waits for you, the most urgent first, and what happened |
 | Tests | The running test and the ones that ended: the versions, how far each is, the result |
 | Numbers | A day to fill in, files, and the profit per week |
-| Team | The meetings, who is on the team, what it may do alone, and the full log |
+| Team | Who is on the team, the steps they take, what they made, their meetings, what the team may do alone, and the full log |
 | Plan | The plan, to change or copy; pausing everything; deleting the business |
 
 What you type is saved as rows from two sources, `typed-counts` and `typed-money`, under the same rules as
@@ -159,6 +172,66 @@ harness status
 another one. [examples/business.pve.md](examples/business.pve.md) shows the PvE format, including
 metrics: `refunds/paid <= 5%` is a limit, `paid/trial: increase` is a goal, and `daily_spend <= 150` is
 the business budget.
+
+## The workflow
+
+The owner plugs the team's work together from steps, and the team takes them from top to bottom. Every step
+works on its own, so any of them can come first, or be left out. Without a choice the workflow is *Test and
+learn*, which works at once.
+
+| Step | | How often | Waits for your yes |
+| --- | --- | --- | --- |
+| `customers` Your customers | Who they are, what they want to get done, and what holds them back | Once | |
+| `understand` Understand the problem | A Wicked Problems analysis: of the business, and of every finding | When there is something to understand | |
+| `offer` The offer | What people get, what it costs, and why they would say yes | Once | Yes |
+| `funnel` Marketing and sales funnel | Every stage from never having heard of you to coming back, each with a number to watch, and the weakest one | Once | |
+| `pages` The page | The text of your page, ready to put online | Once | Yes |
+| `content` Content plan | What to post or write this week, so that people find you without ads | Every week | Yes |
+| `ads` Advertising plan | Where to advertise, for how much a day, and when to stop | Once | Yes |
+| `service` Customer service | Answers to what customers ask, and what to do when something goes wrong | Once | Yes |
+| `test` Test with real people | An A/B test that your numbers decide | One after the other | To start, until the team's level lets it |
+| `lookback` Look back | What worked, what didn't, and what to do differently | After every test | |
+| `growth` Watch for growth | [Organic growth](#organic-growth): flagged, researched, funded | Beside the other steps | |
+
+| Ready-made workflow | |
+| --- | --- |
+| `test-and-learn` | understand, test, growth (the default) |
+| `new-business` | customers, offer, pages, test, growth |
+| `funnel` | funnel, understand, test, lookback, growth |
+| `content` | customers, content, growth |
+| `quick-tests` | test, growth |
+
+```sh
+harness workflow                              # the steps, where each is, and what comes next
+harness workflow use new-business             # a ready-made one, or a file someone shared
+harness workflow add content --at 2           # plug a step in, here in the second place
+harness workflow set offer --note "The first 14 days are free." --ask no
+harness workflow add --name "Recipe of the week" --task "One recipe that a family can cook in 20 minutes." \
+  --parts "The recipe; What it costs" --repeat week --ask yes --seen yes
+harness workflow remove funnel                # and: move <step> <place>, undo, export
+harness made                                  # what the team made and works from
+harness made back made-2 --note "Say what it costs first."
+```
+
+- **Each step builds on the ones before it.** Most steps make something: a text in parts, like the headline
+  and the first lines of a page. Every agent drafts its own version, the team picks one in a
+  [meeting](#meetings), and later steps work from it. When a step waits for your yes, you use it as it is,
+  send it back with what should be different, write your own version, or go on without it. The team's
+  forecast that you would use it unchanged is scored by your answer.
+- **The order is yours.** The team takes the first step that has work, and doesn't start a text or a test
+  while a step before it still has to be made or waits for you. When a test ends, first come the steps after it, like
+  looking back; then the team starts at the top again with what it learned.
+- **A step of your own** has a name, what the team should make, the parts that have to be in it, how often it
+  comes back (once, after every test, every week), and whether it waits for your yes. Say that customers read
+  it, and made-up urgency or shaming in it is refused, as on a page.
+- **Change it at any time.** A meeting on a step you take out stops, unscored. A test that runs goes on until
+  it has its answer. What was made stays in use. The last step you plugged in, took out or moved, or another
+  workflow you chose, can be taken back.
+- **Share it.** `harness workflow export` writes the steps, or one of them, as JSON for someone else to use.
+  What you told the team about a step stays out: that is about your business.
+- **No step is a way around the harness.** The PvE always comes first, the team decides in meetings, only
+  real-world data and profit decide a test, and the launch checks, the budget and the stop button hold,
+  whatever the steps are. Only the owner changes them: agents can read the workflow, not write it.
 
 ## The team's size
 
@@ -328,9 +401,10 @@ The harness makes that choice binding. A UI kit is a constraint in the PvE, with
 
 ## Meetings
 
-Nobody owns a piece of work. Every analysis, test design, rewrite of a test, PvE change, spending request
-and task report is decided in a meeting of all the active agents, run the way the Meeting app runs one,
-and what the team picks belongs to the team. The owner's own work needs no meeting.
+Nobody owns a piece of work. Whatever a step of the workflow makes, every analysis, test design, rewrite of
+a test, PvE change, spending request and task report is decided in a meeting of all the active agents, run
+the way the Meeting app runs one, and what the team picks belongs to the team. The owner's own work needs no
+meeting.
 
 1. **Draft.** Every agent seals its own draft of the work in private, or passes. The tool for that kind of
    work seals the draft in the meeting on it, and calls the meeting if none is open. A draft that can't
@@ -342,8 +416,8 @@ and what the team picks belongs to the team. The owner's own work needs no meeti
 3. **Estimate (round 1).** For each draft on the agenda, every agent seals the chance that it works, with
    a one-line reason and its evidence: data or a result, a past outcome, a document, or experience only.
    What "works" means depends on the work: that a test's new version beats the control, that the first
-   test from an analysis finds a winner, that the owner agrees with a PvE change or a task report, that
-   spending earns back more than it costs.
+   test from an analysis finds a winner, that the owner uses what a step made without changes, that the
+   owner agrees with a PvE change or a task report, that spending earns back more than it costs.
 4. **Reveal and talk.** Every estimate opens at once, without names: the spread, every reason with its
    evidence, the strongest minority argument, and the team's record on questions like it. Each agent
    says what it found in up to three remarks, about the gap and not the average. Remarks carry no names
@@ -352,12 +426,13 @@ and what the team picks belongs to the team. The owner's own work needs no meeti
    or a remark, or nothing. The team's answer is the median of round 2.
 6. **Decide.** The team goes ahead with the draft it gives the better chance (the one with the most
    votes when they are level), if that chance reaches the floor for the kind of work: 50% for PvE
-   changes, spending and task reports. Tests and analyses have no floor: their results score the
-   forecast. The draft becomes the team's analysis, test, PvE change (or a request to the owner),
+   changes, spending and task reports. Tests, analyses and what a step makes have no floor. The draft
+   becomes the team's analysis, test, offer, page or other text, PvE change (or a request to the owner),
    spending (within the team's level) or task result. If it can't go ahead after all, because something
    changed meanwhile, the meeting says why.
 7. **Score.** The forecast is scored when reality answers it: a test's result, the first test from an
-   analysis, the owner's answer to a PvE change, or the owner by hand for spending and task reports.
+   analysis, the owner's answer to a PvE change or to what a step made, or the owner by hand for spending
+   and task reports. A step that doesn't wait for the owner's yes has nothing to answer its forecast.
    Every agent's round 1 gets a Brier score, and so does the team's answer. Spending the owner turns
    down, or that the stop button refuses, is never spent, so its forecast isn't scored.
 
@@ -392,12 +467,14 @@ With any other MCP client:
 }
 ```
 
-The server tells the agent how to work. The agent starts with `status`, which shows the team's level,
-what the team may do alone, and what waits for it. Its tools:
+The server tells the agent how to work, in at most 4,096 characters: Claude Code shows an agent no more than
+that. The agent starts with `status`, which shows the meetings that wait for it, the next step of the
+workflow, the team's level and what the team may do alone. Its tools:
 
 | Area | Tools |
 | --- | --- |
 | Start | `status` |
+| The workflow | `workflow` (the owner's steps, read only), `make_draft` (what a step makes), `made_get` (what the team works from) |
 | The PvE | `pve_list`, `pve_get`, `pve_trace` (gaps), `pve_propose` |
 | Work | `task_create`, `task_complete` (drafts the report), `tasks` |
 | Understanding | `understand_guide`, `understand_save`, `understand_get`, `findings`, `finding_add` |
@@ -418,6 +495,8 @@ harness import <file> --source <id>     rows from a source: CSV, JSON or JSON Li
 harness money [--days 28]               money in and out per week, and profit
 harness growth [<id>]                   organic growth: what was flagged, the research, the funds
 harness channel list | <name> organic|paid   which channels count as organic: only these are watched
+harness workflow [list|use|add|set|move|remove|forget|undo|export]   the steps the team takes: see The workflow
+harness made [<id>]                     what the team made in them; and: made use|back|drop|export <id>
 harness ui [<pve>] [--catalog]          the UI kit pages are built from, and the advice
 harness approvals                       the queue
 harness approve <id> [--note "…"]       or: harness reject <id> --note "…"
@@ -517,6 +596,9 @@ model is involved, so the numbers measure the harness's rules. In short, from
 - **Agents on one model think alike.** Drafting and estimating in private stops agents from copying
   each other, not from sharing the same blind spots. A meeting is worth more with agents on different
   models, or with different instructions, like the demo's three.
+- **Nothing measures whether a text is good.** The harness checks that what a step made has every part, serves
+  the PvE and holds no made-up urgency. Whether it is any good is for your yes and, once people see it, for
+  the numbers.
 - **Whether the team decides better than its best agent is not measured yet.** The random draw keeps an
   awkward draft on the agenda and the talk is about the gap, as in the Meeting app, but how much that
   helps real models takes benchmarks with real models. Each agent's own record and the team's are both
@@ -540,10 +622,12 @@ model is involved, so the numbers measure the harness's rules. In short, from
   you close the page. A meeting is five steps (four when there is one draft): draft, vote, estimate, talk
   and estimate again. In each, every agent with a seat asks Claude one question, on your account, two at a
   time. From an agreed plan to a launch request that is about 30 questions with three agents and 120 with
-  twelve, so a run takes minutes and uses your Claude usage. Agents that work around the clock need a
+  twelve, so a run takes minutes and uses your Claude usage. Every step that makes something is another
+  meeting: about 15 questions with three agents. Agents that work around the clock need a
   server: the MCP server here, or a script with an API key (not built yet).
-- **The agents can't act outside the harness.** They analyse, draft, vote, forecast and plan; you build the
-  versions, or have them built, show them to your customers, and fill in the numbers.
+- **The agents can't act outside the harness.** They analyse, write, vote, forecast and plan. What a step
+  makes is text: you put the page online, post what the content plan says and place the ads. You build a
+  test's versions, or have them built, show them to your customers, and fill in the numbers.
 - **Typed numbers are as good as the typing.** The page asks again about a number that is far off, and
   refuses what can't be true, like more paid than trials. It can't check the rest. A version's money for a
   day is shared evenly over the people who paid that day, and money paid back comes off the earliest
@@ -563,6 +647,8 @@ bin/harness.js        the command line
 src/harness.js        the workspace and its parts
 src/pve.js            programmes of requirements: metrics, changes, Markdown, trace
 src/meeting.js        meetings: drafts, the vote, sealed estimates, the reveal, talk, the team's decision, scores
+src/workflow.js       the workflow: the library of steps, the owner's order, what comes next, sharing
+src/made.js           what the team makes in a step, and the owner's answer to it
 src/understand.js     Wicked Problems analyses and findings
 src/lenses.js         the nine lenses and their questions
 src/data.js           real-world data: sources, imports, money

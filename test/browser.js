@@ -127,8 +127,8 @@ export async function open(faults, { width = 390, height = 844, without = [], ti
 
 const IDEA = 'A weekly meal-planning app for busy families. A free trial, then €6 a month.';
 
-/** From the idea to an agreed plan, the quick way. The team starts by itself then. */
-export async function agreedBusiness(page, url) {
+/** From the idea to a plan that is complete, the quick way. */
+export async function plannedBusiness(page, url) {
   await page.goto(url);
   await page.locator('#list', { hasText: /None yet|can’t be saved/ }).waitFor();
   await page.fill('#idea', IDEA);
@@ -136,6 +136,12 @@ export async function agreedBusiness(page, url) {
   await page.locator('#b-answer-any').waitFor();
   await page.fill('#say', 'Busy families who cook at home. 14 days free, then €6 a month.');
   await page.click('#send');
+  await page.locator('#b-agree').waitFor();
+}
+
+/** And agreed on. The team starts by itself then. */
+export async function agreedBusiness(page, url) {
+  await plannedBusiness(page, url);
   await page.click('#b-agree');
   await page.locator('#tabs').waitFor();
 }
@@ -180,7 +186,10 @@ export function shooter(page) {
       await page.setViewportSize({ width, height: 900 });
       const [wide, over] = await page.evaluate(() => {
         const w = window.innerWidth, inScroller = el => { for (let p = el; p && p !== document.body; p = p.parentElement) if (/auto|scroll/.test(getComputedStyle(p).overflowX) && !p.matches('html')) return true; return false; };
-        return [document.documentElement.scrollWidth, [...document.body.querySelectorAll('*')].filter(el => { const r = el.getBoundingClientRect(); return r.width && r.right > w + 1 && !inScroller(el) && !el.closest('.sr'); }).map(el => `${el.tagName} ${el.id || el.className}`).slice(0, 3)];
+        /* An open dialog scrolls by itself, but never sideways either. */
+        const dialogs = [...document.querySelectorAll('dialog[open]')].map(d => width(d));
+        function width(d) { return d.scrollWidth > d.clientWidth ? w + d.scrollWidth - d.clientWidth : 0; }
+        return [Math.max(document.documentElement.scrollWidth, ...dialogs), [...document.body.querySelectorAll('*')].filter(el => { const r = el.getBoundingClientRect(); return r.width && r.right > w + 1 && !inScroller(el) && !el.closest('.sr'); }).map(el => `${el.tagName} ${el.id || el.className}`).slice(0, 3)];
       });
       if (wide > width || over.length) throw new Error(`${name} at ${width}px: wider than the screen (${wide}): ${over.join(', ')}`);
       const cut = await page.evaluate(() => { const t = document.getElementById('tabs'); return t ? Math.max(0, ...[t, ...t.children].map(x => x.scrollWidth - x.clientWidth)) : 0; });
@@ -197,6 +206,8 @@ export function shooter(page) {
       });
       if (under > 0) throw new Error(`${name} at ${width}px: the tabs cover the last ${Math.round(under)}px of the page`);
       if (!tag) continue;
+      /* A picture shows all of the steps, not only what fits on the screen. */
+      if (shots) await page.setViewportSize({ width, height: Math.max(900, await page.evaluate(() => { const d = document.getElementById('editor'); return d && d.open ? d.scrollHeight : 0; })) });
       for (const scheme of ['light', 'dark']) {
         await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
         const hard = await page.evaluate(hardToRead);

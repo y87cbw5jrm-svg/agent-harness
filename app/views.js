@@ -1,15 +1,17 @@
 /* What the page shows, as HTML made from the business and the state of the screen. Nothing here changes
    either. The words come from words.js and the day's form from numbers.js; this gives them their place:
    the flow, with what the owner has to do first joined to it, how much the business earns, and behind
-   that the tests, the numbers, the team's meetings and the plan. The drawings come from art.js.
+   that the tests, the numbers, what the team made, its meetings and the plan, and the steps as blocks to
+   plug together. The drawings come from art.js.
    Everything put into the HTML is escaped unless it is HTML itself. */
 import { OWNER } from '../src/harness.js';
 import { plural, and } from '../src/util.js';
+import { LIBRARY, ONE_PART } from '../src/workflow.js';
 import { appState, checkDraft, nextStep, todo, questionsAhead, NAMES } from './agents.js';
 import { crew, face, icon, me } from './art.js';
 import {
-  amount, cap, currencyOf, dayText, flowView, freedomText, growthViews, localDay, meetingView, nameOf, onDay, openTasks, plain, planView, settled,
-  sizeText, stepView, story, testView, thinkingView, tidy, todoView, whenText,
+  againText, amount, cap, currencyOf, dayText, flowView, freedomText, growthViews, habit, localDay, madeList, madeView, meetingView, nameOf, onDay, openTasks, plain, planView, settled,
+  sizeText, stepPic, stepsNow, stepView, story, testView, thinkingView, tidy, todoView, whenText,
 } from './words.js';
 import { dayForm, filledDays, openDays, sourcesView, typesIn, lateFiles } from './numbers.js';
 
@@ -21,10 +23,11 @@ const put = v => (v instanceof Html ? v.text : Array.isArray(v) ? v.map(put).joi
 export const html = (parts, ...values) => new Html(parts.reduce((out, p, i) => out + p + (i < values.length ? put(values[i]) : ''), ''));
 const raw = text => new Html(text);
 
-/** A button the page's one click handler knows: what it does, and to what. */
-function button(act, label, { id = '', kind = '', off = false, pic = '', ...data } = {}) {
+/** A button the page's one click handler knows: what it does, and to what. says: what one without words
+    does, for who can't see it. */
+function button(act, label, { id = '', kind = '', off = false, pic = '', says = '', ...data } = {}) {
   const extra = Object.entries({ id, ...data }).filter(([, v]) => v !== '').map(([k, v]) => ` data-${k}="${esc(v)}"`).join('');
-  return raw(`<button type="button" id="b-${esc([act, id, data.tab, data.day, data.n].filter(x => x !== undefined && x !== '').join('-'))}"${kind ? ` class="${kind}"` : ''} data-act="${act}"${extra}${off ? ' disabled' : ''}>${pic ? icon(pic) : ''}${esc(label)}</button>`);
+  return raw(`<button type="button" id="b-${esc([act, id, data.tab, data.day, data.n].filter(x => x !== undefined && x !== '').join('-'))}"${kind ? ` class="${kind}"` : ''} data-act="${act}"${extra}${says ? ` aria-label="${esc(says)}"` : ''}${off ? ' disabled' : ''}>${pic ? icon(pic) : ''}${esc(label)}</button>`);
 }
 /** An icon on its colour. Colours have one meaning: what you do, what the team does, real people, a result. */
 const tile = (pic, tone = '', done = false) => html`<span class="tile ${tone}">${raw(icon(pic))}${done ? html`<span class="tick">${raw(icon('check'))}</span>` : ''}</span>`;
@@ -37,6 +40,19 @@ const pill = (label, tone) => html`<span class="pill ${tone}">${label}</span>`;
 const fold = (ui, id, title, body, { open = false, cls = '' } = {}) => html`<details id="${id}" class="${cls}" ${raw((id in ui.opened ? ui.opened[id] : open) ? 'open' : '')}><summary>${title}</summary><div class="fold">${body}</div></details>`;
 const meter = (label, value, of, text, says = label) => html`<div class="meter"><div class="meter-top"><b>${label}</b><span>${text}</span></div>
   <div class="track" role="img" aria-label="${says}: ${text}"><i style="width:${Math.max(0, Math.min(100, Math.round((value / of) * 100)))}%"></i></div></div>`;
+
+/* Fields in a form. What is typed in them stays when the page is drawn again. */
+const hint = text => raw(text ? `placeholder="${esc(text)}"` : '');
+const line = (id, label, value, place = '') => html`<label for="${id}">${label}</label><input id="${id}" data-keep autocomplete="off" value="${value}" ${hint(place)}>`;
+const area = (id, label, value, { rows = 3, place = '' } = {}) => html`<label for="${id}">${label}</label><textarea id="${id}" rows="${rows}" data-keep ${hint(place)}>${value}</textarea>`;
+const choice = (id, label, value, options) => html`<label for="${id}">${label}</label><select id="${id}" data-keep>${options.map(([v, text]) => html`<option value="${v}" ${raw(v === value ? 'selected' : '')}>${text}</option>`)}</select>`;
+const tickbox = (id, label, on, text) => html`<label class="check"><input type="checkbox" id="${id}" data-keep ${raw(on ? 'checked' : '')}><span>${label}<span class="small mut">${text}</span></span></label>`;
+
+/* The steps, wherever they are named. A step is the team's work, but a test is about real people. */
+const stepTile = s => tile(stepPic(s.id), { test: 'live', growth: 'good' }[s.type] || 'team');
+/** Steps side by side, small, joined by lines. What runs beside the others isn't joined. */
+const chips = steps => html`<ol class="chips">${steps.map(s => html`<li class="${s.type === 'growth' ? 'beside' : ''}">${raw(icon(stepPic(s.id)))}${s.name}</li>`)}</ol>`;
+const changeSteps = (n, kind = '') => button('steps', 'Change the steps', { pic: 'steps', kind, n });
 
 /* ---------- the list of businesses ---------- */
 
@@ -75,7 +91,8 @@ export function chatView(h, ui) {
     ${taps.length ? html`<div class="answers" role="group" aria-label="Answers to tap">${taps}</div>` : ''}
     ${complete ? html`<div class="card you" id="agree-card"><h2>${app.ready ? 'The plan is complete' : 'You can agree on this plan'}</h2>
       <p>Read it, and say so if something should be different. Once you agree, the team starts and works by itself until it needs you.</p>
-      ${ui.ahead ? html`<p class="small mut">That takes about ${ui.ahead} questions to Claude, on your own usage. You can stop it at any time.</p>` : ''}
+      <h3>The steps it takes</h3>${chips(h.workflow.get().steps)}${row(changeSteps('plan'))}
+      ${ui.ahead ? html`<p class="small mut">Until it needs you, that takes about ${ui.ahead} questions to Claude, on your own usage. You can stop it at any time.</p>` : ''}
       ${row(button('agree', 'Agree and start the team', { kind: 'primary', pic: 'check', off: !ui.claude }), ui.phone ? button('read-plan', 'Read the plan') : '')}</div>` : ''}`;
 }
 
@@ -125,16 +142,19 @@ export function forOwner(h) {
 /** How many things wait, for the mark on the tab. */
 export const waitingCount = h => forOwner(h).filter(x => x.asks).length;
 
-/** The flow a business goes round in: five stations joined by lines, the team on the one where it is now,
-    and a line from there to what has to be done. The stations behind it lead to their place in the app. */
+/** The flow of a business: a station for each step, joined by lines, the team on the one where it is now, and
+    a line from there to what has to be done. What is done leads to its place in the app. With more stations
+    than fit side by side it scrolls. */
 export function flowStrip(h, ui) {
   const step = ui.busy && ui.busy.kind === 'run' ? ui.busy.step || { kind: 'team' } : null;
   const stations = flowView(h, { step, asks: forOwner(h).some(x => x.kind === 'running' && x.asks) });
   const at = stations.findIndex(s => s.state === 'now'), now = stations[at];
   const mood = step ? 'busy' : now.tag === 'Paused' ? 'asleep' : now.id === 'win' && todo(h)[0].won ? 'happy' : '';
-  const inside = s => html`${tile(s.id, s.state === 'next' ? '' : s.by, s.state === 'done')}<span class="about">${s.state === 'now' ? pill(s.tag, s.tone) : html`<span class="tag">${s.tag}</span>`}<b>${s.title}</b></span>`;
-  return html`<ol class="flow" id="line" style="--at:${at}" aria-label="Where this business is">${stations.map((s, i) => html`<li class="${s.state}" ${raw(s.state === 'now' ? 'aria-current="step"' : '')}>${i ? wire(i, s.state) : ''}
-    ${s.state === 'now' ? raw(crew(h.activeAgents().map(a => a.id), mood)) : ''}${s.to ? html`<button type="button" class="node" id="b-flow-${s.id}" data-act="see" data-tab="${s.to[0]}" data-id="${s.to[1] || ''}">${inside(s)}</button>` : html`<div class="node">${inside(s)}</div>`}</li>`)}<li class="into ${at < 3 ? 'straight' : ''}" aria-hidden="true"></li></ol>`;
+  const inside = s => html`${tile(s.pic, s.state === 'next' ? '' : s.by, s.state === 'done')}<span class="about">${['now', 'on'].includes(s.state) ? pill(s.tag, s.tone) : html`<span class="tag">${s.tag}</span>`}<b>${s.title}</b></span>`;
+  const long = stations.length > 5;
+  return html`<div class="wrap over"><p>${h.workflow.get().name}</p>${long && !ui.phone ? html`${button('flow-back', '', { pic: 'back', kind: 'round', says: 'Look at earlier steps' })}${button('flow-on', '', { pic: 'back', kind: 'round flip', says: 'Look at later steps' })}` : ''}${changeSteps('flow', 'link')}</div>
+    <ol class="flow ${long ? 'long' : ''}" id="line" style="--at:${at};--n:${Math.max(stations.length, 5)}" aria-label="Where this business is">${stations.map((s, i) => html`<li class="${s.state}" ${raw(s.state === 'now' ? 'aria-current="step"' : '')}>${i ? wire(i, s.state) : ''}
+    ${s.state === 'now' ? raw(crew(h.activeAgents().map(a => a.id), mood)) : ''}${s.to ? html`<button type="button" class="node" id="b-flow-${s.id}" data-act="see" data-tab="${s.to[0]}" data-id="${s.to[1] || ''}">${inside(s)}</button>` : html`<div class="node">${inside(s)}</div>`}</li>`)}<li class="into ${at < 3 || long ? 'straight' : ''}" aria-hidden="true"></li></ol>`;
 }
 /** The line from the station before: down to every second one, and up again. */
 const wire = (i, state) => raw(`<svg class="wire ${i % 2 ? 'down' : 'up'} ${state === 'next' ? 'later' : ''}" viewBox="0 0 40 32" aria-hidden="true"><path d="${i % 2 ? 'M0 0h9a11 11 0 0 1 11 11v10a11 11 0 0 0 11 11h9' : 'M0 32h9a11 11 0 0 0 11-11v-10a11 11 0 0 1 11-11h9'}"/><circle cx="0" cy="${i % 2 ? 0 : 32}" r="4"/><circle cx="40" cy="${i % 2 ? 32 : 0}" r="4"/></svg>`);
@@ -191,6 +211,42 @@ function approvalCard(h, ui, x) {
       : row(open ? button('ask', 'Start the test', { id: `start:${t.id}`, kind: 'primary', pic: 'play' }) : button('approve', 'Start the test', { id: x.id, exp: t.id, kind: 'primary', pic: 'play' }), button('ask', 'Ask for a change', { id: `change:${t.id}`, pic: 'edit' }), button('ask', 'Drop it', { id: `drop:${t.id}`, kind: 'link' }))}</section>`;
 }
 
+const partsOf = m => html`<div class="paper"><h3>${m.title}</h3>${m.parts.map(p => html`${m.parts.length > 1 ? html`<h4>${p.name}</h4>` : ''}<p>${p.text}</p>`)}</div>`;
+const servesText = m => (m.serves.length ? html`<p class="small mut">It serves this in your plan: ${and(m.serves.map(lowFirst))}.</p>` : '');
+
+/** What the owner writes instead of the team: a title and every part, starting from what was made last. */
+function writeForm(h, step) {
+  const s = h.made.stepOf(step), last = h.made.latest(step);
+  const text = (name, i) => (last && ((last.parts.find(p => p.name === name) || last.parts[i] || {}).text)) || '';
+  return html`<div class="write">${line(`w-${step}-title`, 'Title', last ? last.title : '')}${s.parts.map((name, i) => area(`w-${step}-${i}`, name, text(name, i), { rows: 4 }))}</div>
+    ${row(button('write-made', 'Save it and use it', { id: step, kind: 'primary', pic: 'check' }), button('never-mind', 'Never mind'))}`;
+}
+
+/** What the owner can do with something that was made, or the question that one of those asks first. */
+function madeActions(ui, m, buttons) {
+  if (ui.asking === `change:${m.id}`) {
+    return html`${area(`change-${m.id}`, 'What should be different?', '')}${row(button('back-made', 'Send it back to the team', { id: m.id, kind: 'primary' }), button('never-mind', 'Never mind'))}`;
+  }
+  if (ui.asking === `drop:${m.id}`) {
+    const waits = m.status === 'waiting';
+    return html`<p><b>${waits ? 'Go on without' : 'Stop using'} ${m.thing}?</b> The team no longer works from it. You can still ask for another one later, under Team.</p>
+      ${row(button('drop-made', waits ? 'Go on without it' : 'Stop using it', { id: m.id, kind: 'primary' }), button('never-mind', 'Keep it'))}`;
+  }
+  return row(...buttons);
+}
+const askChange = m => button('ask', 'Ask for a change', { id: `change:${m.id}`, pic: 'edit' });
+const writeIt = (step, label, about = '') => button('ask', label, { id: `write:${step}${about && `:${about}`}` });
+
+/** Something the team made, that waits for the owner's yes. */
+function madeCard(h, ui, x) {
+  const v = todoView(h, x), m = madeView(h, x.id);
+  if (ui.asking === `write:${m.step}`) return html`<section class="card you"><h2>Change ${m.thing}</h2><p>The team works from yours as soon as you save it.</p>${writeForm(h, m.step)}</section>`;
+  return html`<section class="card you"><h2>${v.title}</h2><p>${v.text}</p>${partsOf(m)}${servesText(m)}
+    ${m.chance == null ? '' : html`<p>The team gives it a chance of ${m.chance} in 100 that you use it as it is.</p>${button('see', 'See how they decided', { tab: 'team', id: m.meeting, kind: 'link' })}`}
+    ${madeActions(ui, m, [button('use-made', 'Use it', { id: m.id, kind: 'primary', pic: 'check' }), askChange(m), writeIt(m.step, 'Change it yourself'), button('ask', 'Go on without it', { id: `drop:${m.id}`, kind: 'link' })])}
+    ${m.seen ? html`<p class="small mut">The agents can’t put it online themselves. After your yes you find it under Team, to copy.</p>` : ''}</section>`;
+}
+
 function dataCard(h, ui, x) {
   const v = todoView(h, x);
   return html`<section class="card you"><h2>${v.title}</h2><p>${v.text}</p>
@@ -222,10 +278,17 @@ function todoCard(h, ui, x) {
   if (x.kind === 'approval') return approvalCard(h, ui, x);
   if (x.kind === 'data') return dataCard(h, ui, x);
   if (x.kind === 'running') return runningCard(h, ui, x);
+  if (x.kind === 'made') return madeCard(h, ui, x);
   const v = todoView(h, x);
   const actions = {
     after: () => html`<p class="small mut">Whoever built it can do that. Give them the instructions.</p>${row(button('shown', 'Done', { id: x.id, kind: 'primary', pic: 'check' }), button('copy-after', 'Copy the instructions', { id: x.id, pic: 'copy' }))}`,
-    stuck: () => row(button('retry-work', 'Let the team try again', { id: x.id, kind: 'primary', pic: 'again' }), button('see', 'Look at the plan', { tab: 'plan' })),
+    stuck: () => {
+      const again = button('retry-work', 'Let the team try again', { id: x.id, kind: 'primary', pic: 'again' });
+      const [, step] = /^make:(.+)$/.exec(x.id) || [];
+      if (!step) return row(again, button('see', 'Look at the plan', { tab: 'plan' }));
+      return ui.asking === `write:${step}` ? writeForm(h, step) : row(again, writeIt(step, 'Write it yourself'), changeSteps('stuck'));
+    },
+    done: () => row(changeSteps('next', 'primary')),
     blocked: () => row(button('retry-launch', 'Let the team try again', { id: x.id, kind: 'primary', pic: 'again' }), button('drop', 'Drop this test', { id: x.id, kind: 'link' })),
     stopped: () => row(button('go-on', 'Let everything go on', { kind: 'primary', pic: 'play' })),
     paused: () => row(button('go-on', 'Let it go on', { id: x.id, kind: 'primary', pic: 'play' }), button('drop', 'End this test', { id: x.id, kind: 'link' })),
@@ -256,7 +319,7 @@ function profitTile(h) {
     ${m.note ? html`<p class="small mut">The newest numbers are more than two days old.</p>` : ''}</section>`;
 }
 
-const LINKS = { tests: 'See the test', team: 'See the meeting', numbers: 'See the numbers' };
+const linkTo = ([tab, id]) => (/^made-/.test(id) ? 'Read it' : { tests: 'See the test', team: 'See the meeting', numbers: 'See the numbers' }[tab]);
 
 function storyView(h, ui) {
   const all = story(h);
@@ -264,7 +327,7 @@ function storyView(h, ui) {
   const shown = ui.more.story ? all : all.slice(0, 5);
   const now = h.now();
   return html`<section class="card story"><h2>What happened</h2><ol id="story">${shown.map((e, i) => html`<li class="${e.tone || ''}"><p><b>${e.text}</b></p>${e.detail ? html`<p>${e.detail}</p>` : ''}
-    <p class="small mut">${whenText(e.at, now)} ${e.to && e.to[1] ? button('see', LINKS[e.to[0]], { tab: e.to[0], id: e.to[1], n: i, kind: 'link' }) : ''}</p></li>`)}</ol>
+    <p class="small mut">${whenText(e.at, now)} ${e.to && e.to[1] ? button('see', linkTo(e.to), { tab: e.to[0], id: e.to[1], n: i, kind: 'link' }) : ''}</p></li>`)}</ol>
     ${all.length > 5 ? button('more', ui.more.story ? 'Show less' : `Show ${all.length > 40 ? 'more' : `${all.length - 5} more`}`, { id: 'story', kind: 'link' }) : ''}</section>`;
 }
 
@@ -275,7 +338,10 @@ export function todayView(h, ui) {
   const waits = forOwner(h);
   const first = busy ? working(h, ui) : next.kind !== 'wait' ? goCard(h, ui, next) : '';
   const cards = waits.map(x => todoCard(h, ui, x));
-  if (!first && !cards.length) cards.push(html`<section class="card"><h2>Nothing waits for you</h2><p>The team has done what it can for now.</p></section>`);
+  if (!first && !cards.length) {
+    cards.push(next.why === 'later' ? html`<section class="card"><h2>${againText(h, next)}</h2><p>Until then every step is done. Open this page that day or later, and the team goes on.</p></section>`
+      : html`<section class="card"><h2>Nothing waits for you</h2><p>The team has done what it can for now.</p></section>`);
+  }
   const growth = growthViews(h).map(g => html`<section class="card"><h2>${g.title}</h2><p>${g.text}</p><p class="small mut">${g.next}</p></section>`);
   return html`<div class="two today"><div class="main">${first}${cards}</div><div class="side">${growth}${storyView(h, ui)}</div></div>`;
 }
@@ -413,6 +479,22 @@ function meetingCard(h, ui, id, first) {
     ${m.said.length ? html`<h3>What they said</h3>${list(m.said)}` : ''}${m.outcome ? html`<p><b>${m.outcome}</b></p>` : ''}`, { open: first, cls: 'card' })}</div>`;
 }
 
+/** One thing the team made, to read, copy, change or put aside. */
+function madeFold(h, ui, id) {
+  const m = madeView(h, id);
+  const title = html`<span class="meet-title"><span>${pill(m.label, m.tone)}</span><b>${m.title}</b><span class="mut">${m.named ? (m.mine ? 'Written by you' : 'A step of your own') : `${cap(m.thing)}${m.mine ? ', written by you' : ''}`}</span></span>`;
+  const copy = button('copy-made', 'Copy it', { id, pic: 'copy' });
+  const again = m.plugged ? [askChange(m), writeIt(m.step, 'Change it yourself', id)] : [];
+  const actions = {
+    in_use: [copy, ...again, button('ask', 'Stop using it', { id: `drop:${id}`, kind: 'link' })],
+    waiting: [button('see', 'Decide on it', { tab: 'today', kind: 'primary' })],
+    dropped: again, replaced: [copy],
+  }[m.status] || [];
+  return html`<div id="at-${id}">${fold(ui, id, title, ui.asking === `write:${m.step}:${id}` ? writeForm(h, m.step) : html`${partsOf(m)}${servesText(m)}
+    ${m.note ? html`<p>You asked for a change: “${m.note}”</p>` : ''}${m.stale ? html`<p>Your plan has changed since. Ask for a change if this no longer fits it.</p>` : ''}
+    ${actions.length ? madeActions(ui, m, actions) : ''}${m.meeting ? html`<p>${button('see', 'How the team decided on it', { tab: 'team', id: m.meeting, n: id, kind: 'link' })}</p>` : ''}`, { cls: 'card' })}</div>`;
+}
+
 function fullLog(h, ui) {
   if (!ui.opened.log) return '';
   return html`<div class="scroll"><table class="log"><thead><tr><th>When</th><th>Who</th><th>What</th><th>About</th></tr></thead><tbody>${h.store.events({ limit: 1000 }).map(e => html`<tr><td>${new Date(e.at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}</td><td>${e.actor === OWNER ? 'you' : e.actor}</td><td>${e.type.replace('.', ' ').replace(/_/g, ' ')}</td><td>${e.subject}</td></tr>`)}</tbody></table></div>`;
@@ -425,14 +507,108 @@ export function teamView(h, ui) {
   const rounds = h.meeting.all().map(r => r.id).reverse();
   const shown = ui.more.meetings ? rounds : rounds.slice(0, 8);
   const mood = ui.busy && ui.busy.kind === 'run' ? 'busy' : h.stopped() ? 'asleep' : '';
+  const made = madeList(h, { all: ui.more.made });
+  const tests = h.workflow.has('test');
   return html`<section class="card us"><div><h2>${agents.length ? plural(agents.length, 'agent') : 'The team'}</h2><p>${sizeText(h)}</p>
       <p class="mut small">Nobody is in charge. They decide everything together, and nobody sees who said what.</p></div>
     ${agents.length ? html`<ul class="faces ${mood}">${agents.map((id, i) => html`<li>${raw(face(id, i, agents.length))}<span>${cap(id)}</span></li>`)}</ul>` : ''}</section>
-    <div class="two"><div class="main"><h2>Their meetings</h2>
+    <div class="two"><div class="main"><section class="card"><h2>The steps they take</h2>
+        <ol class="steps">${stepsNow(h).map(s => html`<li>${stepTile(s)}<span class="about"><b>${s.name}</b>${s.type === 'make' ? html`<span class="tag">${habit(s, tests)}</span>` : ''}</span>${pill(s.label, s.tone)}</li>`)}</ol>${row(changeSteps('team'))}</section>
+      ${made.ids.length ? html`<h2>What they made</h2>${made.ids.map(id => madeFold(h, ui, id))}
+        ${made.earlier ? button('more', ui.more.made ? 'Show less' : `Show ${plural(made.earlier, 'earlier one')}`, { id: 'made', kind: 'link' }) : ''}` : ''}
+      <h2>Their meetings</h2>
       ${rounds.length ? shown.map((id, i) => meetingCard(h, ui, id, i === 0)) : html`<section class="card"><p>They haven’t met yet. The team decides everything in a meeting: each agent proposes something in private, they vote without names, estimate how likely it is to work, discuss it and decide.</p></section>`}
       ${rounds.length > 8 ? button('more', ui.more.meetings ? 'Show less' : `Show all ${rounds.length} meetings`, { id: 'meetings', kind: 'link' }) : ''}</div>
     <div class="side"><section class="card"><h2>What they may do alone</h2><p>${freedomText(h)}</p>${next ? meter('Forecasts checked', t.record.resolved || 0, next.minResolved, `${t.record.resolved || 0} of ${next.minResolved}`) : ''}</section>
       ${fold(ui, 'log', `The full log: ${h.store.eventCount().toLocaleString('en-US')} events`, html`<p class="small mut">Everything that happened, as the harness wrote it down. Nothing in it is ever changed.</p>${fullLog(h, ui)}`, { cls: 'card' })}</div></div>`;
+}
+
+/* ---------- the steps, to plug together ---------- */
+
+const OFTEN = [['once', 'Once'], ['round', 'Again after every test'], ['week', 'Every week']];
+const GROUPS = [['understand', 'Understand'], ['make', 'Make'], ['sell', 'Sell'], ['learn', 'Learn'], ['own', 'Your own']];
+
+/** How a step is done: how often, and whether it waits for a yes. */
+const habits = (f, s) => html`${choice(f('repeat'), 'How often?', s.repeat || 'once', OFTEN)}${tickbox(f('ask'), 'It waits for my yes', s.ask ?? true, 'Nothing is done with it before you have read it.')}`;
+/** What makes a step the owner's own. */
+const ownFields = (f, s = {}) => html`${line(f('name'), 'Name', s.name, 'Recipe of the week')}
+  ${area(f('task'), 'What should the team make?', s.task, { place: 'One recipe that a family can cook in 20 minutes, with what is in season.' })}
+  ${area(f('parts'), 'What has to be in it? One on each line.', (s.parts || []).filter(p => p !== ONE_PART).join('\n'), { place: 'The recipe\nWhat it costs' })}
+  ${tickbox(f('seen'), 'Customers will read it', s.seen, 'Then it may not rush or push them.')}`;
+
+/** A step that is plugged in, as a block. now: where the team is with it, once it is at work. */
+function block(h, ui, s, i, tests, now) {
+  const n = h.workflow.get().order.length;
+  const f = k => `s-${s.id}-${k}`;
+  const open = ui.steps.edit === s.id;
+  const form = () => html`<div class="write">${s.own ? ownFields(f, s) : ''}${s.type === 'make' ? habits(f, s) : ''}
+      ${area(f('note'), 'What should the team know about it?', s.note, { rows: 2, place: 'Write it for teachers, and keep it short.' })}</div>
+    ${s.type === 'make' && !s.own ? html`<p class="small mut">It has these parts: ${and(s.parts.map(lowFirst))}.</p>` : ''}
+    ${row(button('save-step', 'Save', { id: s.id, kind: 'primary', pic: 'check' }), button('edit-step', 'Never mind', { id: '' }), s.own ? button('copy-step', 'Copy it to share', { id: s.id, pic: 'copy' }) : '')}`;
+  return html`<li class="block ${ui.steps.fresh === s.id ? 'fresh' : ''}" id="block-${s.id}" tabindex="-1"><div class="head">${stepTile(s)}<div><h3>${s.name}</h3><p>${s.what || s.task}</p></div>${now ? pill(now.label, now.tone) : ''}</div>
+    ${s.type === 'make' && !open ? html`<p class="small mut">${habit(s, tests)}</p>` : ''}${s.note && !open ? html`<p class="small">You told the team: “${s.note}”</p>` : ''}
+    ${open ? form() : row(...(i < 0 ? [] : [button('step-up', '', { id: s.id, to: i, pic: 'up', kind: 'round', says: `Move “${s.name}” up`, off: !i }), button('step-down', '', { id: s.id, to: i + 2, pic: 'down', kind: 'round', says: `Move “${s.name}” down`, off: i === n - 1 })]),
+      button('edit-step', 'Change', { id: s.id, says: `Change “${s.name}”` }), button('take-out', 'Take out', { id: s.id, says: `Take out “${s.name}”` }))}</li>`;
+}
+
+/** A step someone shared, in full: whoever plugs it in has seen all that it asks of the team. */
+function sharedStep(h, x) {
+  const s = x.step ? { ...h.workflow.known(x.step), ...x } : { ...x, type: 'make' };
+  return html`<li><b>${s.name}</b>${s.what ? html`<span>${s.what}</span>` : ''}${x.step ? '' : html`<span>The team makes: ${s.task}</span><span>What has to be in it: ${and(s.parts)}.</span>`}
+    ${s.type === 'make' ? html`<span class="mut">${habit(s)}${s.seen ? ' Customers will read it.' : ''}</span>` : ''}</li>`;
+}
+
+function pasteView(h, ui) {
+  const x = ui.steps.shared;
+  if (!x) {
+    return html`${area('s-shared', 'Paste the step or the steps that someone shared', '', { rows: 5 })}
+      ${row(button('look-shared', 'Look at it', { kind: 'primary' }), button('add-stop', 'Never mind'))}`;
+  }
+  const steps = x.kind === 'step' ? [x.step] : x.steps;
+  return html`<h3>${x.kind === 'step' ? 'This is the step' : `These are the steps${x.name ? ` of “${x.name}”` : ''}`}</h3><ul class="items">${steps.map(s => sharedStep(h, s))}</ul>
+    ${x.kind === 'step' ? '' : html`<p>They take the place of the steps you have now.</p>`}
+    ${row(button('plug-shared', x.kind === 'step' ? 'Plug it in' : 'Use these steps', { kind: 'primary', pic: 'check' }), button('add-stop', 'Never mind'))}`;
+}
+
+/** What can be plugged in, in the place the owner chose. */
+function chooser(h, ui) {
+  const { add, mode } = ui.steps;
+  if (mode === 'paste') return pasteView(h, ui);
+  if (mode === 'own') {
+    const f = k => `s-new-${k}`;
+    return html`<h3>Make your own step</h3><p>The team makes it the way it makes everything: each agent writes one, and together they choose the best.</p>
+      <div class="write">${ownFields(f)}${habits(f, {})}</div>${row(button('plug-own', 'Plug it in', { kind: 'primary', pic: 'check' }), button('add', 'Never mind', { n: add }))}`;
+  }
+  const { order } = h.workflow.get();
+  const free = h.workflow.library().filter(s => !s.plugged);
+  const where = !add ? 'It goes where it fits best. You can move it after that.' : add === 1 ? 'It goes first.' : `It goes after “${order[add - 2].name}”.`;
+  return html`<h3>Plug in a step</h3><p class="mut">${where}</p>
+    ${GROUPS.map(([id, label]) => [label, free.filter(s => s.group === id)]).filter(([, xs]) => xs.length).map(([label, xs]) => html`<h4>${label}</h4><ul class="shelf">${xs.map(s => html`<li><button type="button" id="b-plug-${s.id}" data-act="plug" data-id="${s.id}">${stepTile(s)}<span class="about"><b>${s.name}</b><span>${s.what || s.task}</span></span>${raw(icon('plus'))}</button>
+      ${!s.own ? '' : ui.asking === `forget:${s.id}` ? html`<p><b>Throw “${s.name}” away?</b> What the team made in it stays.</p>${row(button('forget-step', 'Throw it away', { id: s.id, kind: 'primary' }), button('never-mind', 'Keep it'))}` : button('ask', 'Throw it away', { id: `forget:${s.id}`, kind: 'link' })}</li>`)}</ul>`)}
+    ${row(button('add-own', 'Make your own step', { pic: 'own' }), button('add-paste', 'Paste one', { pic: 'copy' }), button('add-stop', 'Never mind', { kind: 'link' }))}`;
+}
+
+/** The steps as blocks the owner plugs together. ui.steps says what is open: add (where a new step goes: its
+    place, or 0 for where it fits best), mode (own or paste), shared (what was pasted, to look at first), edit
+    (the step whose choices are open) and fresh (the step that was just put somewhere). */
+export function editorView(h, ui) {
+  const { order, beside } = h.workflow.get();
+  const { add, mode } = ui.steps;
+  const test = order.findIndex(s => s.type === 'test');
+  const states = appState(h).agreedAt ? new Map(stepsNow(h).filter(s => s.tone).map(s => [s.id, s])) : new Map();
+  const join = (n, says) => (add === n ? html`<li class="choose" id="choose" tabindex="-1">${chooser(h, ui)}</li>`
+    : html`<li class="join">${n && test >= 0 && n === test + 2 ? html`<span class="small">Once a test has ended</span>` : ''}${button('add', n ? '' : 'Plug in a step', { n, pic: 'plus', kind: n ? 'plug' : '', says })}</li>`);
+  return html`<div class="ed-top"><div class="wrap"><h2 id="editor-title" tabindex="-1" autofocus>The steps</h2>${button('undo-steps', 'Undo', { pic: 'undo', off: !h.workflow.canUndo() })}${button('steps-done', 'Done', { kind: 'primary' })}</div></div>
+    <div class="wrap two"><div class="main"><p>The team takes them from top to bottom. Plug in what your business needs, and take out what it doesn’t.${ui.phone ? html` ${button('ready-made', 'Or start from a ready-made workflow', { kind: 'link' })}` : ''}</p>
+      <ol class="chain"><li class="block"><div class="head">${tile('plan', 'you')}<div><h3>The plan</h3><p>It always comes first: everything the team does has to serve it.</p></div></div></li>
+        ${order.map((s, i) => html`${join(i + 1, i ? `Plug in a step between “${order[i - 1].name}” and “${s.name}”` : `Plug in a step before “${s.name}”`)}${block(h, ui, s, i, test >= 0, states.get(s.id))}`)}
+        ${join(0)}</ol>
+      ${test >= 0 ? html`<p class="again">${raw(icon('again'))}<span>After every test the team starts at the top again, with what it learned.</span></p>` : ''}
+      ${beside.length ? html`<h2>Beside the steps</h2><ol>${beside.map(s => block(h, ui, s, -1, test >= 0))}</ol>` : ''}</div>
+    <div class="side" id="ready" tabindex="-1"><h2>Ready-made</h2>${h.workflow.sets().map(x => html`<section class="card set"><h3>${x.name}</h3><p>${x.what}</p>${chips(x.steps)}
+        ${x.current ? html`<p>${pill('These are your steps now', 'good')}</p>` : row(button('use-set', 'Use these', { id: x.id }))}</section>`)}
+      <section class="card" id="share" tabindex="-1">${mode === 'paste' && add == null ? pasteView(h, ui) : html`<h3>Share your steps</h3><p>Someone else can paste them into their own business. What you told the team stays with you.</p>
+        ${row(button('copy-steps', 'Copy my steps', { pic: 'copy' }), button('add-paste', 'Paste someone else’s', { n: 'all' }))}`}</section></div></div>`;
 }
 
 /* ---------- the plan ---------- */
@@ -463,5 +639,8 @@ const HOW = [
   ['people', 'live', 'Real people', 'Try the versions', 'At the end of each day you fill in how many came, how many paid, and how much.'],
   ['win', 'good', 'The numbers', 'Decide which one wins', 'What really works stays, and profit counts most. Then the team picks the next thing to try.'],
 ];
+/** What can be plugged in, for someone who starts a business. */
+export const blocksView = () => html`<h3>You choose the steps</h3><p>They work like building blocks. Plug in what your business needs, take out what it doesn’t, put them in another order, or make your own.</p>
+  <ul class="chips loose">${LIBRARY.map(s => html`<li>${raw(icon(stepPic(s.id)))}${s.name}</li>`)}<li>${raw(icon('own'))}Your own step</li></ul>`;
 export const howView = () => html`${HOW.map(([id, by, tag, title, text], i) => html`<li>${i ? html`<i class="turn"></i>${wire(i, 'done')}` : ''}<div class="node">${tile(id, by)}<span class="about">${pill(tag, by)}<b>${title}</b><span>${text}</span></span>${id === 'meet' ? raw(crew(NAMES.slice(0, 3))) : ''}</div></li>`)}`;
 

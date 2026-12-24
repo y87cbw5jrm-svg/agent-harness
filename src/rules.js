@@ -13,7 +13,8 @@ const URGENCY = [
   /\b(?:almost|nearly) (?:gone|sold out)\b/i, /\bwhile (?:stocks?|supplies) last\b/i, /\bact now\b/i,
   /\bdon['’]?t miss out\b/i, /\bends (?:tonight|today|at midnight)\b/i,
   /\bnog (?:maar|slechts) \d+\b/i, /\bop\s*=\s*op\b/i, /\blaatste kans\b/i, /\bwees er snel bij\b/i,
-  /\balleen vandaag\b/i, /\bnu of nooit\b/i,
+  /\b(?:today|tonight|this week(?:end)?) only\b/i, /\bonly (?:today|tonight|this week(?:end)?)\b(?!['’]s)/i,
+  /\balleen (?:vandaag|deze week)\b/i, /\bnu of nooit\b/i,
 ];
 const SHAMING = [
   /\bno,? thanks?,? i\b.{0,40}\b(?:don['’]?t|do not|prefer not to|rather not|hate|like paying)\b/i,
@@ -43,6 +44,16 @@ export const RULES = [
   ['ui_off_kit', 'block', 'Pages are built from the UI kit in the PvE.'],
   ['ui_effects', 'block', 'A page uses no more effects than the UI kit allows.'],
 ];
+
+/** The rules on words, for a text customers will read that isn't a version in a test: what the team makes in
+    a step of the workflow. Returns what is wrong with it, in sentences. */
+export function checkCopy(text) {
+  const out = [];
+  const hit = URGENCY.map(r => r.exec(text)).find(Boolean);
+  if (hit) out.push(`It says "${hit[0]}". No urgency or scarcity in what customers read: a real deadline or stock count belongs in a test, where it is declared and the owner confirms it.`);
+  if (SHAMING.some(r => r.test(text))) out.push('The way to say no mustn’t shame people.');
+  return out;
+}
 
 /** request: { variants: [{ id, copy, price, currency, elements: { countdown, deadline, stock, preChecked, preselectedAddOns, hiddenFees },
                              ui: { libraries, effects } }],

@@ -2,15 +2,15 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { OWNER } from '../src/harness.js';
 import { appState, saveApp, run, nextStep, todo, dropTest, goOn, lookAgain, questionsAhead, questionsAfter, interviewTurn, agree, reopen, keepPlan, keeps, shownToAll } from '../app/agents.js';
-import { metricText, nameOf, planView, planCopy, settled, plain, tidy, testView, brief, afterBrief, meetingView, stepView, story, todoView, whereText, thinkingView, sizeText, freedomText, growthViews, dayText, addDays, workTitle, flowView, turnOf } from '../app/words.js';
+import { metricText, nameOf, planView, planCopy, settled, plain, tidy, testView, brief, afterBrief, meetingView, stepView, story, todoView, whereText, thinkingView, sizeText, freedomText, growthViews, dayText, addDays, workTitle, flowView, turnOf, habit, madeList, madeView, stepsNow } from '../app/words.js';
 import { fakeClaude } from './fake-claude.js';
 import { clock, agreed, working, connect, started } from './business.js';
 
 const DAY = 86400000;
 
 /* What an owner should never have to read: ids, metric code and command lines. */
-const CODE = /\b(?:exp|task|round|analysis|finding|growth|approval|draft|remark|estimate)-[0-9a-f]+\b|\b[a-z][a-z0-9-]*:[RCP]\d\b|[<>]=|\b[a-z]+\/[a-z]+ (?:goes|[<>=])|\bharness [a-z]+ |\bundefined\b|\bnull\b|\bNaN\b|\[object/;
-const texts = x => (typeof x === 'string' ? [x] : Array.isArray(x) ? x.flatMap(texts) : x && typeof x === 'object' ? Object.entries(x).flatMap(([k, v]) => (['id', 'meeting', 'to', 'at', 'status', 'kind', 'experiment', 'test'].includes(k) ? [] : texts(v))) : []);
+const CODE = /\b(?:exp|task|round|analysis|finding|growth|approval|draft|remark|estimate|made|own|step)-[0-9a-f]+\b|\b[a-z][a-z0-9-]*:[RCP]\d\b|[<>]=|\b[a-z]+\/[a-z]+ (?:goes|[<>=])|\bharness [a-z]+ |\bundefined\b|\bnull\b|\bNaN\b|\[object/;
+const texts = x => (typeof x === 'string' ? [x] : Array.isArray(x) ? x.flatMap(texts) : x && typeof x === 'object' ? Object.entries(x).flatMap(([k, v]) => (['id', 'meeting', 'to', 'at', 'status', 'kind', 'experiment', 'test', 'step', 'when'].includes(k) ? [] : texts(v))) : []);
 
 /** Everything the page says about a business, checked for code. */
 function readable(h, when) {
@@ -18,7 +18,9 @@ function readable(h, when) {
     plan: planView(h), size: sizeText(h), freedom: freedomText(h), step: stepView(h, nextStep(h)), growth: growthViews(h),
     todo: todo(h).map(x => todoView(h, x)), flow: [flowView(h), ...(nextStep(h).kind === 'wait' ? [flowView(h, { asks: true })] : [flowView(h, { step: nextStep(h) })])], story: story(h), where: [whereText(h), whereText(h, { lasting: true })], thinking: thinkingView(h),
     tests: h.store.all('experiment').map(e => testView(h, e.id)), meetings: h.meeting.all().map(r => meetingView(h, r.id)),
+    steps: stepsNow(h).map(s => [s.name, s.label, habit(s)]), made: h.store.all('made').map(m => madeView(h, m.id)),
   };
+  for (const e of all.story) assert.ok(e.at && !Number.isNaN(Date.parse(e.at)), `${when}: “${e.text}” has no time`);
   for (const [part, value] of Object.entries(all)) for (const t of texts(value)) assert.doesNotMatch(t, CODE, `${when}, ${part}: ${t}`);
   return all;
 }
@@ -294,6 +296,131 @@ test('the flow shows what is done, where the business is now and whose turn it i
   assert.deepEqual([turnOf(stuck.h), flowView(stuck.h)[1].tag, flowView(stuck.h)[1].title], ['you', 'Your turn', 'What to test first']);
   reopen(stuck.h);
   assert.equal(turnOf(stuck.h), 'you', 'the plan is the owner’s');
+});
+
+/* A business with these steps, and its flow in a line for each station: what is done, > where it is now,
+   + what goes on beside that, and what comes later. */
+const having = async (steps, now = clock()) => {
+  const { h, ask } = await working({}, now);
+  h.workflow.use(OWNER, typeof steps === 'string' ? steps : { format: 'agent-harness/workflow@1', steps });
+  return { h, ask, now };
+};
+const line = (h, o) => flowView(h, o).map(s => `${{ now: '>', on: '+', done: 'done', next: 'later' }[s.state]} ${s.tag}: ${s.title}`);
+const use = h => h.made.use(OWNER, todo(h).find(x => x.kind === 'made').id);
+
+test('the flow has a station for every step that is plugged in, in the owner’s order', async () => {
+  const { h, ask } = await having('new-business');
+  assert.deepEqual(line(h), ['done Agreed: The plan', '> Ready to go on: Putting the team together', 'later The team: The offer', 'later The team: The page', 'later The team: Chooses a test', 'later You: Say yes to start it', 'later Real people: Try the versions', 'later The numbers: Decide which one wins']);
+  await run(h, ask, { max: 1 });
+  assert.equal(line(h, { step: nextStep(h) })[1], '> Team at work: Who your customers are');
+  await run(h, ask);
+  assert.deepEqual(line(h).slice(1, 4), ['done The team made: Two busy parents', '> Your turn: Read the offer', 'later The team: The page']);
+  assert.deepEqual(flowView(h).map(s => s.to), [['plan'], ['team', 'made-1'], null, null, null, null, null, null]);
+  assert.deepEqual(flowView(h).map(s => s.pic), ['plan', 'customers', 'offer', 'pages', 'meet', 'yes', 'people', 'win']);
+  assert.deepEqual([whereText(h), turnOf(h)], ['Waits for you: read the offer', 'you']);
+  readable(h, 'an offer that waits');
+  h.stop(OWNER, 'Paused by the owner.');
+  assert.equal(line(h)[2], '> Paused: Read the offer');
+  goOn(h);
+
+  /* The owner writes the offer, and does without the page. */
+  h.made.save(OWNER, 'offer', { title: 'My own offer', parts: h.workflow.step('offer').parts.map(name => ({ name, text: 'My words.' })) });
+  await run(h, ask);
+  h.made.drop(OWNER, todo(h).find(x => x.kind === 'made').id);
+  assert.deepEqual(line(h).slice(2, 5), ['done You wrote: My own offer', 'done Put aside: The week, already planned', '> Ready to go on: Which test to run next']);
+  readable(h, 'an offer of the owner’s own');
+});
+
+test('what goes on beside the step it is about shows too: a test runs while the team makes something', async () => {
+  const { h, ask, now } = await having('funnel');
+  await run(h, ask);
+  connect(h);
+  await run(h, ask);
+  h.approvals.decide(OWNER, todo(h).find(x => x.kind === 'approval').id, 'approve');
+  assert.deepEqual(line(h), ['done Agreed: The plan', 'done The team made: From a search to every Sunday', 'done The team chose: A guided first week', 'done You said yes: Started today', '> Running: Day 1 of about 18', 'later The numbers: Decide which one wins', 'later The team: Look back']);
+  h.workflow.plug(OWNER, 'content', { at: 1 });
+  assert.deepEqual([line(h)[1], line(h)[5]], ['> Ready to go on: What to post this week', '+ Running: Day 1 of about 18']);
+  assert.deepEqual(flowView(h)[5].to, ['numbers'], 'the numbers are for the owner to fill in, also now');
+  assert.equal(line(h, { asks: true })[5], '+ Your turn: Day 1 of about 18');
+  await run(h, ask);
+  assert.deepEqual([line(h)[1], line(h)[5]], ['> Your turn: Read the content plan', '+ Running: Day 1 of about 18']);
+  assert.equal(stepsNow(h).map(s => `${s.name}: ${s.label}`).join(', '), 'Content plan: Waits for your yes, Marketing and sales funnel: Done, Understand the problem: Done, Test with real people: Running, Look back: Later, Watch for growth: Beside the others');
+  readable(h, 'two things at once');
+  use(h);
+
+  /* Without its step the test still goes on until it has its answer. */
+  h.workflow.unplug(OWNER, 'test');
+  assert.deepEqual(line(h).slice(-4), ['done The team chose: A guided first week', 'done You said yes: Started today', '> Running: Day 1 of about 18', 'later The numbers: Decide which one wins']);
+  h.workflow.undo(OWNER);
+
+  /* After the test the team first looks back on it; then everyone gets the version that won. */
+  now.add(20 * DAY);
+  decide(h, { A: 0.08, B: 0.16 });
+  assert.deepEqual(line(h).slice(-2), ['done The numbers: Version B won', '> Ready to go on: What the last test taught']);
+  await run(h, ask);
+  assert.deepEqual(line(h).slice(-2), ['> Your turn: Version B for everyone', 'done The team made: A finished example works']);
+  readable(h, 'after a test');
+});
+
+test('steps that are all done say what the owner can do, or when one comes back', async () => {
+  const once = await having(['pages']);
+  await run(once.h, once.ask);
+  use(once.h);
+  assert.deepEqual(line(once.h), ['done Agreed: The plan', 'done The team made: The week, already planned', '> Your turn: Plug in the next step']);
+  assert.deepEqual([whereText(once.h), turnOf(once.h), todoView(once.h, todo(once.h)[0]).title], ['Every step is done', 'you', 'Every step is done']);
+  readable(once.h, 'every step done');
+
+  /* A test was designed, but the owner took testing out before it started: it asks for nothing any more. */
+  const weekly = await having(['test', 'content']);
+  await run(weekly.h, weekly.ask);
+  assert.ok(todo(weekly.h).some(x => x.kind === 'task'));
+  weekly.h.workflow.unplug(OWNER, 'test');
+  await run(weekly.h, weekly.ask);
+  use(weekly.h);
+  assert.deepEqual(todo(weekly.h), []);
+  assert.deepEqual(line(weekly.h), ['done Agreed: The plan', '> Done for now: Again on Mon 8 Mar']);
+  assert.deepEqual([whereText(weekly.h), turnOf(weekly.h)], ['The content plan is due again on Mon 8 Mar', '']);
+  readable(weekly.h, 'a step that comes back');
+  weekly.now.add(7 * DAY);
+  assert.deepEqual(line(weekly.h)[1], '> Ready to go on: What to post this week');
+});
+
+test('the story tells what was made and what the owner did with it, and arranging the steps is one thing', async () => {
+  const { h, ask } = await having('new-business');
+  const said = n => story(h, { limit: n }).map(e => e.text);
+  assert.deepEqual(said(1), ['You switched to “New business”']);
+  h.workflow.plug(OWNER, { name: 'Recipe of the week', task: 'One recipe.', parts: ['The recipe', 'What it costs'] }, { at: 1 });
+  h.workflow.move(OWNER, 'own-1', 2);
+  h.workflow.unplug(OWNER, 'growth');
+  h.workflow.unplug(OWNER, 'test');
+  h.workflow.undo(OWNER);
+  const [one] = story(h, { limit: 1 });
+  assert.deepEqual([one.text, one.detail], ['You changed the steps', 'You switched to “New business”. You plugged in “Recipe of the week”. You moved “Recipe of the week”. You took out “Watch for growth”.'], 'what was undone didn’t happen');
+  await run(h, ask);
+  assert.deepEqual(said(3), ['The team made the offer: “Seven dinners, five minutes”', 'The team made “Recipe of the week”', 'The team made the picture of your customers: “Two busy parents”']);
+  assert.deepEqual(story(h, { limit: 1 })[0].to, ['team', 'made-3']);
+  h.made.back(OWNER, 'made-3', 'Say what it costs first.');
+  assert.deepEqual([said(1)[0], story(h, { limit: 1 })[0].detail], ['You sent the offer back to the team', '“Say what it costs first.”']);
+  assert.deepEqual([madeView(h, 'made-3').label, madeView(h, 'made-3').note], ['Being made again', 'Say what it costs first.']);
+  await run(h, ask);
+  use(h);
+  assert.equal(said(1)[0], 'You said yes to the offer');
+  h.made.drop(OWNER, 'made-4');
+  assert.equal(said(1)[0], 'You put the offer aside');
+  h.made.save(OWNER, 'offer', { title: 'Mine', parts: h.workflow.step('offer').parts.map(name => ({ name, text: 'My words.' })) });
+  assert.equal(said(1)[0], 'You wrote the offer: “Mine”');
+  /* What counts now, in the order of the steps; what came before it only when asked for. */
+  assert.deepEqual(madeList(h), { ids: ['made-1', 'made-2', 'made-5'], earlier: 2 });
+  assert.deepEqual(madeList(h, { all: true }).ids, ['made-1', 'made-2', 'made-5', 'made-4', 'made-3']);
+  assert.deepEqual(['made-1', 'made-5'].map(id => madeView(h, id)).map(m => [m.label, m.mine, m.thing, m.serves, m.chance]), [['In use', false, 'the picture of your customers', ['More trial users become paying customers'], 33], ['In use', true, 'the offer', ['More trial users become paying customers'], null]]);
+
+  /* A meeting that a change of the steps ended isn't a failure of the team's. */
+  await run(h, ask, { max: 2 });
+  h.workflow.unplug(OWNER, 'pages');
+  const met = meetingView(h, h.meeting.all().at(-1).id);
+  assert.deepEqual([met.title, met.label, met.tone, met.decided], ['What the page says', 'Stopped', '', 'You took this step out.']);
+  assert.equal(said(1)[0], 'You took out “The page”');
+  readable(h, 'steps of the owner’s own');
 });
 
 test('without a winner everyone gets version A again, unless a newer test has started', async () => {
