@@ -26,9 +26,10 @@ test('the demo runs a season and tells the intended story', async () => {
     assert.deepEqual(s.ui, ['business:C3 shadcn/ui, Sonner, Lucide; effects: Magic UI, at most 1 a page'], 'the team agreed on a UI kit before anyone designed a page');
     assert.deepEqual(s.meetings, { onWork: 26, wentAhead: 25, notAhead: 1, cancelled: 2, scored: 16, drafts: 33, merged: 3, drawnWon: 1 },
       'every piece of work had a meeting: one draft turned down, three drafts merged, and once the draft drawn at random won');
-    assert.deepEqual(s.workflow, ['leverage', 'funnel', 'own-1', 'understand', 'test', 'growth'], 'the owner plugged in three steps after the season');
-    assert.deepEqual(s.made, ['made-1 funnel in_use', 'made-2 own-1 sent_back', 'made-3 own-1 in_use', 'made-4 leverage failed', 'made-5 leverage in_use'],
+    assert.deepEqual(s.workflow, ['leverage', 'funnel', 'own-1', 'understand', 'test', 'pitstop', 'growth'], 'the owner plugged in four steps after the season');
+    assert.deepEqual(s.made, ['made-1 funnel in_use', 'made-2 own-1 sent_back', 'made-3 own-1 in_use', 'made-4 leverage failed', 'made-5 leverage in_use', 'made-6 pitstop in_use'],
       'the guest recipe waited for the owner, went back, and came again; the first idea from the map was tried and dropped, the second held');
+    assert.deepEqual(s.pit, { advice: 'change', decided: 'change', changes: [1, 2], thin: 2, thinAfter: 0 }, 'at the pit stop a wish that was a guess got its source and its answer, and the owner left out one change');
     assert.deepEqual([s.seats.seats, s.seats.active, s.seats.waiting], [4, ['ana', 'ben', 'cas', 'dex'], []], 'dex waited all season, and the bigger budget seats him');
     assert.ok(s.events > 150);
     assert.ok(fs.existsSync(path.join(dir, 'report.html')));

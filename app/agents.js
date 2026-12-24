@@ -21,7 +21,7 @@
 import { Harness, OWNER, SYSTEM, DEFAULT_POLICY } from '../src/harness.js';
 import { MemoryStore } from '../src/store-memory.js';
 import { clean, need, money, plural, and, HarnessError } from '../src/util.js';
-import { normalizeDoc, toMarkdown, formatMetric, isRate, wishesOf, IMPORTANCE, KNOWN } from '../src/pve.js';
+import { normalizeDoc, toMarkdown, formatMetric, isRate, wishesOf, IMPORTANCE, KNOWN, TEXT_MAX } from '../src/pve.js';
 import { ENDED, daysText } from '../src/experiments.js';
 import { LENSES } from '../src/lenses.js';
 import { METHOD } from '../src/understand.js';
@@ -1257,11 +1257,11 @@ export function looseDoc(draft) {
   const d = coerceDraft(draft);
   const metric = m => (m && typeof m === 'object' ? formatMetric(m) : clean(m, 120));
   const kit = k => { if (k == null || k === '') return ''; try { return formatKit(parseKit(k)); } catch { return typeof k === 'string' ? clean(k, 300) : ''; } };
-  const items = (list, prefix) => list.map((x, i) => ({ id: clean(x.id, 6) || `${prefix}${i + 1}`, text: clean(x.text, 1000), check: clean(x.check, 1000), metric: metric(x.metric), ui: kit(x.ui), from: x.from || [] }));
+  const items = (list, prefix) => list.map((x, i) => ({ id: clean(x.id, 6) || `${prefix}${i + 1}`, text: clean(x.text, TEXT_MAX), check: clean(x.check, TEXT_MAX), metric: metric(x.metric), ui: kit(x.ui), from: x.from || [] }));
   const deliver = d.deliver && typeof d.deliver === 'object' ? d.deliver : {};
   return {
     title: clean(d.title, 200), request: clean(d.request, 2000), problem: clean(d.problem, 4000),
-    wishes: d.wishes.map(w => ({ ...w, text: clean(w.text, 1000), who: clean(w.who, 200), source: w.source || '' })),
+    wishes: d.wishes.map(w => ({ ...w, text: clean(w.text, TEXT_MAX), who: clean(w.who, 200), source: w.source || '' })),
     deliver: { deliverable: clean(deliver.deliverable, 500), audience: clean(deliver.audience, 500), outcome: clean(deliver.outcome, 1000) },
     direction: d.direction.map(x => ({ label: clean(x.label, 300), value: clean(x.value, 2000) })).filter(x => x.label || x.value),
     requirements: items(d.requirements, 'R'), constraints: items(d.constraints, 'C'), preferences: items(d.preferences, 'P'),

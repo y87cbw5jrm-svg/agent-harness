@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parseMetric, formatMetric, isRate, meets, classifyChange, applyChange, withChanges, weights, thinSpots, fromMarkdown, toMarkdown, normalizeDoc } from '../src/pve.js';
 import { OWNER } from '../src/harness.js';
-import { workspace, meet, BUSINESS_MD, ROOT } from './helpers.js';
+import { workspace, meet, BUSINESS_MD, EXAMPLE_MD, ROOT } from './helpers.js';
 
 const withoutHeader = md => md.split('\n').filter(l => !l.startsWith('<!-- harness:')).join('\n').trim();
 
@@ -24,13 +24,38 @@ test('metrics: limits are rates or amounts, preferences are goals', () => {
   assert.throws(() => parseMetric('lots of refunds'), /Can't read/);
 });
 
-test('the example PvE survives import and export unchanged', () => {
-  const { h } = workspace();
-  const doc = h.pve.get('business');
-  assert.equal(doc.requirements.length, 3);
-  assert.equal(doc.constraints.length, 2);
-  assert.equal(doc.preferences.length, 2);
-  assert.equal(withoutHeader(h.pve.markdown('business')), withoutHeader(BUSINESS_MD));
+test('the example PvE survives import and export unchanged, with its wishes and without', () => {
+  for (const [md, wishes] of [[BUSINESS_MD, 0], [EXAMPLE_MD, 3]]) {
+    const { h } = workspace({ pve: false });
+    const doc = h.pve.importMarkdown(OWNER, md, { id: 'business' });
+    assert.deepEqual([doc.wishes, doc.requirements, doc.constraints, doc.preferences].map(x => x.length), [wishes, 3, 2, 2]);
+    assert.equal(withoutHeader(h.pve.markdown('business')), withoutHeader(md));
+  }
+  /* The example shows the whole method: a problem, wishes with a source or a guess, and who asks for what.
+     One wish is still open, for a pit stop to find. */
+  const { doc } = fromMarkdown(EXAMPLE_MD), example = normalizeDoc({ ...doc, id: 'business' });
+  assert.match(example.problem, /^At six o’clock/);
+  assert.deepEqual(example.wishes.map(w => w.known), ['heard', 'guess', 'heard']);
+  assert.deepEqual(thinSpots(example).map(t => `${t.text} ${t.ids}`), ['This wish is a guess: no customer said it, and no number shows it. W2', 'Nothing in it answers this wish. W2']);
+});
+
+test('the harness’s own PvE is written the same way', () => {
+  const md = fs.readFileSync(path.join(ROOT, 'PVE.md'), 'utf8');
+  const own = normalizeDoc({ ...fromMarkdown(md).doc, id: 'harness' });
+  assert.equal(withoutHeader(toMarkdown(own)), withoutHeader(md));
+  assert.deepEqual(thinSpots(own).map(t => [t.kind, t.ids]), [['guess', ['W4']], ['no_origin', ['C2']]], 'nobody who fits W4 has tried it yet, and nobody asked for C2: that is the builder’s choice');
+  assert.ok(own.requirements.every(r => r.check), 'every requirement says how it is checked');
+  for (const file of own.requirements.flatMap(r => r.check.match(/\b(?:test|bench)\/[\w-]+\.js\b/g) || [])) assert.ok(fs.existsSync(path.join(ROOT, file)), `${file} is there`);
+});
+
+test('nothing in a PvE gets cut off: a text that is too long is refused, with what to do', () => {
+  const item = n => ({ id: 'long', title: 'Long', requirements: [{ text: `${'word '.repeat(n)}end`, check: 'Look.' }] });
+  assert.equal(normalizeDoc(item(300)).requirements[0].text.length, 1503, 'a long one arrives whole');
+  assert.throws(() => normalizeDoc(item(400)), /“word word word word word word word word…” has 2003 characters, and at most 2000 fit\. Make it shorter, or split it in two\./);
+  const long = 'x'.repeat(9000);
+  assert.throws(() => normalizeDoc({ id: 'long', title: 'Long', requirements: [{ text: 'Short.', check: long }] }), /The check of “Short\.” has 9000 characters/);
+  assert.throws(() => normalizeDoc({ id: 'long', title: 'Long', problem: long }), /The problem to solve has 9000/);
+  assert.throws(() => normalizeDoc({ id: 'long', title: 'Long', direction: [{ label: 'Who decides?', value: long }] }), /The decision on “Who decides\?” has 9000/);
 });
 
 test('a programme of requirements downloaded from Systems Engineering imports and exports exactly', () => {

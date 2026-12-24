@@ -1,9 +1,10 @@
 /* The owner's view as one static HTML page. It opens with profit, the gold standard, and the sources it
    comes from; then organic growth, what waits for you, the workflow with what the team made in its steps,
-   the team and its level, the PvEs with their gaps, experiments, the team's meetings, findings and recent
-   activity. */
-import { OWNER, TEAM, money, perUnit, plural, and } from './util.js';
-import { formatMetric } from './pve.js';
+   the team and its level, the PvEs next to the numbers and with their gaps, experiments, the team's meetings,
+   findings and recent activity. */
+import { OWNER, TEAM, money, perUnit, plural, and, sentence } from './util.js';
+import { formatMetric, wishesOf } from './pve.js';
+import { ADVICE_ON, DAYS, seenText, detailLine } from './pitstop.js';
 import { formatKit } from './ui.js';
 import { daysText } from './experiments.js';
 import { EVIDENCE_KINDS, STAGES } from './meeting.js';
@@ -12,7 +13,14 @@ import { ruleText, sheetLines } from './leverage.js';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const num = (x, d = 3) => (x == null || !Number.isFinite(x) ? '–' : x.toFixed(d));
 const when = iso => esc(String(iso || '').replace('T', ' ').slice(0, 16));
-const GAP = { no_check: ['No check', 'amber'], no_work: ['No work', 'grey'], untraced: ['Untraced', 'amber'], failing: ['Failing', 'red'] };
+const GAP = { no_check: ['No check', 'amber'], no_work: ['No work', 'grey'], untraced: ['Untraced', 'amber'], failing: ['Failing', 'red'], no_origin: ['Who asks for it?', 'grey'], guess: ['Still a guess', 'amber'], unanswered: ['Nothing answers it', 'amber'] };
+/* What the numbers say about an item, and how a customer wish is known. */
+const STAND = {
+  holds: ['holds', 'green'], broken: ['doesn’t hold', 'red'], close: ['over the limit, maybe by chance', 'amber'], guarded: ['kept by the harness', 'green'],
+  better: ['better', 'green'], worse: ['worse', 'red'], same: ['no clear difference', 'grey'], first: ['measured, nothing to compare it with yet', 'grey'], unknown: ['not known yet', 'grey'],
+};
+const KNOWN_AS = { heard: ['customers said so', 'green'], seen: ['the numbers show it', 'green'] };
+const MATTERS = { high: 'Matters most', normal: 'Matters', low: 'Matters less' };
 const STATE = {
   draft: 'grey', withdrawn: 'grey', underpowered: 'amber', awaiting_approval: 'amber', running: 'blue', paused: 'amber', concluded: 'green', undecided: 'amber', stopped: 'red',
   vote: 'blue', round1: 'blue', talk: 'blue', round2: 'blue', answered: 'blue', resolved: 'green', void: 'grey',
@@ -23,6 +31,9 @@ const STEP = { done: ['done', 'green'], now: ['now', 'blue'], waiting: ['waits f
 const MADE = { waiting: ['waits for you', 'amber'], trying: ['you try it once', 'amber'], in_use: ['in use', 'green'], failed: ['tried, and dropped', 'grey'], sent_back: ['being made again', 'blue'], replaced: ['replaced', 'grey'], dropped: ['put aside', 'grey'] };
 const HOW = { votes: 'most votes', draw: 'drawn at random', only: 'the only draft' };
 const who = x => (x === TEAM ? 'the team' : x === OWNER ? 'you' : x);
+const cap = text => text[0].toUpperCase() + text.slice(1);
+/** Who asks for an item: customers' wishes by id, the owner or the law. */
+const askedBy = from => and(from.map(x => (x === OWNER ? 'you' : x === 'law' ? 'the law' : x)));
 const evidence = e => (e ? ` <span class="sub">[${esc(EVIDENCE_KINDS[e.kind] || e.kind)}${e.source ? `: ${esc(e.source)}` : ''}]</span>` : '');
 const MEETINGS_SHOWN = 30;
 const badge = (label, tone = 'grey') => `<span class="badge ${tone}">${esc(label)}</span>`;
@@ -38,7 +49,7 @@ h2{font-size:19px;margin:36px 0 12px}h3{font-size:16px;margin:0 0 6px}p{margin:6
 .badge.grey{color:var(--mut)}.badge.blue{color:var(--blue)}.badge.green{color:var(--green)}.badge.amber{color:var(--amber)}.badge.red{color:var(--red)}
 details{margin-top:8px}summary{cursor:pointer}.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:14px}th,td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--line);vertical-align:top}
 th{font-weight:600;color:var(--mut);font-size:12px;text-transform:uppercase;letter-spacing:.04em}td.n{font-variant-numeric:tabular-nums;white-space:nowrap}
-ul{margin:6px 0;padding-left:20px}li{margin:3px 0}code{font:13px ui-monospace,SFMono-Regular,Menlo,monospace;background:#efede8;border-radius:5px;padding:1px 5px}
+ul,ol{margin:6px 0;padding-left:20px}li{margin:3px 0}code{font:13px ui-monospace,SFMono-Regular,Menlo,monospace;background:#efede8;border-radius:5px;padding:1px 5px}
 .sheet{margin:8px 0}.sheet th{width:32%;text-transform:none;letter-spacing:0;font-size:13px}.made h4{font-size:14px;margin:12px 0 2px}.made p{margin:0;white-space:pre-line}.item{padding:8px 0;border-top:1px solid var(--line)}.item:first-child{border-top:0}.id{font:600 13px ui-monospace,Menlo,monospace;color:var(--mut);margin-right:6px}
 .sub{font-size:13px;color:var(--mut)}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}.stat b{display:block;font-size:22px}
 .indent{margin-left:18px;border-left:2px solid var(--line);padding-left:14px}footer{margin-top:40px;font-size:13px;color:var(--mut)}
@@ -121,12 +132,21 @@ export function renderReport(h) {
     <p class="sub">Only organic channels are watched, and you decide which: <code>harness channel &lt;name&gt; organic|paid</code>. A flag needs research before money moves. Then ${Math.round(h.policy().reinvest * 100)}% of the extra profit goes back into the channel, once it stands out from the usual swing two weeks running, within ${Math.round(h.policy().growthShare * 100)}% of the business budget.</p></div>` : ''}</section>`);
 
   /* What the team made, to read in full. */
-  const madeText = id => `<div class="made">${h.made.get(id).sheet ? `<table class="sheet"><tbody>${sheetLines(h.made.get(id), cur, { you: true }).map(([what, text]) => `<tr><th>${esc(what)}</th><td>${esc(text)}</td></tr>`).join('')}</tbody></table>` : ''}${h.made.get(id).parts.map((p, i, all) => `${all.length > 1 ? `<h4>${esc(p.name)}</h4>` : ''}<p>${esc(p.text)}</p>`).join('')}</div>`;
+  const points = (head, lines) => `<h4>${head}</h4><ul>${lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul>`;
+  /* A pit stop: the advice with its changes, what was decided, and the facts it rests on. */
+  const pitText = m => {
+    const f = h.pitstop.lines(m.facts), d = m.decision;
+    return `<p><b>The team advises to ${esc(ADVICE_ON[m.review.advice])}.</b>${d ? ` ${d.by === OWNER ? 'You' : 'The team'} decided to ${esc(ADVICE_ON[d.what])}${d.own ? ', in your own words' : d.what === 'change' && d.changes.length < m.review.changes.length ? `, with ${d.changes.length} of the ${m.review.changes.length} changes` : ''}.${d.note ? ` You wrote: ${esc(d.note)}` : ''}` : ''}</p>
+      ${m.review.changes.length ? `<ol>${m.review.changes.map(c => `<li>${esc(c.text)}<div class="sub">Why: ${esc(c.why)}</div></li>`).join('')}</ol>` : ''}
+      <details><summary class="sub">The facts, as they were on ${when(m.facts.at)}</summary>${points('The business', f.project)}${points('The PvE next to the numbers', f.innovation)}${points('The team', f.team)}</details>`;
+  };
+  const madeText = id => `<div class="made">${h.made.get(id).review ? pitText(h.made.get(id)) : ''}${h.made.get(id).sheet ? `<table class="sheet"><tbody>${sheetLines(h.made.get(id), cur, { you: true }).map(([what, text]) => `<tr><th>${esc(what)}</th><td>${esc(text)}</td></tr>`).join('')}</tbody></table>` : ''}${h.made.get(id).parts.map((p, i, all) => `${all.length > 1 ? `<h4>${esc(p.name)}</h4>` : ''}<p>${esc(p.text)}</p>`).join('')}</div>`;
   parts.push(`<section><h2>Waiting for you</h2>${approvals.map(a => `<div class="card">
     <p>${badge(a.type.replace('_', ' '), 'amber')}<b>${esc(a.summary)}</b></p>
     <p class="sub">Asked by ${esc(a.requestedBy)}, ${when(a.createdAt)}</p>
-    <ul>${a.reasons.map(r => `<li>${esc(r)}</li>`).join('')}</ul>${a.type === 'made' ? madeText(a.subject) : ''}
-    <p class="sub"><code>harness approve ${esc(a.id)}</code> or <code>harness reject ${esc(a.id)} --note "…"</code></p></div>`).join('')}
+    ${a.type === 'made' && h.made.get(a.subject).review ? '' : `<ul>${a.reasons.map(r => `<li>${esc(r)}</li>`).join('')}</ul>`}${a.type === 'made' ? madeText(a.subject) : ''}
+    <p class="sub">${a.type === 'made' && h.made.get(a.subject).review ? `<code>harness made decide ${esc(a.subject)} go_on|change|stop</code>, or have the team look again: <code>harness reject ${esc(a.id)} --note "…"</code>`
+    : `<code>harness approve ${esc(a.id)}</code> or <code>harness reject ${esc(a.id)} --note "…"</code>`}</p></div>`).join('')}
     ${toTry.map(m => `<div class="card"><p>${badge('to try once', 'amber')}<b>${esc(m.title)}</b> <span class="id">${esc(m.id)}</span></p>
     <p class="sub">Measure ${esc(m.sheet.measure.what)}, before and after. It has to go ${esc(ruleText(m.sheet.measure))}, or the team drops the idea and looks further.</p>${madeText(m.id)}
     <p class="sub"><code>harness made tried ${esc(m.id)} --before &lt;number&gt; --after &lt;number&gt;</code>, or go on without the test: <code>harness made skip ${esc(m.id)}</code></p></div>`).join('')}
@@ -140,9 +160,9 @@ export function renderReport(h) {
   parts.push(`<section><h2>The workflow</h2><div class="card"><p><b>${esc(flow.name)}</b></p>
     ${flow.steps.map(s => {
       const how = s.parts ? [s.repeat, s.waitsForOwner ? 'waits for your yes' : null, s.customersReadIt ? 'customers read it' : null].filter(Boolean).join(', ') : '';
-      return `<div class="item"><p>${badge(...STEP[s.state])}<b>${esc(s.name)}</b> <span class="id">${esc(s.step)}</span></p>
+      return `<div class="item"><p>${badge(...(s.state === 'waiting' && s.made && s.made.review ? ['you decide', 'amber'] : STEP[s.state]))}<b>${esc(s.name)}</b> <span class="id">${esc(s.step)}</span></p>
       <p class="sub">${esc(s.what)}${how ? ` ${esc(how[0].toUpperCase() + how.slice(1))}.` : ''}</p>${s.ownerSays ? `<p class="sub">You told the team: ${esc(s.ownerSays)}</p>` : ''}
-      ${s.made ? `<details><summary class="sub"><span class="id">${esc(s.made.id)}</span>“${esc(s.made.title)}”, ${esc(MADE[s.made.status][0])}</summary>${madeText(s.made.id)}</details>` : ''}</div>`;
+      ${s.made ? `<details><summary class="sub"><span class="id">${esc(s.made.id)}</span>“${esc(s.made.title)}”, ${s.made.decision ? `${s.made.decision.by === OWNER ? 'you' : 'the team'} decided to ${esc(ADVICE_ON[s.made.decision.what])}` : esc(MADE[s.made.status][0])}</summary>${madeText(s.made.id)}</details>` : ''}</div>`;
     }).join('')}
     <p class="sub" style="margin-top:12px"><b>Next.</b> ${esc(flow.next)}</p>
     ${stay.length ? `<p class="sub">Still in use, from steps that are out of the workflow: ${stay.map(x => `“${esc(x.title)}” (<code>harness made ${esc(x.id)}</code>)`).join(', ')}.</p>` : ''}
@@ -164,17 +184,27 @@ export function renderReport(h) {
     }).join('')}</tbody></table>
     <p class="sub">Each agent's own record, from its sealed round 1 estimates, so copying the group after the reveal earns nothing. It gates nothing: the team's answers set the level. Brier: (probability − outcome)², averaged; 0 is perfect, 0.25 is always saying 50%. Skill: how much better than the best fixed guess, which always says how often such questions came true; 0 is no better, below 0 is worse. Proven: the skill with ${Math.round(h.policy().confidence * 100)}% confidence, which is what levels use.</p></div></section>`);
 
-  parts.push(`<section><h2>Programme of requirements</h2>${pveTree(h.pve.all()).map(({ doc, depth }) => {
+  const stands = new Map(h.pitstop.numbers().map(r => [r.ref, r]));
+  const gapsOfWish = new Map(trace.wishes.map(w => [w.ref, w.gaps]));
+  const settled = h.pve.root() ? h.pitstop.details() : [];
+  parts.push(`<section><h2>Programme of requirements</h2>
+    ${h.pve.root() ? `<p class="mut">What holds and which goals come closer is worked out from your own sources, over the last ${DAYS} days: <code>harness pve check</code>.</p>` : ''}${pveTree(h.pve.all()).map(({ doc, depth }) => {
+    const wishes = wishesOf(doc).length ? `<p class="sub" style="margin-top:12px">What customers want</p>${doc.wishes.map(w => `<div class="item"><span class="id">${esc(w.id)}</span>${esc(w.text)}
+      ${KNOWN_AS[w.known] ? badge(...KNOWN_AS[w.known]) : ''}${(gapsOfWish.get(`${doc.id}:${w.id}`) || []).map(g => badge(...GAP[g])).join('')}
+      <div class="sub">${esc([MATTERS[w.importance], w.who, w.source].filter(Boolean).join(' · '))}</div></div>`).join('')}` : '';
     const items = (section, label) => doc[section].length ? `<p class="sub" style="margin-top:12px">${label}</p>${doc[section].map(it => {
       const gaps = gapsOf.get(`${doc.id}:${it.id}`) || [];
-      return `<div class="item"><span class="id">${esc(it.id)}</span>${esc(it.text)} ${gaps.map(g => badge(...GAP[g])).join('')}
+      const stand = stands.get(`${doc.id}:${it.id}`);
+      return `<div class="item"><span class="id">${esc(it.id)}</span>${esc(it.text)} ${badge(...STAND[stand.state])}${gaps.map(g => badge(...GAP[g])).join('')}
         ${it.check ? `<div class="sub">Check: ${esc(it.check)}</div>` : ''}${it.metric ? `<div class="sub">Metric: <code>${esc(formatMetric(it.metric))}</code></div>` : ''}${it.ui ? `<div class="sub">UI kit: <code>${esc(formatKit(it.ui))}</code></div>` : ''}
-        ${it.serves ? `<div class="sub">Serves ${it.serves.map(esc).join(', ')}</div>` : ''}</div>`;
+        <div class="sub">${esc(cap(sentence(seenText(stand, cur))))}</div>${it.from ? `<div class="sub">Asked for by ${esc(askedBy(it.from))}</div>` : ''}${it.serves ? `<div class="sub">Serves ${it.serves.map(esc).join(', ')}</div>` : ''}</div>`;
     }).join('')}` : '';
     return `<div class="${depth ? 'indent' : ''}"><div class="card"><h3>${esc(doc.title)}</h3>
       <p class="sub"><code>${esc(doc.id)}</code> · ${esc(doc.kind)} · version ${doc.version}${doc.parent ? ` · below <code>${esc(doc.parent)}</code>` : ''}</p>
+      ${doc.problem ? `<p><b>The problem it solves.</b> ${esc(doc.problem)}</p>` : ''}${wishes}
       ${items('requirements', 'Requirements (binding)')}${items('constraints', 'Constraints (binding)')}${items('preferences', 'Preferences (what to improve)')}</div></div>`;
-  }).join('') || '<p class="mut">No PvE yet. Import one with <code>harness pve import file.md --id business</code>.</p>'}</section>`);
+  }).join('') || '<p class="mut">No PvE yet. Import one with <code>harness pve import file.md --id business</code>.</p>'}
+    ${settled.length ? `<div class="card"><h3>Settled in detail</h3><p class="sub">What real people decided in a test, what customers read now, and the UI kit.</p><ul>${settled.map(d => `<li>${esc(detailLine(d))}</li>`).join('')}</ul></div>` : ''}</section>`);
 
   parts.push(`<section><h2>Experiments</h2>${experiments.length ? experiments.slice().reverse().map(e => {
     const v = h.experiments.view(OWNER, e.id);

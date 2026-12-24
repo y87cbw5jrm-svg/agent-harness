@@ -9,6 +9,8 @@ import { checkLaunch } from './rules.js';
 import { LENSES } from './lenses.js';
 import { STRENGTH } from './understand.js';
 import { WAYS, SOURCES, EVERY, MAX_MINUTES, mapText } from './leverage.js';
+import { SECTIONS, WISHES, FIELDS, IMPORTANCE, KNOWN } from './pve.js';
+import { ADVICE_ON, MAX_CHANGES } from './pitstop.js';
 
 /* What an agent reads before anything else. Claude Code shows it only the first 4,096 characters, so the
    most important comes first, and what one kind of work needs is in the description of its tool. */
@@ -27,6 +29,8 @@ How to work:
      predict something the others don't (understand_save).
    - Test with real people: draft the test of the first explanation in the analysis's test order; without an
      analysis, the test that best serves the PvE (experiment_design). Launch the team's pick (experiment_launch).
+   - A pit stop: read pve_check, hold everything against the PvE, and draft your advice: go on, change the PvE,
+     with the changes written out, or stop (make_draft). The owner decides.
    When the workflow waits for the owner or for data, work on the team's open tasks, findings and gaps in the PvE.
 3. Before you design anything customers see, read ui_kit and build from the kit in the PvE. Declare on every version
    what it is built from (ui).
@@ -34,12 +38,13 @@ How to work:
    (experiment_revise). If you think a requirement is wrong, draft a change and say why (pve_propose): relaxing a
    requirement is always the owner's decision.
 5. Report honestly. Give your own judgment and your evidence, not what you expect the others to say. Use not_run
-   for a check you didn't run, and never say a person tested or approved something unless they did.
+   for a check you didn't run, and never say a person said, tested or approved something unless they did.
 
 What counts:
-- The owner's programme of requirements (PvE) is the backbone. Requirements and constraints (eisen) are binding.
-  Preferences (wensen) say what to improve among results that meet them all. Items are <pve>:<id>, like
-  business:R1, and every task, experiment and euro must serve one.
+- The owner's programme of requirements (PvE) is the backbone. It starts from the problem and the customers' wishes:
+  a wish stays a guess until a customer said it or numbers show it. Requirements and constraints (eisen) are binding.
+  Preferences say what to improve among results that meet them all. Items are <pve>:<id>, like business:R1, and
+  every task, experiment and euro must serve one.
 - Only real-world data counts as progress, and profit is the gold standard. Results come from the owner's data
   sources: you can read them, but nobody can report results by hand.
 - When people start coming on their own, the harness flags it as organic growth. Research it first: no money moves
@@ -69,7 +74,20 @@ const item = z.object({
   metric: metricText.nullable().optional(),
   ui: kitShape.nullable().optional().describe('Constraints only: the UI kit pages are built from, like "shadcn/ui, Sonner, Lucide; effects: Magic UI, at most 1 a page". null removes it.'),
   serves: z.array(ref).optional().describe('Which items above this one it serves'),
+  from: z.array(z.string()).optional().describe('Who asks for it: the customer wishes it answers, like W1, or "owner", or "law"'),
+  who: z.string().optional().describe('Wishes only: who wants it'),
+  importance: z.enum(Object.keys(IMPORTANCE)).optional().describe('Wishes only: how much it matters to them'),
+  known: z.enum(KNOWN).optional().describe('Wishes only: heard (a customer said it), seen (numbers show it) or guess'),
+  source: z.string().optional().describe('Wishes only: who said it and when, or which numbers show it. Without one it is a guess'),
 });
+/* What a change to a PvE is made of, beside its op. */
+const changeParts = {
+  section: z.enum([WISHES, ...SECTIONS]).optional(),
+  id: z.string().optional().describe('The item id, for update and remove, like R2'),
+  item: item.optional().describe('For update, only the fields that change'),
+  field: z.enum(FIELDS).optional(),
+  value: z.any().optional(),
+};
 const sheet = z.object({
   way: z.enum(Object.keys(WAYS)),
   uses: z.array(z.enum(SOURCES.map(s => s.id))).min(1).max(4).describe('What does the work already, from the map'),
@@ -162,13 +180,18 @@ export function createServer(h, agentId) {
   tool('leverage_map', 'The leverage map',
     'Where to look for a change worth making that costs almost nothing: three ways to use what is there already (redirect, coordinate, inform), the sources of free leverage, changes to get good at with a first test for each, where else the same change helps, and what still costs something. Read it before you draft the leverage step: start from the change you are most curious about, and find who needs it.', {}, () => mapText(), read);
   tool('make_draft', 'Draft what a step makes',
-    'Draft your version of what a step of the workflow asks for: every part of it, in full and ready to use. Your draft is sealed in the team’s meeting on that step, where every agent drafts its own; the team picks one and forecasts whether the owner would use it as it is. The team works from its pick at once, or after the owner’s yes when the step waits for it. If the owner sends it back, the step is due again, with what the owner wants different. The leverage step also takes a sheet: the owner tries its test once, for free, and what is measured decides whether the team builds on the idea. There the forecast is the chance that the test shows it helps.',
+    'Draft your version of what a step of the workflow asks for: every part of it, in full and ready to use. Your draft is sealed in the team’s meeting on that step, where every agent drafts its own; the team picks one and forecasts whether the owner would use it as it is. The team works from its pick at once, or after the owner’s yes when the step waits for it. If the owner sends it back, the step is due again, with what the owner wants different. The leverage step also takes a sheet: the owner tries its test once, for free, and what is measured decides whether the team builds on the idea. There the forecast is the chance that the test shows it helps. A pit stop also takes your advice and, with the advice change, the changes to the business PvE: start from pve_check. There the forecast is the chance that the owner follows the advice.',
     {
       step: z.string().describe('The step, like offer, funnel or own-1: see workflow'),
       title: z.string().describe('What this version is, in a few words'),
       parts: z.array(z.object({ name: z.string().describe('The part, as the step names it'), text: z.string() })).min(1).describe('Every part the step asks for'),
-      serves: z.array(ref).min(1).describe('What in the PvE it serves'),
+      serves: z.array(ref).optional().describe('What in the PvE it serves. Only a pit stop leaves it out: that is about all of it'),
       sheet: sheet.optional().describe('Only for the leverage step: the test sheet of the idea'),
+      advice: z.enum(Object.keys(ADVICE_ON)).optional().describe(`Only for a pit stop: ${Object.entries(ADVICE_ON).map(([k, v]) => `${k}, ${v}`).join('; ')}`),
+      changes: z.array(z.object({
+        why: z.string().describe('Which numbers or which customers ask for it'),
+        change: z.object({ op: z.enum(['add', 'update', 'remove', 'set']), ...changeParts }),
+      })).max(MAX_CHANGES).optional().describe('Only for a pit stop, with the advice change: what becomes different in the business PvE. The owner may take over some of them'),
     },
     ({ step, ...version }) => h.made.save(me, step, version));
   tool('made_get', 'Read what the team made',
@@ -179,28 +202,28 @@ export function createServer(h, agentId) {
   /* ---- the PvE ---- */
   tool('pve_list', 'List PvEs', 'The business PvE and the PvEs below it.', {}, () => h.pve.list(), read);
   tool('pve_get', 'Read a PvE',
-    'Read a programme of requirements. Requirements and constraints are binding; preferences are what to improve among acceptable results.',
+    'Read a programme of requirements: the problem, what customers want (their wishes, with how much each matters and how it is known), requirements and constraints, which are binding, and preferences, which say what to improve among acceptable results.',
     { id: z.string(), format: z.enum(['markdown', 'json']).optional() },
     ({ id, format }) => (format === 'json' ? h.pve.get(id) : h.pve.markdown(id)), read);
   tool('pve_trace', 'Find gaps',
-    'Items with gaps: no_check (a requirement nobody can check), no_work (nothing serves it), untraced (serves nothing above it), failing (a task failed its check). Good work closes gaps.',
-    {}, () => { const t = h.pve.trace(); return { summary: t.summary, gaps: t.gaps }; }, read);
+    'Items with gaps: no_check (a requirement nobody can check), no_work (nothing serves it), untraced (serves nothing above it), failing (a task failed its check), no_origin (it doesn’t say who asks for it). Customer wishes with gaps: guess (no customer said it and no number shows it) and unanswered (nothing in the PvE answers it). And thin: where the business PvE says too little. Good work closes gaps.',
+    {}, () => { const t = h.pve.trace(); return { summary: t.summary, gaps: t.gaps, thin: t.thin }; }, read);
+  tool('pve_check', 'The PvE next to the numbers',
+    'What the owner’s numbers say about everything in the PvE, over the last four weeks: which requirements and constraints hold, which goals come closer, what nobody measures or has checked yet, which customer wishes are still a guess, how the business and the team are doing, what is settled in detail, and where the PvE says too little. The harness works it out. Read it before a pit stop, and whenever you want to know where things stand.',
+    {}, () => h.pitstop.overview(), read);
   tool('pve_propose', 'Draft a PvE change',
     'Draft a change. Ops: add {section, item}, update {section, id, item}, remove {section, id}, set {field, value}, '
-    + 'create {doc: {id, parent, kind, title, requirements, constraints, preferences}}. Your draft is sealed in the team’s '
+    + 'create {doc: {id, parent, kind, title, problem, wishes, requirements, constraints, preferences}}. A wish says what '
+    + 'customers want, in their own words, and is a guess until a customer said it or numbers show it. In a business PvE '
+    + 'with wishes, every other item says who asks for it (from). Your draft is sealed in the team’s '
     + 'meeting on changes to that PvE (for create, to its parent), where every agent drafts its own; the team picks one '
     + 'and forecasts whether the owner would agree. If the team goes ahead: below the business PvE, adding or tightening '
     + 'a requirement and creating a new PvE apply at once from the team’s level 2. Relaxing, rewording or removing a '
-    + 'requirement, changing preferences or scope, and anything on the business PvE always wait for the owner.',
+    + 'requirement, changing wishes, preferences or scope, and anything on the business PvE always wait for the owner.',
     {
       pve: z.string().optional().describe('The PvE to change (not needed for create)'),
       change: z.object({
-        op: z.enum(['add', 'update', 'remove', 'set', 'create']),
-        section: z.enum(['requirements', 'constraints', 'preferences']).optional(),
-        id: z.string().optional().describe('The item id, for update and remove, like R2'),
-        item: item.optional(),
-        field: z.enum(['title', 'request', 'deliver', 'direction', 'howToCheck']).optional(),
-        value: z.any().optional(),
+        op: z.enum(['add', 'update', 'remove', 'set', 'create']), ...changeParts,
         doc: z.any().optional().describe('For create: the new PvE. Each requirement and preference must serve an item above it.'),
       }),
       reason: z.string().describe('Why, in one or two sentences'),

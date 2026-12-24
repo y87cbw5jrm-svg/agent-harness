@@ -301,8 +301,8 @@ test('stop stops everything, and after it the owner can go on where they were', 
 
 test('a pit stop sent back is held again, and one that waits blocks what comes after it', () => {
   const { h, m } = advised({ advice: 'stop' });
-  assert.match(h.workflow.next('ana').text, /made-4 waits for the owner’s yes/);
-  refused(() => h.experiments.design('ana', {}), /First comes “Pit stop”: made-4 waits/, 'conflict');
+  assert.match(h.workflow.next('ana').text, /“Pit stop”: the owner decides on made-4\./);
+  refused(() => h.experiments.design('ana', {}), /First comes “Pit stop”: the owner decides on made-4\./, 'conflict');
   h.made.back(OWNER, m.id, 'Look at who stopped, and why.');
   assert.equal(h.made.get(m.id).status, 'sent_back');
   assert.match(h.workflow.next('ana').text, /The owner sent made-4 back: Look at who stopped, and why\./);

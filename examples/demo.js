@@ -10,13 +10,16 @@
    passes, the drafts open together without names, the team votes for one and a second is drawn at
    random, everyone seals the chance that each works, they talk, seal again, and the better one goes
    ahead if the team gives it enough. The demo says who drafted what; the meetings never do.
+   The PvE starts from the problem and what customers want. One wish in it is still a guess, and nothing
+   answers it yet.
    Before anyone designs a page, the team agrees on a UI kit: the libraries every page is built from.
    From then on every version says what it is built from, and the launch checks hold it to the kit.
    All season the team takes the two steps of the default workflow: understand the problem, and test with
    real people. After it the owner plugs in two more, like building blocks: a marketing and sales funnel,
    and a step of the owner's own that waits for a yes. Then comes the leverage map: an idea that runs on
    what is there already, with a first test that costs nothing. The owner tries it once, and what was
-   measured decides: the first idea is dropped, the second holds.
+   measured decides: the first idea is dropped, the second holds. Last comes the pit stop: the harness
+   holds the PvE against the numbers, the team advises to change it, and the owner decides.
    The team has one agent for every €50 of the daily budget: a fourth agent, dex, waits for a seat all
    season, and joins when the owner raises the budget at the end.
    Nothing here is real, so nothing here counts as progress: that takes a real business's profit.
@@ -367,7 +370,9 @@ export async function runDemo({ out = 'harness-demo', quiet = false, seed = 10, 
   for (const id of AGENTS) h.addAgent(OWNER, id, { model: MODELS[id] });
   const business = h.pve.importMarkdown(OWNER, fs.readFileSync(path.join(here, 'business.pve.md'), 'utf8'), { id: 'business' });
   say('   Workspace "Weekly meal planner". A team of three agents: ana (claude), ben (gpt), cas (qwen). The team starts at level 0.');
-  say(`   Business PvE imported from a Systems Engineering file: ${business.requirements.length} requirements, ${business.constraints.length} constraints, ${business.preferences.length} preferences.`);
+  say(`   Business PvE imported: the problem it solves, ${business.wishes.length} customer wishes, ${business.requirements.length} requirements, ${business.constraints.length} constraints, ${business.preferences.length} preferences.`);
+  const open = business.wishes.find(w => w.known === 'guess');
+  say(`   Every item says who asks for it. One wish is still a guess, and nothing answers it yet: ${open.id}, “${open.text}”`);
   const dex = h.addAgent(OWNER, 'dex', { model: 'claude' });
   say(`   The owner adds a fourth agent, dex (claude). ${h.seats().why} So dex ${dex.status === 'waiting' ? 'waits for a seat' : 'joins at once'}.`);
   say('   Nobody owns a piece of work: every analysis, test, PvE change, spending request and task report is decided in a meeting of all three.');
@@ -805,6 +810,43 @@ export async function runDemo({ out = 'harness-demo', quiet = false, seed = 10, 
   const trials = [firstIdea, secondIdea].map(v => h.meeting.view(OWNER, v.id));
   say(`   What the owner measured scores the team's forecasts too (${trials.map(v => `${pct(answer(v).round2)}: ${v.outcome}`).join('; ')}).`);
 
+  act('After the season · The pit stop: the PvE next to the numbers');
+  h.workflow.plug(OWNER, 'pitstop');
+  say('   The owner plugs in the pit stop: after every test the team holds everything against the PvE, and advises to go on, to change it or to stop.');
+  h.tasks.checked(OWNER, 'business:R2', { holds: true, saw: 'Read every complaint of the last month: none about pressure or hidden costs.' });
+  const facts = h.pitstop.overview(), fact = id => facts.innovation.find(l => l.startsWith(`business:${id} `));
+  say(`   The harness works out the facts, from the owner's sources. ${facts.project[0]}`);
+  for (const id of ['R1', 'R2', 'P1']) say(`   ${fact(id)}`);
+  say(`   Where the PvE says too little: ${facts.thin.join(' ')}`);
+  const refunds = h.pitstop.numbers().find(r => r.ref === 'business:R1').value;
+  h.made.save('ana', 'pitstop', {
+    ...make('pitstop', 'Answer who can’t eat everything', [
+      'Profit is where it was a month ago, and so is the share of trials that pay.',
+      'Refunds and complaints stay well below their limits. Three readers asked about picky eaters, and nothing in the PvE answers them.',
+      'Most of our tests found no winner. They were small changes, and this wish is a big one.',
+      'Put the wish in the PvE as something people said, and ask that every plan can answer it.',
+    ]),
+    advice: 'change', changes: [
+      { why: 'Three readers of the cooking blog asked.', change: { op: 'update', section: 'wishes', id: open.id, item: { known: 'heard', source: 'Three readers of the cooking blog' } } },
+      { why: 'Nothing in the PvE answers that wish.', change: { op: 'add', section: 'requirements', item: { text: 'A plan can leave out what someone at the table can’t eat.', check: 'Plan a week without nuts and without pork, on a phone.', from: [open.id] } } },
+      { why: `Refunds are at ${(refunds * 100).toFixed(1)}%.`, change: { op: 'update', section: 'requirements', id: 'R1', item: { metric: 'refunds/paid <= 4%' } } },
+    ],
+  });
+  h.made.save('ben', 'pitstop', {
+    ...make('pitstop', 'It works, so go on', ['The season made money.', 'Every limit holds.', 'We found three winners.', 'Go on with the tests: a change now costs time.']), advice: 'go_on',
+  });
+  const pitMet = hold('make', 'pitstop', {
+    votes: { cas: 'ana' }, p1: (a, by) => (by === 'ana' ? { ana: 0.7, ben: 0.5, cas: 0.55 } : { ana: 0.3, ben: 0.8, cas: 0.45 })[a],
+    why: (a, p) => (p >= 0.5 ? 'It is what the facts ask for.' : 'It leaves out what nobody has answered.'),
+    talk: { ana: [{ text: 'This says nothing about the guess. One person who can’t eat nuts decides for the whole table.', about: 'ben', ref: `business:${open.id}`, evidence: { kind: 'data', source: 'Three readers of the cooking blog' } }] },
+  });
+  const pit = h.made.get(pitMet.decision.work.id);
+  say(`   ana drafts a change to the PvE, ben drafts to go on, cas passes. In the talk: “${pitMet.remarks[0].text}”`);
+  say(`   The team gives ana's ${pct(answer(pitMet).round2)} that the owner follows it, and ben's ${pct(pitMet.answer[pitMet.agenda.find(i => i.id !== pitMet.decision.item).id].round2)}. ${pit.id} waits for the owner, with ${plural(pit.review.changes.length, 'change')}:`);
+  pit.review.changes.forEach((c, i) => say(`   ${i + 1}. ${c.text} Why: ${c.why}`));
+  const { decision } = h.made.decide(OWNER, pit.id, { what: 'change', changes: [0, 1], note: 'First see what more choice does to refunds.' });
+  say(`   The owner takes over the first two, and writes: “${decision.note}” The PvE is now version ${decision.version}, and ${h.pitstop.overview().thin.length ? 'still says too little somewhere' : 'no wish in it is a guess or without an answer'}.`);
+
   act('After the season · A bigger budget seats a bigger team');
   h.pve.propose(OWNER, { pve: 'business', reason: 'The season paid for itself: more room for ads.', change: { op: 'update', section: 'constraints', id: 'C1', item: { text: 'Advertising costs at most €200 a day.', metric: 'daily_spend <= 200' } } });
   const seats = h.teamSeats();
@@ -826,6 +868,7 @@ export async function runDemo({ out = 'harness-demo', quiet = false, seed = 10, 
     seats,
     workflow: h.workflow.get().steps.map(s => s.id),
     made: h.store.all('made').map(x => `${x.id} ${x.step} ${x.status}`),
+    pit: { advice: pit.review.advice, decided: decision.what, changes: decision.changes.map(i => i + 1), thin: facts.thin.length, thinAfter: h.pitstop.overview().thin.length },
     meetings,
     events: h.store.eventCount(),
   };

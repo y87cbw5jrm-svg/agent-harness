@@ -4,7 +4,8 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { Harness, HarnessError, OWNER, SOURCE_KINDS } from './harness.js';
 import { renderReport } from './report.js';
-import { formatMetric } from './pve.js';
+import { formatMetric, wishesOf } from './pve.js';
+import { ADVICE_ON } from './pitstop.js';
 import { formatKit } from './ui.js';
 import { WORK, EVIDENCE_KINDS } from './meeting.js';
 import { WAYS, SOURCES, CHANGES, PROCESSES, PAID, SEARCH, USEFUL_TEST, EXAMPLE, EVERY, low, ruleText, trialText } from './leverage.js';
@@ -19,10 +20,18 @@ Set up
   harness cap <level|none>                     cap the level the team may act at without you (none lifts the cap)
   harness mcp --agent <id>                     run the MCP server for one agent (put this in the agent's MCP config)
 
-The PvE
+The PvE: the problem, what customers want, and what every result has to meet
   harness pve import <file.md> --id business   import a PvE (the …-pve.md that Systems Engineering downloads works)
   harness pve import <file.md> --id <id> --parent <id> --kind funnel
   harness pve list | show <id> | export <id> [--out file.md] | history <id> | trace
+  harness pve check                            hold it against your numbers: what holds, which goals come closer, and
+                                               what nobody knows yet
+  harness pve found <wish> heard|seen --source "…"
+                                               what you found out about a customer wish, like W1: customers said it, or
+                                               the numbers show it, and who or which. Without that it stays a guess
+  harness pve found <wish> no                  it isn't so: the wish goes out
+  harness pve checked <item> yes|no --note "…" you looked at a requirement or constraint yourself, like R2: whether it
+                                               holds, and what you saw
   harness ui [<pve>] [--catalog]               the UI kit pages are built from, what agents are told, libraries by role
 
 The workflow: the steps the team takes, plugged together like building blocks
@@ -40,6 +49,13 @@ The workflow: the steps the team takes, plugged together like building blocks
   harness made [<id>]                          what the team made and works from, or one of them in full
   harness made use <id> | back <id> --note "…" | drop <id>   say yes, have it made again, or go on without it
   harness made export <id> --out file.md       to change it yourself; then: harness made write <step> <file.md>
+
+The pit stop: after every test the team holds everything against the PvE and advises you
+  harness workflow add pitstop                 or a workflow that has it: harness workflow use wishes-first
+  harness made decide <id> go_on | change | stop [--note "…"]
+                                               change takes over the team's changes to the PvE, or with --only 1,3 some
+                                               of them; stop pauses everything
+  harness made decide <id> own                 you changed the PvE yourself (harness pve export, and then import)
 
 The leverage map: start from what is there already, at zero cost
   harness leverage [redirect|coordinate|inform]   the map: what does the work already, changes to get good at with a
@@ -93,7 +109,7 @@ function show(value, json) {
   else say(value);
 }
 
-function statusText(s) {
+function statusText(s, h) {
   const lines = [s.workspace || 'Harness'];
   lines.push(s.stopped.on ? `STOPPED since ${s.stopped.at}: ${s.stopped.reason}` : 'Running.');
   const p = s.profit;
@@ -108,7 +124,7 @@ function statusText(s) {
   for (const a of s.approvals) {
     lines.push(`  ${a.id}  ${a.type.padEnd(10)} ${a.summary}  (${a.requestedBy})`);
     for (const r of a.reasons) lines.push(`      · ${r}`);
-    if (a.type === 'made') lines.push(`      · ${READ(a.subject)}`);
+    if (a.type === 'made') lines.push(...onMade(h, a.subject).map(x => `      · ${x}`));
   }
   for (const t of s.toTry) lines.push(`  ${t.made}  try once   “${t.title}”`, `      · Measure ${t.measure.what}, before and after. It has to go ${ruleText(t.measure)}.`, `      · ${READ(t.made)}. Then: harness made tried ${t.made} --before <number> --after <number>`);
   if (!s.approvals.length && !s.toTry.length) lines.push('  nothing');
@@ -122,10 +138,11 @@ function statusText(s) {
     const r = a.record;
     lines.push(`  ${a.agent.padEnd(10)} ${String(a.model).padEnd(10)} ${r.resolved} scored, sealed skill ${skill(r.skill)}`);
   }
-  lines.push('', `Workflow: ${s.workflow.name}`, ...s.workflow.steps.map(x => `  ${x.name.padEnd(28)} ${STEP_STATE[x.state]}${x.made ? `, ${x.made.id}` : ''}`), `  Next: ${s.workflow.next}`);
+  lines.push('', `Workflow: ${s.workflow.name}`, ...s.workflow.steps.map(x => `  ${x.name.padEnd(28)} ${x.state === 'waiting' && x.made && x.made.review ? 'you decide' : STEP_STATE[x.state]}${x.made ? `, ${x.made.id}` : ''}`), `  Next: ${s.workflow.next}`);
   lines.push('', `PvEs: ${s.pves.map(p => `${p.id} v${p.version}${p.parent ? ` (below ${p.parent})` : ''}`).join(', ') || 'none yet'}`);
   if (s.pves.length) lines.push(`UI kit: ${s.ui.kits.join('; ') || 'none yet. Pages get one before anyone designs them: see harness ui'}`);
-  lines.push(`Gaps: ${s.gaps.noWork} with no work, ${s.gaps.noCheck} without a check, ${s.gaps.untraced} untraced, ${s.gaps.failing} failing`);
+  lines.push(`Gaps: ${s.gaps.noWork} with no work, ${s.gaps.noCheck} without a check, ${s.gaps.untraced} untraced, ${s.gaps.failing} failing${noOrigin(s.gaps)}`);
+  if (s.gaps.wishes) lines.push(`Customer wishes: ${wishCount(s.gaps)}`);
   lines.push(`Experiments: ${s.experiments.map(e => `${e.id} ${e.status} "${e.title}"`).join('; ') || 'none open'}`);
   lines.push(`Meetings open: ${s.meetings.length ? '' : 'none'}`);
   for (const r of s.meetings) lines.push(`  ${r.id.padEnd(9)} ${r.stage.padEnd(12)} ${r.question}${r.waitingOn && r.waitingOn.length ? ` (waiting for ${and(r.waitingOn)})` : ''}`);
@@ -139,6 +156,12 @@ function statusText(s) {
 }
 
 const READ = id => `Read it: harness made ${id}`;
+/** How many wishes there are, and what is still to find out about them. */
+const wishCount = g => `${g.wishes}, ${g.guesses} still a guess, ${g.unanswered} that nothing answers`;
+const noOrigin = g => (g.noOrigin ? `, ${g.noOrigin} ${g.noOrigin > 1 ? 'don’t say who asks for them' : 'doesn’t say who asks for it'}` : '');
+const DECIDE = m => `Decide: harness made decide ${m.id} go_on|change|stop${m.review.changes.length > 1 ? ' (some of the changes: change --only 1)' : ''}`;
+/** What the owner can do about something the team made: read it, and at a pit stop decide. */
+const onMade = (h, id) => { const m = h.made.get(id); return [READ(id), ...(m.review ? [DECIDE(m)] : [])]; };
 const STEP_STATE = { done: 'done', now: 'now', waiting: 'waits for your yes', trying: 'you try it once', running: 'running', later: 'later', beside: 'beside the others' };
 const MADE_STATE = { waiting: 'waits for your yes', trying: 'you try it once', in_use: 'in use', failed: 'tried, and dropped', sent_back: 'being made again', replaced: 'replaced', dropped: 'put aside' };
 
@@ -147,11 +170,11 @@ function workflowText(v) {
   let n = 0;
   const lines = [v.name];
   for (const s of v.steps) {
-    lines.push(`  ${(s.state === 'beside' ? '+' : `${++n}.`).padEnd(3)} ${s.step.padEnd(11)} ${s.name}: ${STEP_STATE[s.state]}`, `      ${s.what}`);
+    lines.push(`  ${(s.state === 'beside' ? '+' : `${++n}.`).padEnd(3)} ${s.step.padEnd(11)} ${s.name}: ${s.state === 'waiting' && s.made && s.made.review ? 'you decide' : STEP_STATE[s.state]}`, `      ${s.what}`);
     const how = [s.repeat, s.waitsForOwner ? 'waits for your yes' : null, s.customersReadIt ? 'customers read it' : null].filter(Boolean).join(', ');
     if (s.parts) lines.push(`      ${how[0].toUpperCase()}${how.slice(1)}. Its parts: ${s.parts.join('; ')}`);
     if (s.ownerSays) lines.push(`      You told the team: ${s.ownerSays}`);
-    if (s.made) lines.push(`      ${s.made.id} “${s.made.title}”, ${MADE_STATE[s.made.status] || s.made.status}`);
+    if (s.made) lines.push(`      ${s.made.id} “${s.made.title}”, ${madeState(s.made)}`);
   }
   lines.push('', `Next: ${v.next}`);
   return lines.join('\n');
@@ -165,7 +188,9 @@ function libraryText(steps, sets) {
 }
 
 const TRY = m => `Try it once: measure ${m.sheet.measure.what}, before and after. It has to go ${ruleText(m.sheet.measure)}. Then: harness made tried ${m.id} --before <number> --after <number>`;
-const madeLine = m => `${m.id.padEnd(8)} ${m.name}: “${m.title}”  ${MADE_STATE[m.status] || m.status}${m.by === OWNER ? ', written by you' : ''}`;
+/** Where something the team made is, and at a pit stop what was decided. */
+const madeState = m => (m.decision ? `${m.decision.by === OWNER ? 'you' : 'the team'} decided to ${ADVICE_ON[m.decision.what]}` : m.status === 'waiting' && m.review ? 'you decide' : MADE_STATE[m.status] || m.status);
+const madeLine = m => `${m.id.padEnd(8)} ${m.name}: “${m.title}”  ${madeState(m)}${m.by === OWNER ? ', written by you' : ''}`;
 /** What was made, as text the owner can change in an editor and hand back with made write. */
 const madeMarkdown = m => [`# ${m.title}`, ...m.parts.map(p => `## ${p.name}\n\n${p.text}`), ...(m.sheet ? [`## ${SHEET}\n\n${sheetMarkdown(m.sheet)}`] : [])].join('\n\n') + '\n';
 
@@ -346,8 +371,18 @@ function sourcesText(list) {
     || 'No sources yet. The first: harness source add <id> --kind payments --provides payment,refund';
 }
 
+const MATTERS = { high: 'matters most', normal: 'matters', low: 'matters less' };
+const HOW_KNOWN = { heard: 'customers said so', seen: 'the numbers show it', guess: 'still a guess' };
+/** Who asks for an item: customers' wishes by id, the owner or the law. */
+const askedBy = from => and(from.map(x => (x === OWNER ? 'you' : x === 'law' ? 'the law' : x)));
+
 function pveText(doc) {
   const lines = [`${doc.title}  (${doc.id}, ${doc.kind}, version ${doc.version}${doc.parent ? `, below ${doc.parent}` : ''})`];
+  if (doc.problem) lines.push('', 'The problem it solves:', ...doc.problem.split('\n').map(l => `  ${l}`));
+  if (wishesOf(doc).length) {
+    lines.push('', 'What customers want:');
+    for (const w of doc.wishes) lines.push(`  ${w.id}  ${w.text}`, `      ${w.who ? `${w.who}: ` : ''}${MATTERS[w.importance]}, ${HOW_KNOWN[w.known]}${w.source ? ` (${w.source})` : ''}`);
+  }
   for (const [section, label] of [['requirements', 'Requirements'], ['constraints', 'Constraints'], ['preferences', 'Preferences']]) {
     if (!doc[section].length) continue;
     lines.push('', label + ':');
@@ -357,9 +392,30 @@ function pveText(doc) {
       if (it.metric) lines.push(`      metric: ${formatMetric(it.metric)}`);
       if (it.ui) lines.push(`      UI kit: ${formatKit(it.ui)}`);
       if (it.serves) lines.push(`      serves: ${it.serves.join(', ')}`);
+      if (it.from) lines.push(`      asked for by: ${askedBy(it.from)}`);
     }
   }
   return lines.join('\n');
+}
+
+/** What has a gap, and where the business PvE says too little. */
+function traceText(t) {
+  const n = t.summary;
+  return [`${n.items} items. Gaps: ${n.noWork} no work, ${n.noCheck} no check, ${n.untraced} untraced, ${n.failing} failing${noOrigin(n)}.`,
+    ...(n.wishes ? [`Customer wishes: ${wishCount(n)}.`] : []),
+    ...t.gaps.map(g => `  ${g.ref.padEnd(16)} ${g.gaps.join(', ').padEnd(20)} ${g.text}`),
+    ...t.thin.filter(x => !x.ids.length).map(x => `The business PvE: ${x.text}`)].join('\n');
+}
+
+/** The facts of a pit stop, or as they are now: { project, innovation, team }. */
+const factsText = f => [['The business', f.project], ['The PvE next to the numbers', f.innovation], ['The team', f.team]]
+  .flatMap(([head, lines]) => ['', `${head}:`, ...lines.map(l => `  ${l}`)]);
+
+/** The PvE next to the numbers, as they are now. */
+function checkText(o) {
+  return [`The last ${o.days} days, from your own sources.`, ...factsText(o),
+    ...(o.settled.length ? ['', 'Settled in detail:', ...o.settled.map(l => `  ${l}`)] : []),
+    ...(o.thin.length ? ['', 'Where the PvE says too little:', ...o.thin.map(l => `  ${l}`)] : [])].join('\n');
 }
 
 function uiText(r) {
@@ -388,6 +444,7 @@ export async function run(argv) {
       catalog: { type: 'boolean' },
       before: { type: 'string' }, after: { type: 'string' }, minutes: { type: 'string' },
       at: { type: 'string' }, task: { type: 'string' }, parts: { type: 'string' }, repeat: { type: 'string' }, ask: { type: 'string' }, seen: { type: 'string' },
+      only: { type: 'string' },
       help: { type: 'boolean', short: 'h' },
     },
   });
@@ -429,7 +486,7 @@ export async function run(argv) {
     switch (cmd) {
       case 'status': {
         const s = h.status(OWNER);
-        show(o.json ? s : statusText(s), o.json);
+        show(o.json ? s : statusText(s, h), o.json);
         break;
       }
       case 'agent': {
@@ -451,7 +508,8 @@ export async function run(argv) {
         if (a === 'import') {
           if (!b) throw new HarnessError('invalid', 'harness pve import <file.md> --id <id>');
           const doc = h.pve.importMarkdown(OWNER, fs.readFileSync(b, 'utf8'), { id: o.id, kind: o.kind, parent: o.parent });
-          say(`Imported ${doc.id}, version ${doc.version}: ${doc.requirements.length} requirements, ${doc.constraints.length} constraints, ${doc.preferences.length} preferences.`);
+          const wishes = wishesOf(doc).length;
+          say(`Imported ${doc.id}, version ${doc.version}: ${wishes ? `${plural(wishes, 'customer wish', 'customer wishes')}, ` : ''}${doc.requirements.length} requirements, ${doc.constraints.length} constraints, ${doc.preferences.length} preferences.`);
           const gaps = h.pve.trace().items.filter(i => i.ref.startsWith(doc.id + ':') && i.gaps.includes('no_check'));
           if (gaps.length) say(`Without a check: ${gaps.map(g => g.ref).join(', ')}. Add one, or nobody can tell whether it's met.`);
         } else if (a === 'list' || !a) {
@@ -466,9 +524,23 @@ export async function run(argv) {
           show(o.json ? h.pve.history(b) : h.pve.history(b).map(v => `v${v.version}  ${v.at}  ${v.by.padEnd(8)} ${v.note}`).join('\n'), o.json);
         } else if (a === 'trace') {
           const t = h.pve.trace();
-          show(o.json ? t : [`${t.summary.items} items. Gaps: ${t.summary.noWork} no work, ${t.summary.noCheck} no check, ${t.summary.untraced} untraced, ${t.summary.failing} failing.`,
-            ...t.gaps.map(g => `  ${g.ref.padEnd(16)} ${g.gaps.join(', ').padEnd(20)} ${g.text}`)].join('\n'), o.json);
-        } else throw new HarnessError('invalid', 'harness pve import | list | show | export | history | trace');
+          show(o.json ? t : traceText(t), o.json);
+        } else if (a === 'check') {
+          h.tick();
+          show(o.json ? { ...h.pitstop.facts(), details: h.pitstop.details() } : checkText(h.pitstop.overview()), o.json);
+        } else if (a === 'found' || a === 'checked') {
+          /* An item of the business PvE goes by its own id: W1 is business:W1. */
+          const root = h.pve.root(), id = b && !b.includes(':') && root ? `${root.id}:${b.toUpperCase()}` : b;
+          if (a === 'found') {
+            if (!id || !['heard', 'seen', 'no'].includes(c)) throw new HarnessError('invalid', 'harness pve found <wish> heard|seen --source "who said it, or which numbers show it", or harness pve found <wish> no');
+            const [pve, wish] = id.split(':'), doc = h.pve.foundOut(OWNER, pve, wish, { known: c, source: o.source });
+            show(o.json ? doc : c === 'no' ? `${id} is out of the PvE, now version ${doc.version}. What came from it stays, for you to judge: harness pve trace` : `${id}: ${HOW_KNOWN[c]}. The PvE is now version ${doc.version}.`, o.json);
+          } else {
+            if (!id || !['yes', 'no'].includes(c)) throw new HarnessError('invalid', 'harness pve checked <item> yes|no --note "what you looked at, and what you saw"');
+            const t = h.tasks.checked(OWNER, id, { holds: c === 'yes', saw: o.note });
+            show(o.json ? t : `${id} ${c === 'yes' ? 'holds' : 'doesn’t hold'}: ${t.checks[0].evidence} (${t.id})`, o.json);
+          }
+        } else throw new HarnessError('invalid', 'harness pve import | list | show | export | history | trace | check | found | checked');
         break;
       }
       case 'ui': {
@@ -511,13 +583,19 @@ export async function run(argv) {
         break;
       }
       case 'made': {
-        const one = id => { if (!id) throw new HarnessError('invalid', 'harness made <id> | use <id> | tried <id> --before 40 --after 31 | skip <id> | back <id> --note "…" | drop <id> | export <id> --out file.md | write <step> <file.md>'); return id; };
+        const one = id => { if (!id) throw new HarnessError('invalid', 'harness made <id> | use <id> | tried <id> --before 40 --after 31 | skip <id> | decide <id> go_on|change|own|stop | back <id> --note "…" | drop <id> | export <id> --out file.md | write <step> <file.md>'); return id; };
         if (a === 'list' || !a) {
           const list = a ? h.made.list() : [...h.made.list({ status: 'waiting' }), ...h.made.list({ status: 'trying' }), ...h.made.inUse()];
           show(o.json ? list : list.map(madeLine).join('\n') || 'Nothing yet. The steps of the workflow that make something: harness workflow', o.json);
         } else if (a === 'export') {
           const md = madeMarkdown(h.made.get(one(b)));
           if (o.out) { fs.writeFileSync(o.out, md); say(`Wrote ${o.out}. Change it, and then: harness made write ${h.made.get(b).step} ${o.out}`); } else process.stdout.write(md);
+        } else if (a === 'decide') {
+          /* The changes are counted from 1 here, as they are printed. */
+          const only = o.only == null ? undefined : String(o.only).split(',').map(x => Number(x) - 1);
+          const m = h.made.decide(OWNER, one(b), { what: c === 'own' ? 'change' : c, own: c === 'own', changes: only, note: o.note });
+          const d = m.decision, n = m.review.changes.length;
+          show(o.json ? m : `${madeLine(m)}${d.what === 'change' ? `. The PvE is now version ${d.version}${d.own || d.changes.length === n ? '' : `, with ${d.changes.length} of the ${n} changes`}.` : d.what === 'stop' ? '. Everything is paused until you run harness resume.' : '.'}`, o.json);
         } else if (['use', 'tried', 'skip', 'back', 'drop', 'write'].includes(a)) {
           /* What was measured, as numbers: anything else is refused, and so is a missing one. */
           const n = x => { if (o[x] == null) return undefined; if (!String(o[x]).trim() || !Number.isFinite(Number(o[x]))) throw new HarnessError('invalid', `--${x} is a number.`); return Number(o[x]); };
@@ -527,7 +605,9 @@ export async function run(argv) {
           show(o.json ? m : `${madeLine(m)}${a === 'tried' ? `\n${trialText(m, { you: true })}` : m.status === 'trying' ? `\n${TRY(m)}` : ''}`, o.json);
         } else {
           const m = h.made.get(a === 'show' ? one(b) : a);
-          show(o.json ? m : `${madeLine(m)}${m.serves.length ? `\nServes ${m.serves.join(', ')}` : ''}${m.note ? `\nYou asked: ${m.note}` : ''}${m.status === 'trying' ? `\n${TRY(m)}` : ''}\n\n${h.made.text(m.id, { you: true })}`, o.json);
+          /* A pit stop is about the whole PvE, and comes with the facts it was decided on. */
+          const about = m.review ? (m.status === 'waiting' ? `\n${DECIDE(m)}` : '') : m.serves.length ? `\nServes ${m.serves.join(', ')}` : '';
+          show(o.json ? m : `${madeLine(m)}${about}${m.note ? `\nYou asked: ${m.note}` : ''}${m.status === 'trying' ? `\n${TRY(m)}` : ''}\n\n${h.made.text(m.id, { you: true })}${m.facts ? `\n${factsText(h.pitstop.lines(m.facts)).join('\n')}` : ''}`, o.json);
         }
         break;
       }
@@ -570,7 +650,7 @@ export async function run(argv) {
       }
       case 'approvals': {
         const list = h.approvals.list({ status: 'pending' });
-        show(o.json ? list : list.map(x => [`${x.id}  ${x.type}  ${x.summary}  (${x.requestedBy})`, ...x.reasons.map(r => `    · ${r}`), ...(x.type === 'made' ? [`    · ${READ(x.subject)}`] : [])].join('\n')).join('\n') || 'Nothing waits for you.', o.json);
+        show(o.json ? list : list.map(x => [`${x.id}  ${x.type}  ${x.summary}  (${x.requestedBy})`, ...x.reasons.map(r => `    · ${r}`), ...(x.type === 'made' ? onMade(h, x.subject).map(l => `    · ${l}`) : [])].join('\n')).join('\n') || 'Nothing waits for you.', o.json);
         break;
       }
       case 'approve':

@@ -111,7 +111,7 @@ test('at a pit stop the team starts from the facts, and the owner reads three li
   for (const c of wrote) {
     assert.match(c, /In the last 28 days €1,164\.00 came in and €0\.00 went out/);
     assert.match(c, /business:R1 \(refunds\/paid <= 5%\): holds/);
-    assert.match(c, /Customer wishes W1: still a guess/);
+    assert.match(c, /Customer wish W1: still a guess/);
     assert.match(c, /What doesn't hold asks for better work, not for a looser limit/);
   }
   const votes = ask.calls.filter(c => c.includes('Task: vote.') && c.includes('The advice:'));

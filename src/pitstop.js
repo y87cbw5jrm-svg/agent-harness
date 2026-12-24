@@ -10,7 +10,7 @@
    The pit stop follows the PIT-stop (project, innovation, team) of Oskam and others, "Ontwerpen van
    technische innovaties" (4th edition, 2026), p. 36–39, where a team holds one at the end of every phase:
    first by itself, and then with the client, who decides to go on, to adjust or to stop. */
-import { need, clean, list, dayOf, and, percent, money as amount, plural, OWNER, TEAM } from './util.js';
+import { need, clean, list, dayOf, and, percent, sentence, money as amount, plural, OWNER, TEAM } from './util.js';
 import { SECTIONS, BINDING, isRate, meets, formatMetric, applyChange, classifyChange, describeChange, wishesOf } from './pve.js';
 import { wilson, twoProportion } from './stats.js';
 import { GUARDRAIL, ENDED } from './experiments.js';
@@ -174,6 +174,7 @@ export class PitStop {
     const called = this.h.meeting.all().filter(r => r.state === 'resolved' && r.work && r.decision && r.answer[r.decision.item])
       .map(r => ({ p: r.answer[r.decision.item].round2, yes: r.outcome === 1 })).filter(x => x.p !== 0.5);
     const root = this.h.pve.root();
+    need(root, 'There is no business PvE yet, so there is nothing to hold against the numbers.', 'not_found');
     const known = k => wishesOf(root).filter(w => w.known === k).map(w => w.id);
     const before = this.h.made.list({ step: PIT_STOP }).filter(m => m.decision).pop();
     return {
@@ -198,7 +199,7 @@ export class PitStop {
       ],
       innovation: [
         ...f.numbers.map(r => numberLine(r, cur)),
-        ...['heard', 'seen', 'guess'].filter(k => f.wishes[k].length).map(k => `Customer wishes ${and(f.wishes[k])}: ${{ heard: 'customers said so', seen: 'the numbers show it', guess: 'still a guess' }[k]}.`),
+        ...['heard', 'seen', 'guess'].filter(k => f.wishes[k].length).map(k => `Customer ${f.wishes[k].length > 1 ? 'wishes' : 'wish'} ${and(f.wishes[k])}: ${{ heard: 'customers said so', seen: 'the numbers show it', guess: 'still a guess' }[k]}.`),
         ...(f.wishes.heard.length + f.wishes.seen.length + f.wishes.guess.length ? [] : ['The PvE has no customer wishes.']),
       ],
       team: [
@@ -206,6 +207,15 @@ export class PitStop {
         ...(f.team.asked ? [`The team asked the owner for ${plural(f.team.asked, 'thing')}, and the owner said yes to ${f.team.agreed === f.team.asked ? 'all of it' : f.team.agreed || 'none'}.`] : []),
         ...(f.team.open ? [`${plural(f.team.open, 'task')} open.`] : []),
       ],
+    };
+  }
+
+  /** All of it in lines, for an agent or the command line: the facts, what is settled in detail, and where the
+      business PvE itself still says too little. */
+  overview() {
+    return {
+      days: DAYS, ...this.lines(), settled: this.details().map(detailLine),
+      thin: this.h.pve.trace().thin.map(t => (t.ids.length ? `${t.text.replace(/\.$/, '')} (${t.ids.join(', ')}).` : t.text)),
     };
   }
 
@@ -269,12 +279,21 @@ const WHY = {
 };
 const STATE = { holds: 'holds', broken: 'DOESN’T HOLD', close: 'over the limit, but with so few people it can be chance', guarded: 'kept by the harness', better: 'better', worse: 'WORSE', same: 'no clear difference', first: 'measured, with nothing earlier to compare', unknown: 'unknown' };
 
-/** One item and what the numbers say about it, for an agent: "business:R1 (refunds/paid <= 5%): holds, 4 of 120, 3.3%". */
-export function numberLine(r, currency) {
+/** What was seen of one item, or why nothing was: "4 of 120, 3.3%". */
+export function seenText(r, currency) {
   const worth = v => (r.n != null ? percent(v) : r.money ? amount(v, currency) : String(v));
-  const seen = r.state === 'unknown' ? `: ${WHY[r.why](r)}`
-    : r.check ? `: ${r.check.evidence} (${r.check.by === 'person' ? 'checked by a person' : r.check.by === 'automated' ? 'an automated check' : 'checked by an agent'}, ${r.check.task})`
-      : r.state === 'guarded' ? (r.by === 'budget' ? ': nothing that goes over it can start' : ': pages outside it can’t launch')
-        : `, ${r.n != null ? `${r.x} of ${r.n}, ` : ''}${worth(r.value)}${r.was != null ? ` against ${worth(r.was)} in the ${DAYS} days before` : ''}${r.day ? ` on the most expensive day, ${r.day}` : ''}${r.few ? ', with few people so far' : ''}`;
-  return `${r.ref}${r.metric ? ` (${r.metric})` : ` “${r.text}”`}: ${STATE[r.state]}${seen}.`;
+  return r.state === 'unknown' ? WHY[r.why](r)
+    : r.check ? `${r.check.evidence} (${r.check.by === 'person' ? 'checked by a person' : r.check.by === 'automated' ? 'an automated check' : 'checked by an agent'}, ${r.check.task})`
+      : r.state === 'guarded' ? (r.by === 'budget' ? 'nothing that goes over it can start' : 'pages outside it can’t launch')
+        : `${r.n != null ? `${r.x} of ${r.n}, ` : ''}${worth(r.value)}${r.was != null ? ` against ${worth(r.was)} in the ${DAYS} days before` : ''}${r.day ? ` on the most expensive day, ${r.day}` : ''}${r.few ? ', with few people so far' : ''}`;
 }
+
+/** The same with what it means: "holds, 4 of 120, 3.3%". */
+export const standText = (r, currency) => `${STATE[r.state]}${r.check || ['unknown', 'guarded'].includes(r.state) ? ':' : ','} ${seenText(r, currency)}`;
+
+/** The same with the item, for an agent: "business:R1 (refunds/paid <= 5%): holds, 4 of 120, 3.3%." */
+export const numberLine = (r, currency) => `${r.ref}${r.metric ? ` (${r.metric})` : ` “${r.text}”`}: ${standText(r, currency)}.`;
+
+/** Something that is settled, in a line. */
+export const detailLine = d => sentence(d.kind === 'won' ? `“${d.title}” won ${d.id}, “${d.of}” (${d.serves.join(', ')})${d.text ? `: ${d.text}` : ''}`
+  : d.kind === 'made' ? `“${d.title}” (${d.id}, ${d.of}): customers read it now` : `The UI kit (${d.id}): ${d.text}`);

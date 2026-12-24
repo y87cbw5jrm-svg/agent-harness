@@ -451,13 +451,13 @@ export class Workflow {
     const i = queue.findIndex(x => x.id === s.id);
     need(i >= 0, `“${s.name}” comes after the tests: it starts once a test has ended.`, 'conflict');
     if (kind === 'make') {
-      need(!queue[i].waiting, `“${s.name}” waits for the owner’s yes, on ${queue[i].waiting}.`, 'conflict');
+      need(!queue[i].waiting, s.review ? `“${s.name}” waits until the owner decides on ${queue[i].waiting}.` : `“${s.name}” waits for the owner’s yes, on ${queue[i].waiting}.`, 'conflict');
       need(!queue[i].trying, `“${s.name}” waits for the owner, who tries ${queue[i].trying} once.`, 'conflict');
       need(!queue[i].early, `“${s.name}” starts once a test has ended.`, 'conflict');
       need(queue[i].due, `“${s.name}” is done: ${queue[i].made || 'nothing more to make'}.${queue[i].next ? ` It is due again on ${queue[i].next}.` : ''}`, 'conflict');
     }
     const first = queue.slice(0, i).find(x => (x.type === 'make' ? x.due || x.waiting || x.trying : kind === 'make' && x.due));
-    need(!first, first && `First comes “${first.name}”${first.waiting ? `: ${first.waiting} waits for the owner’s yes` : first.trying ? `: the owner tries ${first.trying} once` : ''}.`, 'conflict');
+    need(!first, first && `First comes “${first.name}”${first.waiting ? `: ${first.review ? `the owner decides on ${first.waiting}` : `${first.waiting} waits for the owner’s yes`}` : first.trying ? `: the owner tries ${first.trying} once` : ''}.`, 'conflict');
   }
 
   /** What the team does next, by the steps: { step, kind, subject, text }, or { step, wait, text } when it
@@ -471,7 +471,7 @@ export class Workflow {
     const growing = queue.some(s => s.type === 'understand') ? null : this.has('growth') && this.h.understand.work({ growth: true });
     if (growing) return analysis(this.step('growth'), growing);
     for (const s of queue) {
-      const yours = id => ({ step: s.id, wait: 'owner', text: on(s, `${id} waits for the owner’s yes.`, `${id} waits for your yes.`) });
+      const yours = id => ({ step: s.id, wait: 'owner', text: s.review ? on(s, `the owner decides on ${id}.`, `decide on ${id}: go on, change the plan or stop.`) : on(s, `${id} waits for the owner’s yes.`, `${id} waits for your yes.`) });
       if (s.type === 'make') {
         if (s.waiting) return yours(s.waiting);
         if (s.trying) return { step: s.id, wait: 'owner', text: on(s, `the owner tries ${s.trying} once and fills in what was measured.`, `try ${s.trying} once, and fill in what you measured.`) };
@@ -524,7 +524,7 @@ export class Workflow {
         return {
           step: s.id, name: s.name, state: stateOf(s), what: s.what || s.task,
           ...(s.type === 'make' ? { parts: s.parts, repeat: REPEATS[s.repeat], waitsForOwner: s.ask, customersReadIt: s.seen } : {}),
-          ...(s.note ? { ownerSays: s.note } : {}), ...(last ? { made: { id: last.id, title: last.title, status: last.status } } : {}),
+          ...(s.note ? { ownerSays: s.note } : {}), ...(last ? { made: { id: last.id, title: last.title, status: last.status, ...(last.review ? { review: last.review.advice } : {}), ...(last.decision ? { decision: { what: last.decision.what, by: last.decision.by } } : {}) } } : {}),
         };
       }),
       next: next.text,

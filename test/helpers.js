@@ -7,7 +7,10 @@ import { SYSTEM } from '../src/util.js';
 import { LENSES } from '../src/lenses.js';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-export const BUSINESS_MD = fs.readFileSync(path.join(ROOT, 'examples', 'business.pve.md'), 'utf8');
+/** The example business as it was before a PvE had wishes, like a file from Systems Engineering: most tests
+    run on it, so such a PvE keeps working. EXAMPLE_MD is the example as it is now, with the wishes. */
+export const BUSINESS_MD = fs.readFileSync(path.join(ROOT, 'test', 'fixtures', 'business.pve.md'), 'utf8');
+export const EXAMPLE_MD = fs.readFileSync(path.join(ROOT, 'examples', 'business.pve.md'), 'utf8');
 export const DAY = 86400000;
 
 /** A workspace with the example business PvE, three agents and the owner's two sources: analytics counts

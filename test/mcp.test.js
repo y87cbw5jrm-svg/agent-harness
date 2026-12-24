@@ -8,7 +8,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createServer, INSTRUCTIONS } from '../src/mcp.js';
 import { OWNER } from '../src/harness.js';
-import { workspace, analysis, version, sheet, meet, ROOT } from './helpers.js';
+import { workspace, analysis, version, sheet, meet, EXAMPLE_MD, ROOT } from './helpers.js';
 
 async function connect(h, agent) {
   const server = createServer(h, agent);
@@ -32,8 +32,8 @@ test('every agent gets the same tools, acting as itself', async () => {
   const ana = await connect(h, 'ana');
   try {
     const { tools } = await ana.listTools();
-    assert.equal(tools.length, 36);
-    for (const name of ['status', 'workflow', 'leverage_map', 'make_draft', 'made_get', 'pve_get', 'pve_propose', 'ui_kit', 'launch_check', 'meeting_get', 'meeting_draft', 'meeting_vote', 'meeting_estimate', 'meeting_talk', 'meeting_reestimate', 'meeting_open', 'track_record', 'understand_save', 'experiment_design', 'experiment_revise', 'experiment_launch', 'spend_request', 'task_complete', 'money', 'sources', 'growth']) {
+    assert.equal(tools.length, 37);
+    for (const name of ['status', 'workflow', 'leverage_map', 'make_draft', 'made_get', 'pve_get', 'pve_trace', 'pve_check', 'pve_propose', 'ui_kit', 'launch_check', 'meeting_get', 'meeting_draft', 'meeting_vote', 'meeting_estimate', 'meeting_talk', 'meeting_reestimate', 'meeting_open', 'track_record', 'understand_save', 'experiment_design', 'experiment_revise', 'experiment_launch', 'spend_request', 'task_complete', 'money', 'sources', 'growth']) {
       assert.ok(tools.some(t => t.name === name), name);
     }
     assert.ok(!tools.some(t => /approve|stop|resolve|close|cancel|cap/.test(t.name)), 'the owner’s decisions are not tools');
@@ -47,6 +47,8 @@ test('every agent gets the same tools, acting as itself', async () => {
     for (const [name] of instructions.matchAll(/\b[a-z]+_[a-z]+\b/g)) assert.ok(tools.some(t => t.name === name) || name === 'not_run', `${name} is no tool`);
     assert.match(instructions, /The owner plugs the team's work together from steps, like building blocks/);
     assert.match(instructions, /programme of requirements/);
+    assert.match(instructions, /It starts from the problem and the customers' wishes:\s+a wish stays a guess until a customer said it or numbers show it\./);
+    assert.match(instructions, /A pit stop: read pve_check, hold everything against the PvE, and draft your advice/);
     assert.match(instructions, /Only real-world data counts as progress, and profit is the gold standard/);
     assert.match(instructions, /Research it first: no money moves\s+until the team has picked an analysis that answers its finding/);
     assert.match(instructions, /Nobody here owns a piece of work: the team does, and every agent is responsible for all of it\./);
@@ -290,6 +292,64 @@ test('the leverage map over MCP: an idea whose first test is free, and the team 
     const read = (await call(ana, 'made_get', { id: 'made-1' })).value;
     assert.deepEqual([read.status, read.sheet.costs.length, read.trial.held, read.trial.note], ['in_use', 2, true, 'The cheese was hard to find.']);
     assert.match((await call(ana, 'status')).value.next, /“The offer”: draft your version/);
+  } finally { await ana.close(); }
+});
+
+test('wishes and a pit stop over MCP: the harness gives the facts, the team its advice, and the owner decides', async () => {
+  const { h, clock } = workspace({ pve: false });
+  h.pve.importMarkdown(OWNER, EXAMPLE_MD, { id: 'business' });
+  h.workflow.plug(OWNER, 'pitstop');
+  for (const step of ['understand', 'test']) h.workflow.unplug(OWNER, step);
+  h.data.ingest(OWNER, 'analytics', Object.entries({ trial: 400, paid: 60, refunds: 1, complaints: 0 }).map(([metric, value]) => ({ at: clock.now(), metric, value })));
+  const ana = await connect(h, 'ana');
+  try {
+    /* What the PvE rests on, and where it is thin. */
+    const read = async () => (await call(ana, 'pve_get', { id: 'business', format: 'json' })).value;
+    assert.match((await call(ana, 'pve_get', { id: 'business' })).text, /## Customer wishes\n- \[W1\] I don’t want to decide at six what we eat\./);
+    const doc = await read();
+    assert.match(doc.problem, /^At six o’clock/);
+    assert.deepEqual(doc.wishes.map(w => [w.id, w.importance, w.known]), [['W1', 'high', 'heard'], ['W2', 'high', 'guess'], ['W3', 'normal', 'heard']]);
+    assert.deepEqual(doc.requirements[0].from, ['W1', 'owner']);
+    const trace = (await call(ana, 'pve_trace')).value;
+    assert.deepEqual(trace.gaps.filter(g => g.known).map(g => [g.ref, g.gaps]), [['business:W2', ['guess', 'unanswered']]]);
+    assert.deepEqual(trace.thin.map(t => [t.kind, t.ids]), [['guess', ['W2']], ['unanswered', ['W2']]]);
+
+    /* The PvE next to the numbers, worked out by the harness. */
+    const check = (await call(ana, 'pve_check')).value;
+    assert.deepEqual(Object.keys(check), ['days', 'project', 'innovation', 'team', 'settled', 'thin']);
+    assert.ok(check.innovation.includes('business:R1 (refunds/paid <= 5%): holds, 1 of 60, 1.7%.'), check.innovation.join('\n'));
+    assert.ok(check.innovation.includes('business:R2 “Marketing is honest: no false urgency, hidden costs or pressure.”: unknown: nobody has checked it yet.'));
+    assert.ok(check.innovation.includes('Customer wish W2: still a guess.'));
+    assert.deepEqual(check.thin, ['This wish is a guess: no customer said it, and no number shows it (W2).', 'Nothing in it answers this wish (W2).']);
+
+    /* A wish goes into the PvE like any other change: in a meeting, and then past the owner. */
+    const wish = item => call(ana, 'pve_propose', { pve: 'business', change: { op: 'add', section: 'wishes', item }, reason: 'Two of them wrote to support.' });
+    assert.match((await wish({ text: 'One list for the shop.', known: 'heard' })).text, /^invalid: .* is only more than a guess with a source: say who said it, or which numbers show it\.$/);
+    const asked = (await wish({ text: 'One list for the shop.', importance: 'normal', known: 'heard', source: 'Two customers who wrote to support' })).value;
+    assert.equal(asked.state, 'draft');
+    assert.match(asked.yours.draft.text, /One list for the shop/);
+
+    /* The pit stop: advice, and with it the changes, written out so that they can be carried out. */
+    assert.match((await call(ana, 'status')).value.next, /“Pit stop”: draft your version \(make_draft, step "pitstop"\)/);
+    const { serves: _all, ...draft } = version(h, 'pitstop', { title: 'Answer the wish that nothing answers' });
+    assert.match((await call(ana, 'make_draft', { step: 'pitstop', ...draft, advice: undefined })).text, /^invalid: .*go_on.*change.*stop/);
+    assert.match((await call(ana, 'make_draft', { step: 'pitstop', ...draft, advice: 'change' })).text, /^invalid: /, 'a change comes with what changes');
+    const answer = { why: 'Nothing answers what these households want most.', change: { op: 'add', section: 'requirements', item: { text: 'A plan can leave out what someone can’t eat.', check: 'Plan a week without nuts.', from: ['W2'] } } };
+    const round = (await call(ana, 'make_draft', { step: 'pitstop', ...draft, advice: 'change', changes: [answer] })).value;
+    assert.match(round.yours.draft.text, /change the plan/i);
+    meet(h, 'make', 'pitstop', { p: 70 });
+    assert.match((await call(ana, 'status')).value.next, /The workflow waits\. “Pit stop”: the owner decides on made-1\./);
+    assert.match((await call(ana, 'make_draft', { step: 'pitstop', ...draft, advice: 'go_on' })).text, /^conflict: “Pit stop” waits until the owner decides on made-1\.$/);
+    h.made.decide(OWNER, 'made-1', { what: 'change' });
+    const made = (await call(ana, 'made_get', { id: 'made-1' })).value;
+    assert.deepEqual([made.review.advice, made.decision.what, made.decision.version], ['change', 'change', 2]);
+    assert.deepEqual((await read()).requirements.at(-1).from, ['W2']);
+    assert.deepEqual((await call(ana, 'pve_check')).value.thin, ['This wish is a guess: no customer said it, and no number shows it (W2).'], 'answered now, and still a guess');
+
+    /* Only a pit stop is about the whole PvE: a draft of any other step says what it serves. */
+    h.workflow.plug(OWNER, 'offer');
+    const { serves: _none, ...offer } = version(h, 'offer');
+    assert.match((await call(ana, 'make_draft', { step: 'offer', ...offer })).text, /^invalid: .*serves/);
   } finally { await ana.close(); }
 });
 

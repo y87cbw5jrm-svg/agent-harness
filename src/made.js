@@ -244,7 +244,11 @@ export class Made {
     need(m.review, `${id} isn’t a pit stop.`, 'conflict');
     need(m.status === 'waiting', m.decision ? `You decided on ${id} already. The next pit stop comes after the next test.` : `${id} doesn’t wait for you.`, 'conflict');
     need(Object.hasOwn(ADVICE_ON, what), `Decide one of: ${Object.keys(ADVICE_ON).join(', ')}.`);
-    need(what !== 'change' || own || m.review.changes.length, 'The team wrote no changes. Change the plan yourself, or go on with it as it is.', 'conflict');
+    const n = m.review.changes.length;
+    need(what !== 'change' || own || n, 'The team wrote no changes. Change the plan yourself, or go on with it as it is.', 'conflict');
+    need(!own || this.h.pve.root().version > m.pveVersion, 'The plan is still as it was at this pit stop. Change it first, or go on with it as it is.', 'conflict');
+    need(changes == null || (what === 'change' && !own), 'Only with change do you pick from the team’s changes.');
+    need(changes == null || list(changes).every(i => Number.isInteger(i) && i >= 0 && i < n), `The team wrote ${plural(n, 'change')}: pick from ${n > 1 ? `1 to ${n}` : 'that one'}.`);
     this.h.approvals.decide(OWNER, m.approval, what === m.review.advice ? 'approve' : 'reject', note, { what, changes, own });
     return this.get(id);
   }

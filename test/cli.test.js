@@ -205,6 +205,108 @@ test('the leverage map on the command line: read it, say yes to an idea, and try
   }
 });
 
+test('wishes, what the owner found out, and a pit stop on the command line', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-cli-'));
+  const file = path.join(dir, 'harness.db');
+  const at = (db, ...args) => {
+    const r = spawnSync(process.execPath, [path.join(ROOT, 'bin', 'harness.js'), ...args, '--db', path.join(dir, db)], { cwd: dir, encoding: 'utf8' });
+    return { code: r.status, out: r.stdout, err: r.stderr };
+  };
+  const run = (...args) => at('harness.db', ...args);
+  const reopen = fn => { const h = new Harness({ path: file }); try { return fn(h); } finally { h.close(); } };
+  try {
+    reopen(h => {
+      h.init('owner', { name: 'Weekly meal planner' });
+      for (const id of ['ana', 'ben', 'cas']) h.addAgent('owner', id, { model: 'test' });
+      h.data.addSource('owner', { id: 'analytics', kind: 'analytics', provides: ['trial', 'paid', 'refunds'] });
+    });
+    assert.match(run('pve', 'check').err, /There is no business PvE yet/);
+    const example = path.join(ROOT, 'examples', 'business.pve.md');
+    assert.match(run('pve', 'import', example, '--id', 'business').out, /^Imported business, version 1: 3 customer wishes, 3 requirements, 2 constraints, 2 preferences\.$/m);
+
+    /* The PvE starts from the problem and what customers want, and every item says who asks for it. */
+    const plan = run('pve', 'show', 'business').out;
+    assert.match(plan, /\n\nThe problem it solves:\n {2}At six o’clock busy households .*\n\nWhat customers want:\n {2}W1 {2}I don’t want to decide at six what we eat\.\n {6}Parents who both work: matters most, customers said so \(Nine of the twelve households we asked in November\)\n {2}W2 {2}It has to fit .*\n {6}Households with .*: matters most, still a guess\n {2}W3 .*\n {6}.*: matters, customers said so \(Four of those twelve households\)\n\nRequirements:\n/);
+    assert.match(plan, /R1 {2}People who pay stay glad they did\.\n {6}check: .*\n {6}metric: refunds\/paid <= 5%\n {6}asked for by: W1 and you\n/);
+    assert.match(plan, /R2 {2}.*\n {6}check: .*\n {6}asked for by: W3 and the law\n/);
+    const gaps = run('pve', 'trace').out;
+    assert.match(gaps, /^7 items\. Gaps: 5 no work, 0 no check, 0 untraced, 0 failing\.\nCustomer wishes: 3, 1 still a guess, 1 that nothing answers\.\n {2}business:W2 +guess, unanswered +It has to fit what we can and want to eat\.\n/);
+    assert.match(run('status').out, /\nCustomer wishes: 3, 1 still a guess, 1 that nothing answers\n/);
+
+    /* What the owner found out about a wish goes into the PvE, with who said it. */
+    assert.match(run('pve', 'found', 'W2', 'heard').err, /W2 is only more than a guess with a source: say who said it, or which numbers show it\./);
+    assert.match(run('pve', 'found', 'W2', 'maybe').err, /harness pve found <wish> heard\|seen --source/);
+    assert.match(run('pve', 'found', 'W9', 'no').err, /There is no customer wish W9 in business\./);
+    assert.match(run('pve', 'found', 'w2', 'heard', '--source', 'Three parents at school').out, /^business:W2: customers said so\. The PvE is now version 2\.$/m);
+    assert.match(run('pve', 'found', 'business:W3', 'no').out, /^business:W3 is out of the PvE, now version 3\. What came from it stays, for you to judge: harness pve trace$/m);
+
+    /* What no number shows is as good as the owner's last check. */
+    assert.match(run('pve', 'checked', 'R2', 'yes').err, /Say what you looked at, and what you saw\./);
+    assert.match(run('pve', 'checked', 'P1', 'yes', '--note', 'x').err, /business:P1 isn’t a requirement or a constraint\./);
+    assert.match(run('pve', 'checked', 'r2', 'no', '--note', 'The page says “only today”.').out, /^business:R2 doesn’t hold: The page says “only today”\. \(task-1\)$/m);
+    const today = new Date().toISOString().slice(0, 10);
+    fs.writeFileSync(path.join(dir, 'counts.csv'), `at,metric,value\n${today},trial,400\n${today},paid,60\n${today},refunds,1\n`);
+    assert.equal(run('import', 'counts.csv', '--source', 'analytics').code, 0);
+    const check = run('pve', 'check').out;
+    assert.match(check, /^The last 28 days, from your own sources\.\n\nThe business:\n[\s\S]*\n\nThe PvE next to the numbers:\n {2}business:R1 \(refunds\/paid <= 5%\): holds, 1 of 60, 1\.7%\.\n {2}business:R2 “.*”: DOESN’T HOLD: The page says “only today”\. \(checked by a person, task-1\)\.\n/);
+    assert.match(check, /\n {2}Customer wishes W1 and W2: customers said so\.\n[\s\S]*\n\nWhere the PvE says too little:\n {2}Nothing in it answers this wish \(W2\)\.\n$/);
+    assert.equal(JSON.parse(run('pve', 'check', '--json').out).numbers.length, 7);
+
+    /* The pit stop: the advice and the changes, numbered, and how to decide, wherever the owner looks. */
+    reopen(h => {
+      h.workflow.plug('owner', 'pitstop');
+      for (const step of ['understand', 'test']) h.workflow.unplug('owner', step);
+      makes(h, 'pitstop', { title: 'Answer the wish that nothing answers', advice: 'change', changes: [
+        { why: 'Hardly anyone wants their money back.', change: { op: 'update', section: 'requirements', id: 'R1', item: { metric: 'refunds/paid <= 3%' } } },
+        { why: 'Three parents asked for it.', change: { op: 'add', section: 'requirements', item: { text: 'A plan can leave out what someone can’t eat.', check: 'Plan a week without nuts.', from: ['W2'] } } }] });
+    });
+    const how = 'harness made decide made-1 go_on\\|change\\|stop \\(some of the changes: change --only 1\\)';
+    assert.match(run('status').out, new RegExp(`Waiting for you \\(1\\):\\n {2}approval-1 +made +Pit stop: the team advises to change the plan\\. “Answer the wish that nothing answers” {2}\\(team\\)\\n {6}· You decide: go on, change the plan or stop\\.\\n {6}· 1\\. Update business:R1, .*\\n {6}· 2\\. Add to business requirements: .*\\n {6}· Read it: harness made made-1\\n {6}· Decide: ${how}\\n`));
+    assert.match(run('approvals').out, new RegExp(`\\n {4}· Decide: ${how}\\n`));
+    assert.match(run('status').out, /\n {2}Pit stop +you decide, made-1\n[\s\S]*\n {2}Next: “Pit stop”: decide on made-1: go on, change the plan or stop\.\n/);
+    assert.match(run('made').out, /^made-1 +Pit stop: “Answer the wish that nothing answers” {2}you decide$/m);
+    const read = run('made', 'made-1').out;
+    assert.match(read, new RegExp(`you decide\\nDecide: ${how}\\n\\nAnswer the wish that nothing answers\\n\\nThe advice: change the plan\\.\\n1\\. Update business:R1`));
+    assert.match(read, /\n\nThe PvE next to the numbers:\n {2}business:R1 \(refunds\/paid <= 5%\): holds, 1 of 60, 1\.7%\.\n/, 'with the facts it rests on');
+    assert.doesNotMatch(read, /\nServes /);
+    assert.equal(run('report', '--out', 'before.html').code, 0);
+
+    /* Each way to decide, on a copy of its own. */
+    for (const db of ['stop.db', 'go.db', 'own.db', 'all.db']) fs.copyFileSync(file, path.join(dir, db));
+    assert.match(at('stop.db', 'made', 'decide', 'made-1', 'stop', '--note', 'First I ask ten parents.').out, /you decided to stop\. Everything is paused until you run harness resume\.$/m);
+    assert.match(at('stop.db', 'status').out, /STOPPED since/);
+    assert.match(at('go.db', 'made', 'decide', 'made-1', 'go_on').out, /you decided to go on with the plan as it is\.$/m);
+    assert.match(at('all.db', 'made', 'use', 'made-1').out, /^made-1 +Pit stop: “.*” {2}you decided to change the plan$/m, 'a plain yes follows the advice');
+    assert.match(at('own.db', 'made', 'decide', 'made-1', 'own').err, /The plan is still as it was at this pit stop\. Change it first, or go on with it as it is\./);
+    assert.equal(at('own.db', 'pve', 'import', example, '--id', 'business').code, 0);
+    assert.match(at('own.db', 'made', 'decide', 'made-1', 'own').out, /you decided to change the plan\. The PvE is now version 4\.$/m);
+
+    /* Some of the changes, counted as they are printed. */
+    assert.match(run('made', 'decide').err, /harness made <id> \| use <id> .* \| decide <id> go_on\|change\|own\|stop/);
+    assert.match(run('made', 'decide', 'made-1').err, /Decide one of: go_on, change, stop\./);
+    assert.match(run('made', 'decide', 'made-1', 'change', '--only', '3').err, /The team wrote 2 changes: pick from 1 to 2\./);
+    assert.match(run('made', 'decide', 'made-1', 'go_on', '--only', '1').err, /Only with change do you pick from the team’s changes\./);
+    assert.match(run('made', 'decide', 'made-1', 'change', '--only', '2', '--note', 'The refunds stay as they are.').out, /^made-1 +Pit stop: “.*” {2}you decided to change the plan\. The PvE is now version 4, with 1 of the 2 changes\.$/m);
+    assert.match(run('pve', 'show', 'business').out, /metric: refunds\/paid <= 5%[\s\S]*R4 {2}A plan can leave out what someone can’t eat\.\n {6}check: Plan a week without nuts\.\n {6}asked for by: W2\n/);
+    assert.match(run('made', 'decide', 'made-1', 'stop').err, /You decided on made-1 already\./);
+    assert.match(run('workflow').out, /made-1 “Answer the wish that nothing answers”, you decided to change the plan\n/);
+
+    /* The report says it all too, while the pit stop waits and after it. */
+    assert.equal(run('report', '--out', 'after.html').code, 0);
+    const [before, after] = ['before.html', 'after.html'].map(f => fs.readFileSync(path.join(dir, f), 'utf8').replace(/\s+/g, ' '));
+    for (const html of [before, after]) assert.doesNotMatch(html, /undefined|\[object|NaN/);
+    assert.match(before, /<b>Pit stop: the team advises to change the plan\. “Answer the wish that nothing answers”<\/b>[\s\S]*<ol><li>Update business:R1, [\s\S]*<code>harness made decide made-1 go_on\|change\|stop<\/code>/);
+    assert.match(before, /The problem it solves\.<\/b> At six o’clock/);
+    assert.match(before, /<span class="id">W2<\/span>It has to fit what we can and want to eat\. <span class="[^"]*green[^"]*">customers said so<\/span><span class="[^"]*amber[^"]*">Nothing answers it<\/span>/);
+    assert.match(before, /<span class="id">R2<\/span>Marketing is honest: .* <span class="[^"]*red[^"]*">doesn’t hold<\/span>/);
+    assert.match(before, /Asked for by W1 and you/);
+    assert.match(after, /You decided to change the plan, with 1 of the 2 changes\. You wrote: The refunds stay as they are\./);
+    assert.doesNotMatch(after, /Nothing answers it/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('the owner’s data on the command line: sources, imports and money', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-cli-'));
   const run = (...args) => {

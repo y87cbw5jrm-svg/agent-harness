@@ -104,6 +104,16 @@ export function meets(metric, value) {
 
 /* ---------- documents ---------- */
 
+/** The longest a requirement or its check may be, in characters. */
+export const TEXT_MAX = 2000;
+
+/** Text that has to arrive whole: a requirement that is cut short says something else. */
+function whole(value, max, what = '') {
+  const text = clean(value, Infinity);
+  need(text.length <= max, `${what || `“${text.slice(0, 40).trim()}…”`} has ${text.length} characters, and at most ${max} fit. Make it shorter, or split it in two.`);
+  return text;
+}
+
 /** One line of text: what goes behind a label. */
 const oneLine = (value, max) => clean(typeof value === 'string' ? value.replace(/\s+/g, ' ') : '', max);
 
@@ -114,10 +124,10 @@ function normalizeItem(raw, section) {
     need(new RegExp(`^${PREFIX[section]}\\d+$`).test(raw.id), `Ids in ${section} look like ${PREFIX[section]}1, not "${raw.id}".`);
     item.id = raw.id;
   }
-  item.text = clean(raw.text, 1000);
+  item.text = whole(raw.text, TEXT_MAX);
   need(item.text, `Each item in ${section} needs text.`);
   if (section === WISHES) return { ...item, ...normalizeWish(raw, item.id) };
-  if (section !== 'preferences') item.check = clean(raw.check, 1000);
+  if (section !== 'preferences') item.check = whole(raw.check, TEXT_MAX, `The check of “${item.text.slice(0, 40).trim()}${item.text.length > 40 ? '…' : ''}”`);
   const metric = parseMetric(raw.metric, section);
   if (metric) item.metric = metric;
   if (raw.ui != null && raw.ui !== '') {
@@ -156,23 +166,23 @@ export function normalizeDoc(raw, fixed = {}) {
     kind: clean(fixed.kind ?? raw.kind, 40) || (parent ? 'part' : 'business'),
     parent,
     title: clean(raw.title, 200),
-    request: clean(raw.request, 8000),
-    problem: clean(raw.problem, 4000),
+    request: whole(raw.request, 8000, 'The request'),
+    problem: whole(raw.problem, 4000, 'The problem to solve'),
     deliver: {
       deliverable: clean(deliver.deliverable, 500),
       audience: clean(deliver.audience, 500),
       outcome: clean(deliver.outcome, 1000),
     },
     direction: list(raw.direction)
-      .map(d => ({ label: clean(d && d.label, 300), value: clean(d && d.value, 2000) }))
+      .map(d => ({ label: clean(d && d.label, 300), value: whole(d && d.value, 2000, `The decision on “${clean(d && d.label, 60)}”`) }))
       .filter(d => d.label || d.value),
     wishes: [],
     requirements: [],
     constraints: [],
     preferences: [],
-    howToCheck: clean(raw.howToCheck, 4000),
+    howToCheck: whole(raw.howToCheck, 4000, 'How to check the result'),
     notes: list(raw.notes)
-      .map(n => ({ heading: clean(n && n.heading, 200), body: clean(n && n.body, 8000) }))
+      .map(n => ({ heading: clean(n && n.heading, 200), body: whole(n && n.body, 8000, `“${clean(n && n.heading, 60)}”`) }))
       .filter(n => n.heading || n.body),
     seq: {},
   };
@@ -856,13 +866,13 @@ export class Pve {
 export function thinSpots(doc, serves = []) {
   if (!doc) return [];
   const wishes = wishesOf(doc), all = SECTIONS.flatMap(s => doc[s]);
-  const spot = (kind, ids, text) => (ids.length ? [{ kind, ids, text }] : []);
+  const spot = (kind, ids, one, many) => (ids.length ? [{ kind, ids, text: ids.length > 1 ? many : one }] : []);
   return [
     ...(doc.problem ? [] : [{ kind: 'problem', ids: [], text: 'It doesn’t say which problem it solves.' }]),
     ...(wishes.length ? [] : [{ kind: 'wishes', ids: [], text: 'It has no customer wishes: what the people it is for want, in their own words.' }]),
-    ...spot('guess', wishes.filter(w => w.known === 'guess').map(w => w.id), 'These wishes are a guess: no customer said it, and no number shows it.'),
-    ...spot('unanswered', wishes.filter(w => !all.some(x => (x.from || []).includes(w.id)) && !serves.includes(`${doc.id}:${w.id}`)).map(w => w.id), 'Nothing in it answers these wishes.'),
-    ...(wishes.length ? spot('no_origin', all.filter(x => !x.from && !x.ui).map(x => x.id), 'It doesn’t say who asked for these: a customer wish, the owner or the law.') : []),
+    ...spot('guess', wishes.filter(w => w.known === 'guess').map(w => w.id), 'This wish is a guess: no customer said it, and no number shows it.', 'These wishes are a guess: no customer said it, and no number shows it.'),
+    ...spot('unanswered', wishes.filter(w => !all.some(x => (x.from || []).includes(w.id)) && !serves.includes(`${doc.id}:${w.id}`)).map(w => w.id), 'Nothing in it answers this wish.', 'Nothing in it answers these wishes.'),
+    ...(wishes.length ? spot('no_origin', all.filter(x => !x.from && !x.ui).map(x => x.id), 'It doesn’t say who asked for this: a customer wish, the owner or the law.', 'It doesn’t say who asked for these: a customer wish, the owner or the law.') : []),
   ];
 }
 

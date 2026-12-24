@@ -14,11 +14,12 @@ owner's data sources (payments, analytics, ads), never from the agents. Profit i
 out in those sources. A version that makes less profit per customer than the current one can't win, and
 a test without measured profit ends undecided: nobody wins, and nobody's forecast is scored.
 
-It combines three methods:
+It combines four methods:
 
 | Method | In the harness |
 | --- | --- |
-| **Systems Engineering** | The PvE is the backbone. Requirements and constraints (eisen) are binding; preferences (wensen) say what to improve among results that meet every requirement. Every task, experiment and euro must serve an item in it. The owner owns the business PvE; agents propose changes, and relaxing a requirement is always the owner's call. A `…-pve.md` downloaded from Systems Engineering imports as it is. |
+| **Systems Engineering** | The PvE is the backbone. Requirements and constraints (eisen) are binding; preferences say what to improve among results that meet every requirement. Every task, experiment and euro must serve an item in it. The owner owns the business PvE; agents propose changes, and relaxing a requirement is always the owner's call. A `…-pve.md` downloaded from Systems Engineering imports as it is. |
+| ***Ontwerpen van technische innovaties*** | How a PvE comes about and stays true, after the book by Inge Oskam and others. It starts from the problem and from what customers want, in their own words, and works towards the details. A wish is a guess until someone said it or numbers show it. After every test a pit stop holds the PvE against the numbers, and the owner decides: go on, change it or stop. See [The PvE, from problem to details](#the-pve-from-problem-to-details). |
 | **Wicked Problems** | Understand before acting. An analysis needs a three-level cause map, all nine lenses, at least two competing explanations that each predict something the others don't, and a test order. The explanations, in that order, become the next experiments. One of the lenses is the minority rule: a few who won't bend can decide for everyone else, as when one strict eater picks the restaurant for the table. The report and the app show the owner what the team found through it. |
 | **Meeting** | How the team decides every piece of work. Each agent drafts its own version in private, or passes. The drafts open together without names and everyone votes; the draft with the most votes and one drawn at random go on the agenda. Each agent seals the chance that each works, they talk about the gap, seal again, and the team goes ahead with the one it gives the better chance. Every forecast gets a Brier score when reality answers it. See [Meetings](#meetings). |
 
@@ -70,9 +71,9 @@ npm run bench     # simulations that measure the harness's rules, about six minu
 
 The demo runs a simulated meal-planning business for about four months, with three scripted agents: ana forecasts
 carefully, ben is overconfident and cas always hedges near 50%. A fourth, dex, waits for a seat all season:
-the budget of €150 a day pays for three, and dex joins when the owner raises it to €200 at the end. The owner connects four sources
-(analytics, payments, ads, web) and the simulated customers reach the harness through them, one import a
-day. It shows an agent refused when it tries to add numbers itself, two competing Wicked Problems
+the budget of €150 a day pays for three, and dex joins when the owner raises it to €200 at the end. The
+owner connects four sources (analytics, payments, ads, web) and the simulated customers reach the harness
+through them, one import a day. It shows an agent refused when it tries to add numbers itself, two competing Wicked Problems
 analyses and the meeting that picks one, a PvE for the trial funnel, the UI kit the team agrees on
 before anyone designs a page (two identical drafts merge, and a page built outside it is blocked), an
 underpowered draft refused, a
@@ -84,9 +85,10 @@ funded from its extra profit), a spending draft the team turns down, and the tea
 forecasts are scored. After the season the owner plugs in two more steps, a marketing and sales funnel and
 one of the owner's own, a guest recipe for the blog, which the owner sends back once before saying yes. Then
 comes the leverage map: an idea whose first test would cost €20 is refused, one the owner tries for €0 is
-dropped because it saves too little time, and the next one holds. The demo says who drafted what; the
-meetings never do. It ends with the season's profit, each agent's own record and the owner's report,
-`harness-demo/report.html`.
+dropped because it saves too little time, and the next one holds. Last comes a pit stop: a customer wish that
+was a guess all season gets its source and its answer, and the owner takes over two of the team's three
+changes to the PvE. The demo says who drafted what; the meetings never do. It ends with the season's profit,
+each agent's own record and the owner's report, `harness-demo/report.html`.
 
 The demo agents are scripts, not language models, and its customers and money are simulated: by the
 harness's own rule, none of it is progress. Real agents connect over MCP and make the same calls.
@@ -105,9 +107,10 @@ yours, blue the team's, pink real people, green a good result and red a problem.
 
 1. **You describe the business**, or find an idea first. On the [leverage map](#the-leverage-map) you tap the
    changes you are curious about, and Claude comes back with three ideas you can try for €0. For the plan,
-   Claude asks one question at a time, with answers to tap, and fills it in beside the conversation: what you
-   offer, who it is for, what must always be true, what it may cost and what should get better. That plan is
-   the PvE, with the UI kit your pages will be built from.
+   Claude asks one question at a time, with answers to tap, and fills it in beside the conversation: the
+   problem you solve, who has it, what they want, what you offer, what must always be true, what it may cost
+   and what should get better. The details come last. That plan is the PvE, with the UI kit your pages will be
+   built from. What customers want is a guess until you have asked a few of them.
    The harness checks each draft; you agree when it says what you want. Changing it later makes a new
    version.
 2. **You plug the steps together.** Claude proposes the ones that fit your business. *Change the steps*
@@ -132,6 +135,10 @@ yours, blue the team's, pink real people, green a good result and red a problem.
    - Read what a step made, when it waits for you: say yes, ask for a change, write it yourself, or go on
      without it. All of it can be copied, and changed later.
    - Try an idea from the leverage map once, and fill in what you measured before and after.
+   - Ask customers what they want, and fill in what they told you. Look now and then at what no number shows,
+     and say whether it holds.
+   - Decide at a pit stop. You read how the plan stands next to your numbers and what the team advises, and go
+     on, take over the changes you want, change the plan yourself, or stop.
    - Get a test ready. The page gives you the work to tick off, and building instructions to hand to
      someone you know or to Claude in a new chat.
    - Start it, ask for a change and say why, or drop it.
@@ -146,7 +153,7 @@ yours, blue the team's, pink real people, green a good result and red a problem.
 | Tests | The running test and the ones that ended: the versions, how far each is, the result |
 | Numbers | A day to fill in, files, and the profit per week |
 | Team | Who is on the team, the steps they take, what they made, their meetings, what the team may do alone, and the full log |
-| Plan | The plan, to change or copy; pausing everything; deleting the business |
+| Plan | The plan, with how it stands next to your numbers and what is still a guess, to change or copy; what is settled in detail; pausing everything; deleting the business |
 
 What you type is saved as rows from two sources, `typed-counts` and `typed-money`, under the same rules as
 any import: changing a day adds the difference.
@@ -178,9 +185,67 @@ harness status
 ```
 
 `harness init` creates `harness.db` in the current folder. Use `--db <file>` or `HARNESS_DB` to point at
-another one. [examples/business.pve.md](examples/business.pve.md) shows the PvE format, including
-metrics: `refunds/paid <= 5%` is a limit, `paid/trial: increase` is a goal, and `daily_spend <= 150` is
-the business budget.
+another one. [examples/business.pve.md](examples/business.pve.md) shows the PvE format, including the
+problem, the customers' wishes, and metrics: `refunds/paid <= 5%` is a limit, `paid/trial: increase` is a
+goal, and `daily_spend <= 150` is the business budget.
+
+## The PvE, from problem to details
+
+A PvE isn't a form to fill in once. The harness makes and keeps it the way *Ontwerpen van technische
+innovaties* teaches: Inge Oskam, Paul Souren, Inge Berg and Abboy Verkuilen, 4th edition, Noordhoff, 2026,
+ISBN 978-90-01-19372-0. In the harness's words, with the pages where the book has it:
+
+| The book | The harness |
+| --- | --- |
+| A PvE starts from the problem. It leaves room at first, and gets more specific as the design does (p. 27, 29) | A business PvE opens with the problem, and the details come last. Every change makes a new version, and every version is kept |
+| Projects often fail because nobody knew well enough what the end customer wants (p. 27) | What customers want comes right after the problem: wishes, in their own words, with who wants it and how much it matters |
+| A wish is the voice of the people who will use it, not of the client who pays for the project (p. 28) | A wish is a **guess** until customers said it (**heard**) or numbers show it (**seen**), with the source. Only the owner says so |
+| Criteria also come from the client, from standards and from the law. Some must be met; with others, more is better (p. 28) | Every item says who asks for it: a wish, the owner or the law. Requirements and constraints must be met; preferences say what is better |
+| Specifications pin down the final design (p. 29) | What gets settled in detail on the way is listed beside the PvE: the version that won a test, what customers read now, the UI kit |
+| Every phase ends with a *PIT-stop*, on the project, the innovation and the team. Then the client decides: go on, adjust or stop (p. 36–39) | The step *Pit stop* comes after every test. The team advises, and the owner decides |
+
+In the file it looks like this:
+
+```markdown
+## Customer wishes
+- [W2] It has to fit what we can and want to eat.
+  Who — Households with an allergy, a diet or a picky eater
+  Importance — high
+  Known — heard: Three readers of the cooking blog
+
+## Requirements and acceptance checks
+1. [R1] A plan can leave out what someone at the table can’t eat.
+   Check — Plan a week without nuts and without pork, on a phone.
+   From — W2
+```
+
+- **The harness points at what is thin, and never stops you for it**: no problem, no wishes, a wish that is
+  still a guess, one that nothing answers, an item that nobody seems to ask for. A PvE without wishes, like one
+  from Systems Engineering, works as it always did.
+- **It is held against your numbers.** `harness pve check` takes the last four weeks from your own sources and
+  says which requirements hold, which goals come closer than in the four weeks before, and what nobody measures
+  yet. A difference that chance explains doesn't count, in either direction. What no number shows is as good as
+  its last check: yours, or a task's.
+- **The pit stop is a step you plug in.** After every test the harness puts the facts together, and each agent
+  drafts what it makes of them: where the business stands, what was made next to the PvE, how the team works,
+  and the advice. To change the PvE, the changes are written out, each with its reason. The team picks one draft
+  in a [meeting](#meetings).
+- **You decide.** Take over all of the changes, or some; go on without them; change the PvE in your own words;
+  or stop, which pauses everything. Doing what the team advised scores its forecast as right. With
+  `harness workflow set pitstop --ask no` the team goes on by itself when that is its advice, but it never
+  changes the PvE or stops without you.
+
+```sh
+harness pve check                                        # next to your numbers
+harness pve found W2 heard --source "Three readers of the blog"   # or: seen; and no, when it isn't so
+harness pve checked R2 yes --note "Read every complaint of the last month."
+harness workflow use wishes-first                        # or: harness workflow add pitstop
+harness made made-6                                      # the advice, the changes, and the facts
+harness made decide made-6 change --only 1,2 --note "First see what more choice does to refunds."
+```
+
+All of this rests on the book's first chapter. What the later chapters teach about each step, such as how to
+ask customers what they want (2.4) and how to set criteria (4.5), isn't in the harness yet.
 
 ## The workflow
 
@@ -201,12 +266,14 @@ learn*, which works at once.
 | `service` Customer service | Answers to what customers ask, and what to do when something goes wrong | Once | Yes |
 | `test` Test with real people | An A/B test that your numbers decide | One after the other | To start, until the team's level lets it |
 | `lookback` Look back | What worked, what didn't, and what to do differently | After every test | |
+| `pitstop` Pit stop | [The PvE next to your numbers](#the-pve-from-problem-to-details), and the advice to go on, change it or stop | After every test | Yes: you decide |
 | `growth` Watch for growth | [Organic growth](#organic-growth): flagged, researched, funded | Beside the other steps | |
 
 | Ready-made workflow | |
 | --- | --- |
 | `test-and-learn` | understand, test, growth (the default) |
 | `zero` | leverage, offer, content, test, growth: start at zero cost |
+| `wishes-first` | customers, understand, offer, pages, test, pitstop, growth: from wish to proof |
 | `new-business` | customers, offer, pages, test, growth |
 | `funnel` | funnel, understand, test, lookback, growth |
 | `content` | customers, content, growth |
@@ -531,7 +598,7 @@ workflow, the team's level and what the team may do alone. Its tools:
 | --- | --- |
 | Start | `status` |
 | The workflow | `workflow` (the owner's steps, read only), `make_draft` (what a step makes), `made_get` (what the team works from), `leverage_map` (where to look for an idea) |
-| The PvE | `pve_list`, `pve_get`, `pve_trace` (gaps), `pve_propose` |
+| The PvE | `pve_list`, `pve_get`, `pve_trace` (gaps, and what is thin), `pve_check` (next to the owner's numbers), `pve_propose` |
 | Work | `task_create`, `task_complete` (drafts the report), `tasks` |
 | Understanding | `understand_guide`, `understand_save`, `understand_get`, `findings`, `finding_add` |
 | Meetings | `meeting_get`, `meeting_draft` (or pass), `meeting_vote`, `meeting_estimate`, `meeting_talk`, `meeting_reestimate`, `meeting_open` (a forecast question of its own), `track_record` |
@@ -555,6 +622,7 @@ harness workflow [list|use|add|set|move|remove|forget|undo|export]   the steps t
 harness made [<id>]                     what the team made in them; and: made use|back|drop|export <id>
 harness leverage [<way>]                the leverage map: ideas that start at zero cost
 harness made tried <id> --before 40 --after 31   what you measured when you tried an idea; or: made skip <id>
+harness made decide <id> go_on|change|own|stop   at a pit stop; with change, --only 1,3 takes over some of the changes
 harness ui [<pve>] [--catalog]          the UI kit pages are built from, and the advice
 harness approvals                       the queue
 harness approve <id> [--note "…"]       or: harness reject <id> --note "…"
@@ -568,7 +636,10 @@ harness abort <experiment> --note "…"   end an experiment without a decision
 harness cap <level|none>                cap the level the team may act at without you
 harness agent list                      the agents, the seats the budget pays for, and who waits
 harness agent suspend|activate <id>     a suspended agent's seat goes to the first one waiting
-harness pve show|export|history <id>    and: harness pve trace
+harness pve show|export|history <id>    and: harness pve trace, for the gaps
+harness pve check                       the PvE next to your numbers of the last four weeks
+harness pve found <wish> heard|seen|no --source "…"   what you found out about a customer wish
+harness pve checked <item> yes|no --note "…"   you looked at a requirement yourself: whether it holds
 harness policy [set <key> <json>]
 harness report --out report.html        the owner's view, one page
 harness log                             the append-only event log
@@ -592,7 +663,7 @@ last 50 scored answers. Each agent also has a record of its own, from its sealed
 and the owner to see; it gates nothing. The owner can change these numbers with `harness policy set`
 (`levels`, `confidence`), and cap the team's level with `harness cap`.
 
-Always the owner's, at every level: changing the business PvE; relaxing, removing or rewording a
+Always the owner's, at every level: changing the business PvE; what customers want, in any PvE; relaxing, removing or rewording a
 requirement or constraint; changing what counts as success or the scope; different prices for different
 people; anything that may reach minors; confirming a declared deadline or stock count; and spending
 above the business budget.
@@ -657,6 +728,12 @@ model is involved, so the numbers measure the harness's rules. In short, from
 - **One try is one try.** Two numbers say whether an idea from the leverage map is worth going on with, not that
   it works for everyone: that is what the tests with real people are for. The harness refuses a first test that
   names an amount of money, and can't tell whether one that names none is really free.
+- **What customers want is as true as its source.** The harness can't tell whether someone really said it, or
+  whether you asked the people who will buy. It keeps a guess apart from what was heard or seen, and says who
+  told it. That an agent finds a wish likely never makes it more than a guess.
+- **The PvE is held against four weeks at a time.** That is long enough for a small business to have some
+  numbers, and short enough to see a change. A season or a holiday can look like progress or like a problem,
+  and with few people counted most goals read *no clear difference*.
 - **Nothing measures whether a text is good.** The harness checks that what a step made has every part, serves
   the PvE and holds no made-up urgency. Whether it is any good is for your yes and, once people see it, for
   the numbers.
@@ -710,6 +787,7 @@ src/pve.js            programmes of requirements: metrics, changes, Markdown, tr
 src/meeting.js        meetings: drafts, the vote, sealed estimates, the reveal, talk, the team's decision, scores
 src/workflow.js       the workflow: the library of steps, the owner's order, what comes next, sharing
 src/made.js           what the team makes in a step, and the owner's answer to it
+src/pitstop.js        the pit stop: the PvE next to the numbers, what is settled, the team's advice
 src/leverage.js       the leverage map, the test sheet of an idea, and what a trial says
 src/understand.js     Wicked Problems analyses and findings
 src/lenses.js         the nine lenses and their questions
