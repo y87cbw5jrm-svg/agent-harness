@@ -12,8 +12,8 @@ import { crew, face, icon, me } from './art.js';
 import { html, raw, button, tile, row, list, pill, fold, line, area, choice, tickbox } from './html.js';
 import { change, costsNothing, sheetCard, sheetFields } from './map.js';
 import {
-  againText, amount, cap, currencyOf, dayText, flowView, freedomText, growthViews, habit, localDay, madeList, madeView, meetingView, nameOf, onDay, openTasks, plain, planView, settled,
-  sheetParts, sizeText, stepPic, stepsNow, stepView, story, testView, thinkingView, tidy, todoView, whenText,
+  againText, amount, cap, currencyOf, dayText, detailsView, flowView, freedomText, growthViews, habit, localDay, madeList, madeView, meetingView, nameOf, onDay, openTasks, plain, planView,
+  settled, sheetParts, sizeText, standsNow, stepPic, stepsNow, stepView, story, testView, thinkingView, thinView, tidy, todoView, whenText,
 } from './words.js';
 import { dayForm, filledDays, openDays, sourcesView, typesIn, lateFiles } from './numbers.js';
 
@@ -55,6 +55,7 @@ export function chatView(h, ui) {
   const complete = !!app.draft && !app.problems.length && !talking;
   const tap = !talking && !ui.problem && last.role === 'claude';
   const quiet = !talking && !ui.problem && last.role === 'owner'; /* stopped, or closed before the answer came */
+  const thin = complete ? thinView(h).map(x => x.text) : [];
   const taps = !tap ? [] : [...(last.suggestions || []).map((s, i) => button('answer', s, { n: i, text: s, pic: 'up', off: !ui.claude })),
     ...(complete && app.ready ? [] : [button('answer', 'I don’t know, you choose', { n: 'any', text: 'I don’t know. Choose what usually works best, and tell me what you chose.', pic: 'up', off: !ui.claude })])];
   return html`${app.turns.map(t => (t.role === 'owner' ? html`<div class="msg owner">${t.text}</div>` : html`<div class="by">${raw(me())}<div class="msg claude">${t.text}</div></div>`))}
@@ -65,6 +66,7 @@ export function chatView(h, ui) {
     ${taps.length ? html`<div class="answers" role="group" aria-label="Answers to tap">${taps}</div>` : ''}
     ${complete ? html`<div class="card you" id="agree-card"><h2>${app.ready ? 'The plan is complete' : 'You can agree on this plan'}</h2>
       <p>Read it, and say so if something should be different. Once you agree, the team starts and works by itself until it needs you.</p>
+      ${thin.length ? html`<h3>Good to know</h3>${list(thin)}` : ''}
       <h3>The steps it takes</h3>${chips(h.workflow.get().steps)}${row(changeSteps('plan'))}
       ${ui.ahead ? html`<p class="small mut">Until it needs you, that takes about ${ui.ahead} questions to Claude, on your own usage. You can stop it at any time.</p>` : ''}
       ${row(button('agree', 'Agree and start the team', { kind: 'primary', pic: 'check', off: !ui.claude }), ui.phone ? button('read-plan', 'Read the plan') : '')}</div>` : ''}`;
@@ -74,16 +76,45 @@ export function chatView(h, ui) {
 /** Before Claude's first word: what to do when it asks for permission. */
 export const permission = ui => (ui.granted ? '' : html`<p class="small permission">If Claude asks whether this page may use your account, choose Allow. Without it nothing here can think.</p>`);
 
-const items = xs => xs.map(x => html`<li><b>${x.text}</b>${x.measure ? html`<span>${x.measure}</span>` : ''}${x.kit ? html`<span>${x.kit}</span>` : ''}${x.check ? html`<span class="mut">How to check: ${x.check}</span>` : ''}</li>`);
+const items = (xs, more) => xs.map(x => html`<li><b>${x.text}</b>${x.measure ? html`<span>${x.measure}</span>` : ''}${x.kit ? html`<span>${x.kit}</span>` : ''}${more(x)}${x.asked ? html`<span class="mut">${x.asked}</span>` : ''}${x.check ? html`<span class="mut">How to check: ${x.check}</span>` : ''}</li>`);
 const part = (pic, tone, title, body) => html`<section class="part">${tile(pic, tone)}<div><h3>${title}</h3>${body}</div></section>`;
-const points = (pic, tone, title, xs) => (xs.length ? part(pic, tone, title, html`<ul class="items">${items(xs)}</ul>`) : '');
+const points = (pic, tone, title, xs, more = () => '') => (xs.length ? part(pic, tone, title, html`<ul class="items">${items(xs, more)}</ul>`) : '');
 
-function planBody(h) {
+/** A short form in the place of the button that opened it. */
+const askForm = (act, id, ...fields) => html`<div class="write">${fields}</div>${row(button(act, 'Save it', { id, kind: 'primary', pic: 'check' }), button('never-mind', 'Never mind'))}`;
+
+/** Something customers want. In the agreed plan the owner says of a guess what they found out about it. */
+function wish(ui, w, agreed) {
+  const id = `wish:${w.id}`, f = k => `wish-${w.id}-${k}`;
+  return html`<li><b>${w.text}</b>${w.who ? html`<span>${w.who}</span>` : ''}${w.matters ? html`${pill(w.matters, '')} ` : ''}${pill(w.label, w.tone)}${w.source ? html`<span class="mut">${w.source}</span>` : ''}
+    ${!agreed || w.known !== 'guess' ? '' : ui.asking !== id ? button('ask', 'I found out', { id, kind: 'link', says: `I found out: ${w.text}` })
+      : askForm('found-out', w.id, choice(f('how'), 'What did you find out?', '', [['', 'Choose'], ['heard', 'Customers said it themselves'], ['seen', 'The numbers show it'], ['no', 'It isn’t so: take it out of the plan']]),
+        area(f('source'), 'Who said it, or which numbers show it?', '', { rows: 2, place: 'Three of the five people I asked' }))}</li>`;
+}
+
+/** How something in the agreed plan stands now. Of what only a person can tell, the owner says it here. */
+function standing(ui, s) {
+  if (!s) return '';
+  const n = s.ref.split(':')[1], id = `check:${n}`, f = k => `check-${n}-${k}`;
+  return html`${!s.known ? '' : s.rank < 4 ? html`${pill(s.label, s.tone)}<span>${s.now}</span>` : html`<span>${s.now}</span>`}
+    ${!s.byHand ? '' : ui.asking !== id ? button('ask', s.known ? 'I checked it again' : 'I checked it', { id, kind: 'link', says: `I checked it${s.known ? ' again' : ''}: ${s.text}` })
+      : askForm('checked', n, choice(f('holds'), 'Does it hold?', '', [['', 'Choose'], ['yes', 'Yes, it holds'], ['no', 'No, it doesn’t hold']]), area(f('saw'), 'What did you look at, and what did you see?', '', { rows: 2 }))}`;
+}
+
+/** The plan, from the problem to the details: what customers want, what must hold, what gets better, and what
+    is settled by now. Once it is agreed it also says how everything in it stands. */
+function planBody(h, ui) {
   const p = planView(h);
   if (!p) return html`<p class="mut">It takes shape here as you answer.</p>`;
+  const stands = p.agreedAt ? standsNow(h) : new Map(), found = p.agreedAt ? detailsView(h) : [];
+  const now = x => standing(ui, stands.get(x.ref));
+  const guess = p.agreedAt && thinView(h).find(x => x.kind === 'guess');
   return html`<dl class="offer">${p.offer.map(([k, v]) => html`<div><dt>${k}</dt><dd>${v}</dd></div>`)}</dl>
-    ${points('must', 'you', 'Must always be true', p.must)}${points('limit', 'you', 'Fixed limits', p.limits)}${points('better', 'team', 'What the team improves', p.better)}
+    ${p.problem ? part('problem', 'live', 'The problem it solves', html`<p>${p.problem}</p>`) : ''}
+    ${p.wishes.length ? part('wishes', 'live', 'What customers want', html`${guess ? html`<p class="mut">${guess.text}</p>` : ''}<ul class="items">${p.wishes.map(w => wish(ui, w, p.agreedAt))}</ul>`) : ''}
+    ${points('must', 'you', 'Must always be true', p.must, now)}${points('limit', 'you', 'Fixed limits', p.limits, now)}${points('better', 'team', 'What the team improves', p.better, now)}
     ${p.decided.length ? part('yes', 'you', 'What you decided', html`<ul class="items">${p.decided.map(d => html`<li><b>${d.label}</b><span>${d.value}</span></li>`)}</ul>`) : ''}
+    ${found.length ? part('check', 'good', 'Settled by now', html`<ul class="items">${found.map(d => html`<li><b>${d.title}</b>${d.text ? html`<span>${d.text}</span>` : ''}${button('see', linkTo(d.to), { tab: d.to[0], id: d.to[1], n: 'settled', kind: 'link' })}</li>`)}</ul>`) : ''}
     ${p.check ? part('eye', '', 'How to check the work', html`<p>${p.check}</p>`) : ''}`;
 }
 
@@ -98,7 +129,7 @@ export function draftView(h, ui) {
     ${p && p.title ? html`<p class="big">${p.title}</p>` : ''}
     ${all ? '' : html`<ul class="ticks">${parts.map(x => html`<li class="${x.done ? 'done' : ''}">${x.label}<span class="sr">${x.done ? ', settled' : ', still open'}</span></li>`)}</ul>`}
     ${all && problems.length ? html`<p class="small mut">Still open: ${plain(h, problems[0])}</p>` : ''}
-    ${planBody(h)}`, { open: !ui.phone || all, cls: 'legend' });
+    ${planBody(h, ui)}`, { open: !ui.phone || all, cls: 'legend' });
 }
 
 /* ---------- today ---------- */
@@ -242,6 +273,48 @@ function tryCard(h, ui, x) {
     ${fold(ui, `sheet-${m.id}`, 'The whole idea', partsOf(h, m))}</section>`;
 }
 
+/** How the business, the plan and the team are doing at a pit stop, in a line each. */
+const threeOf = s => html`<dl class="trio">${[['numbers', 'The business', s.business], ['plan', 'The plan', s.plan], ['team', 'The team', s.team]].map(([pic, label, x]) => html`<div><dt>${raw(icon(pic))}${label}</dt><dd><b class="${x.tone || ''}">${x.big}</b>${x.small ? html`<span>${x.small}</span>` : ''}</dd></div>`)}</dl>`;
+const standList = xs => html`<ul class="items">${xs.map(x => html`<li><b>${x.text}</b>${pill(x.label, x.tone)}<span>${x.now}</span></li>`)}</ul>`;
+
+/** The changes to the plan that go with the advice. While the owner decides on more than one, each has a
+    tick, on from the start; after that it says whether it was made. */
+const swaps = (m, s, deciding) => html`<ul class="tasks swaps">${s.changes.map((c, i) => {
+  const says = html`<b>${c.title}</b>${c.was.map(x => html`<del><span class="sr">It was: </span>${x}</del>`)}${c.now.map(x => html`<ins><span class="sr">It becomes: </span>${x}</ins>`)}<span class="mut">${c.why}</span>${c.fits === false ? html`<span class="bad">Your plan has changed since, so this no longer fits.</span>` : ''}`;
+  return deciding && s.changes.length > 1 ? html`<li><label><input type="checkbox" id="pit-${m.id}-${i}" data-keep ${raw(c.fits === false ? 'disabled' : 'checked')}><span>${says}</span></label></li>`
+    : html`<li class="told"><div>${says}</div>${c.taken == null ? '' : pill(c.taken ? 'Changed' : 'Left as it was', c.taken ? 'good' : '')}</li>`;
+})}</ul>`;
+
+/** A pit stop: the team held everything against the plan and advises, and the owner decides. What it takes to
+    decide comes first; everything else is a tap away. */
+function pitStopCard(h, ui, x) {
+  const v = todoView(h, x), m = madeView(h, x.id), s = m.stop;
+  const wrong = s.stands.filter(y => y.rank < 2), many = s.changes.length > 1;
+  const said = m.parts[m.parts.length - 1];
+  const decide = (what, label, more) => button('decide', label, { id: m.id, n: what, ...more });
+  const talk = button('reopen', 'Change the plan with Claude', { pic: 'edit', off: !!ui.busy || !ui.claude });
+  const halt = kind => button('ask', 'Stop', { id: `stop:${m.id}`, kind, pic: 'stop' });
+  const choices = {
+    go_on: [decide('go_on', 'Go on', { kind: 'primary', pic: 'play' }), talk, halt()],
+    change: [decide('change', many ? 'Make the ticked changes' : 'Make this change', { kind: 'primary', pic: 'check', off: s.changes.every(c => c.fits === false) }), decide('go_on', `Go on without ${many ? 'them' : 'it'}`), talk, halt()],
+    stop: [halt('primary'), decide('go_on', 'Go on anyway'), talk],
+  }[s.advice];
+  return html`<section class="card you"><h2>${v.title}</h2><p>${v.text}</p>${threeOf(s)}
+    ${wrong.length ? html`<h3>What needs a look</h3>${standList(wrong)}` : ''}
+    <div class="paper"><h3>${m.title}</h3><p>${said.text}</p></div>
+    ${s.changes.length ? html`<h3>${many ? 'The changes' : 'The change'} to your plan</h3>${swaps(m, s, true)}` : ''}
+    ${m.chance == null ? '' : html`<p>The team gives it a chance of ${m.chance} in 100 that you follow this advice.</p>${button('see', 'See how they decided', { tab: 'team', id: m.meeting, kind: 'link' })}`}
+    ${ui.asking === `stop:${m.id}` ? html`<p><b>Stop everything?</b> Every test stops counting, and the team does nothing until you let it go on.</p>${row(decide('stop', 'Stop everything', { kind: 'primary', pic: 'stop' }), button('never-mind', 'Never mind'))}`
+    : madeActions(ui, m, [...choices, button('ask', 'Let them look again', { id: `change:${m.id}`, kind: 'link' })])}
+    ${fold(ui, `stands-${m.id}`, 'Everything in your plan, one by one', standList(s.stands))}
+    ${fold(ui, `seen-${m.id}`, 'What the team saw', m.parts.slice(0, -1).map(p => html`<h4>${p.name}</h4><p>${p.text}</p>`))}</section>`;
+}
+
+/** A pit stop to read back: what was advised, on what, and what was decided. */
+const pastStop = (h, ui, m) => html`${threeOf(m.stop)}${partsOf(h, m)}
+  ${m.stop.changes.length ? html`<h3>What it advised to change</h3>${swaps(m, m.stop, false)}` : ''}${m.stop.own ? html`<p>You changed the plan in your own words.</p>` : ''}${m.stop.note ? html`<p>You said: “${m.stop.note}”</p>` : ''}
+  ${fold(ui, `stands-${m.id}`, 'How everything in your plan stood', standList(m.stop.stands))}`;
+
 function dataCard(h, ui, x) {
   const v = todoView(h, x);
   return html`<section class="card you"><h2>${v.title}</h2><p>${v.text}</p>
@@ -274,6 +347,7 @@ function todoCard(h, ui, x) {
   if (x.kind === 'data') return dataCard(h, ui, x);
   if (x.kind === 'running') return runningCard(h, ui, x);
   if (x.kind === 'made') return madeCard(h, ui, x);
+  if (x.kind === 'pitstop') return pitStopCard(h, ui, x);
   if (x.kind === 'try') return tryCard(h, ui, x);
   const v = todoView(h, x);
   const actions = {
@@ -281,7 +355,7 @@ function todoCard(h, ui, x) {
     stuck: () => {
       const again = button('retry-work', 'Let the team try again', { id: x.id, kind: 'primary', pic: 'again' });
       const [, step] = /^make:(.+)$/.exec(x.id) || [];
-      if (!step) return row(again, button('see', 'Look at the plan', { tab: 'plan' }));
+      if (!step || h.workflow.step(step).review) return row(again, button('see', 'Look at the plan', { tab: 'plan' }));
       return ui.asking === `write:${step}` ? writeForm(h, step) : row(again, writeIt(step, 'Write it yourself'), changeSteps('stuck'));
     },
     done: () => row(changeSteps('next', 'primary')),
@@ -480,14 +554,14 @@ function madeFold(h, ui, id) {
   const m = madeView(h, id);
   const title = html`<span class="meet-title"><span>${pill(m.label, m.tone)}</span><b>${m.title}</b><span class="mut">${m.named ? (m.mine ? 'Written by you' : 'A step of your own') : `${cap(m.thing)}${m.mine ? ', written by you' : ''}`}</span></span>`;
   const copy = button('copy-made', 'Copy it', { id, pic: 'copy' });
-  const again = m.plugged ? [askChange(m), writeIt(m.step, 'Change it yourself', id)] : [];
+  const again = m.plugged && !m.stop ? [askChange(m), writeIt(m.step, 'Change it yourself', id)] : [];
   const actions = {
-    in_use: [copy, ...again, button('ask', 'Stop using it', { id: `drop:${id}`, kind: 'link' })],
+    in_use: m.stop ? [copy] : [copy, ...again, button('ask', 'Stop using it', { id: `drop:${id}`, kind: 'link' })],
     waiting: [button('see', 'Decide on it', { tab: 'today', kind: 'primary' })],
     trying: [button('see', 'Fill in what you measured', { tab: 'today', kind: 'primary' }), copy],
     dropped: again, replaced: [copy], failed: [copy],
   }[m.status] || [];
-  return html`<div id="at-${id}">${fold(ui, id, title, ui.asking === `write:${m.step}:${id}` ? writeForm(h, m.step) : html`${partsOf(h, m)}${servesText(m)}
+  return html`<div id="at-${id}">${fold(ui, id, title, ui.asking === `write:${m.step}:${id}` ? writeForm(h, m.step) : html`${m.stop ? pastStop(h, ui, m) : partsOf(h, m)}${servesText(m)}
     ${m.note ? html`<p>You asked for a change: “${m.note}”</p>` : ''}${m.stale ? html`<p>Your plan has changed since. Ask for a change if this no longer fits it.</p>` : ''}
     ${actions.length ? madeActions(ui, m, actions) : ''}${m.meeting ? html`<p>${button('see', 'How the team decided on it', { tab: 'team', id: m.meeting, n: id, kind: 'link' })}</p>` : ''}`, { cls: 'card' })}</div>`;
 }
@@ -525,8 +599,10 @@ export function teamView(h, ui) {
 const OFTEN = [['once', 'Once'], ['round', 'Again after every test'], ['week', 'Every week']];
 const GROUPS = [['understand', 'Understand'], ['make', 'Make'], ['sell', 'Sell'], ['learn', 'Learn'], ['own', 'Your own']];
 
-/** How a step is done: how often, and whether it waits for a yes. */
-const habits = (f, s) => html`${choice(f('repeat'), 'How often?', s.repeat || 'once', OFTEN)}${tickbox(f('ask'), 'It waits for my yes', s.ask ?? true, 'Nothing is done with it before you have read it.')}`;
+/** How a step is done: how often, and whether it waits for a yes. At a pit stop only going on can be left to
+    the team. */
+const habits = (f, s) => html`${choice(f('repeat'), 'How often?', s.repeat || 'once', OFTEN)}${s.review ? tickbox(f('ask'), 'It always waits for me', s.ask, 'Without this, the team goes on by itself when that is its advice. A change to the plan or a stop always waits for you.')
+  : tickbox(f('ask'), 'It waits for my yes', s.ask ?? true, 'Nothing is done with it before you have read it.')}`;
 /** What makes a step the owner's own. */
 const ownFields = (f, s = {}) => html`${line(f('name'), 'Name', s.name, 'Recipe of the week')}
   ${area(f('task'), 'What should the team make?', s.task, { place: 'One recipe that a family can cook in 20 minutes, with what is in season.' })}
@@ -613,10 +689,12 @@ export function editorView(h, ui) {
 export function planTab(h, ui) {
   const p = planView(h);
   const off = !!ui.busy;
-  return html`<div class="two"><div class="main"><section class="legend"><h2>${p.title}</h2>${planBody(h)}
+  const thin = thinView(h).filter(x => x.kind !== 'guess').map(x => x.text);
+  return html`<div class="two"><div class="main"><section class="legend"><h2>${p.title}</h2>${planBody(h, ui)}
       ${row(button('reopen', 'Change the plan', { pic: 'edit', off: off || !ui.claude }), button('copy-plan', 'Copy the plan', { pic: 'copy' }))}
       <p class="small mut">Version ${p.version}. You agreed on it ${when(p.agreedAt, h.now())}.</p></section></div>
-    <div class="side"><section class="card"><h2>What the plan does</h2><p>It is the programme of requirements (<span lang="nl">programma van eisen</span>). Everything the team does has to serve something in it, and it never breaks what must be true or a fixed limit. Only you can change it.</p></section>
+    <div class="side">${thin.length ? html`<section class="card"><h2>Good to know</h2>${list(thin)}<p>Fill it in with Claude, under “Change the plan”.</p></section>` : ''}
+      <section class="card"><h2>What the plan does</h2><p>It is the programme of requirements (<span lang="nl">programma van eisen</span>). It starts from the problem and what customers want. Everything the team does has to serve something in it, and it never breaks what must be true or a fixed limit.</p><p>It grows with what you find out, and only you can change it.</p></section>
       <section class="card">${h.stopped() ? html`<h2>Everything is paused</h2>${row(button('go-on', 'Let everything go on', { kind: 'primary', pic: 'play' }))}`
     : html`<h2>Pause everything</h2><p>Every test stops counting, and the team does nothing until you let it go on.</p>${row(button('pause', 'Pause everything', { pic: 'pause' }))}`}</section>
       <section class="card">${ui.asking === 'delete' ? html`<h2>Delete this business?</h2><p>The plan, the tests and all its numbers go. This can’t be undone.</p>${row(button('delete', 'Delete it', { kind: 'primary' }), button('never-mind', 'Keep it'))}`
@@ -630,7 +708,7 @@ export const tabBar = (tab, n) => TABS.map(([id, label]) => html`<button type="b
 
 /* How a business goes, for someone who starts one: the same stations as in its flow. */
 const HOW = [
-  ['plan', 'you', 'You', 'Make a plan with Claude', 'What you offer, what must never go wrong, what it may cost and what should get better.'],
+  ['plan', 'you', 'You', 'Make a plan with Claude', 'The problem you solve, what customers want, what must never go wrong and what it may cost.'],
   ['meet', 'team', 'The team', 'Decides what to try', 'The agents hold meetings: each proposes something, they vote, and they go ahead with the best chance. A bigger budget gets a bigger team.'],
   ['yes', 'you', 'You', 'Say yes before anything starts', 'You get instructions for building it, for yourself, for someone you know or for Claude in a new chat.'],
   ['people', 'live', 'Real people', 'Try the versions', 'At the end of each day you fill in how many came, how many paid, and how much.'],

@@ -28,7 +28,7 @@ describe('the app page', { concurrency: 3, skip: noBrowser }, () => {
     await wait('.permission', 'choose Allow');
     await wait('#b-answer-0', 'Busy families, a monthly subscription');
     assert.equal(await page.locator('.permission').count(), 0);
-    assert.match(await text('#draft'), /The plan so far\s*1 of 5 settled/);
+    assert.match(await text('#draft'), /The plan so far\s*1 of 7 settled/);
     assert.equal(await page.locator('#b-agree').count(), 0, 'an unfinished plan can’t be agreed on');
     await plainWords(page, 'the first question');
     await shoot('question');

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Agent harness</title>
-<meta name="claude:search" content="An app that runs a small business with a team of AI agents, from an idea you describe or one you find on a leverage map: a change people need that runs on what is there already, with a first test that costs €0. You answer Claude's short questions, agree on a plan (a programme of requirements) and plug the team's steps together like building blocks. The team decides in meetings what to make and try, and your real numbers and profit decide its A/B tests. Each business is a flow on a white canvas: cards joined by red lines, with the agents as little faces.">
+<meta name="claude:search" content="An app that runs a small business with a team of AI agents, from an idea you describe or one you find on a leverage map, with a first test that costs €0. You answer Claude's short questions and agree on a plan (a programme of requirements) that starts from the problem and what customers want, then plug the team's steps together like building blocks. The team decides in meetings what to make and try, your real numbers decide its A/B tests, and at a pit stop you go on, change the plan or stop. Each business is a flow on a white canvas: cards joined by red lines, with the agents as little faces.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400..700&display=swap" rel="stylesheet">
@@ -170,7 +170,7 @@ details>summary::-webkit-details-marker{display:none}
 details>summary>:first-child{flex:1}
 details>summary::after{content:"";flex:none;width:10px;height:10px;margin:0 5px 0 auto;border-right:2px solid var(--mut);border-bottom:2px solid var(--mut);transform:translateY(-3px) rotate(45deg)}
 details[open]>summary::after{transform:translateY(2px) rotate(225deg)}
-details.card,details.legend{padding-block:10px}.fold{padding-bottom:8px}
+details.card,details.legend{padding-block:10px}.fold{padding-bottom:8px}.fold>h4{margin-top:16px;font-size:16px}.fold>h4+p{margin-top:4px}
 .card>details{border-top:1px solid var(--line);margin-top:14px}.card>details+details{margin-top:0}
 
 .items li{padding:9px 0;border-top:1px solid var(--line)}.items li:first-child{border-top:0}.items b,.items span,.votes b,.votes>li>span,.tasks b,.tasks b+span,.meet-title>*{display:block}.items .pill{display:inline-block;margin-top:5px}.items span+span{margin-top:2px}
@@ -180,6 +180,10 @@ details.card,details.legend{padding-block:10px}.fold{padding-bottom:8px}
 .ticks{display:grid;gap:7px;margin-top:6px}.ticks li{padding-left:31px;position:relative;color:var(--mut)}.ticks li.done{color:var(--ink)}
 .ticks li::before{content:"";position:absolute;left:0;top:2px;width:20px;height:20px;border-radius:7px;border:1.5px dashed var(--edge)}
 .ticks li.done::before{border:0;background:var(--good)}.ticks li.done::after{content:"";position:absolute;left:7px;top:5px;width:7px;height:12px;border:solid #0b0b0f;border-width:0 2px 2px 0;transform:rotate(45deg)}
+
+/* a pit stop: how it stands in three, and the changes to the plan */
+.trio{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px 24px;margin-top:18px}.trio dt{display:flex;align-items:center;gap:7px;font-size:14px;color:var(--mut)}.trio dt .i{width:17px;height:17px}.trio b,.trio span{display:block}.trio b{margin-top:5px;font-size:19px;font-weight:500;letter-spacing:-.025em;line-height:1.25}.trio span{margin-top:4px;font-size:14px;line-height:1.4;color:var(--mut)}
+.swaps :is(b,del,ins,.mut,.bad){display:block}.swaps del{color:var(--mut)}.swaps ins{text-decoration:none}.swaps b+*,.swaps ins+.mut,.swaps del+.mut{margin-top:3px}.swaps .told{padding:10px 0}.swaps .told .pill{margin-top:7px}
 
 .stages{display:flex;margin:18px 0 14px}
 .stages li{flex:1;position:relative;padding-top:27px;font-size:13px;font-weight:500;text-align:center;color:var(--mut)}
@@ -192,7 +196,7 @@ details.card,details.legend{padding-block:10px}.fold{padding-bottom:8px}
 .version{border:1px solid var(--line);border-radius:16px;padding:14px}.version p+p,.version h4+p{margin-top:5px}.version h4{margin-top:10px}
 blockquote{margin-top:12px;padding:33px 14px 15px;border:1px solid var(--line);border-radius:12px;font-size:18px;font-weight:500;line-height:1.3;letter-spacing:-.02em;background:radial-gradient(circle at 14px 13px,var(--rim) 3.5px,#0000 4px),radial-gradient(circle at 26px 13px,var(--rim) 3.5px,#0000 4px),radial-gradient(circle at 38px 13px,var(--rim) 3.5px,#0000 4px),linear-gradient(var(--fill) 25px,#0000 25px),var(--card)}
 .tasks li{border-top:1px solid var(--line)}.tasks li:first-child{border-top:0}.tasks label{display:flex;gap:12px;align-items:flex-start;margin:0;padding:10px 0;font-weight:400;cursor:pointer}
-.tasks input:checked+span b{text-decoration:line-through;color:var(--mut)}
+.tasks:not(.swaps) input:checked+span b{text-decoration:line-through;color:var(--mut)}
 .test h2{margin-top:9px}
 .cheer{display:grid;place-items:end center;height:128px;margin-bottom:18px;border-radius:14px;overflow:hidden}.cheer .crew{--s:64px;margin-bottom:-13px}
 
@@ -238,7 +242,7 @@ dialog{border:1px solid var(--line);border-radius:20px;background:var(--card);co
 .way li{padding-block:0}.way li::after{display:none}.sources div{align-self:stretch}.changes,.firsts{display:contents!important}.changes li{margin-top:8px}.changes li:first-child{margin-top:0}.firsts .card{margin:6px 0 4px}}
 @media(min-width:700px){.tabs{width:max-content}.tabs button{flex:none;flex-direction:row;gap:8px;min-height:44px;padding:8px 16px;font-size:15px}.count{position:static}#start{flex:none}}
 @media(min-width:861px){#talk .main{background:var(--card);border:1px solid var(--line);border-radius:24px;padding:26px 24px 20px;gap:20px}#talk .side{position:sticky;top:12px}#talk .side>.legend{max-height:calc(100vh - 24px);overflow:auto}}
-@media(max-width:600px){.moves p{grid-template-columns:minmax(0,1fr) auto}.coils{grid-row:2;grid-column:1/-1}.coils i{border-width:7px}button.profit{display:flex;align-items:baseline;gap:8px}.profit b{font-size:34px}.row button.primary{flex:1 1 auto;justify-content:center}.hero{margin-inline:-8px;border-radius:26px}}
+@media(max-width:600px){.trio{grid-template-columns:minmax(0,1fr);gap:0;margin-top:10px}.trio div{padding:11px 0;border-top:1px solid var(--line)}.trio div:first-child{border-top:0}.moves p{grid-template-columns:minmax(0,1fr) auto}.coils{grid-row:2;grid-column:1/-1}.coils i{border-width:7px}button.profit{display:flex;align-items:baseline;gap:8px}.profit b{font-size:34px}.row button.primary{flex:1 1 auto;justify-content:center}.hero{margin-inline:-8px;border-radius:26px}}
 @media(prefers-reduced-motion:no-preference){.msg.wait{animation:breathe 1.6s ease-in-out infinite alternate}@keyframes breathe{to{opacity:.5}}.block.fresh{animation:fresh 1.8s ease-out}@keyframes fresh{from{box-shadow:0 0 0 7px #ff3c5d4d}to{box-shadow:0 0 0 7px #ff3c5d00}}.stages .now::after{animation:pulse 1.2s ease-in-out infinite alternate}@keyframes pulse{to{box-shadow:0 0 0 9px #ff3c5d1a}}
 .busy .pupils{animation:look 3.4s ease-in-out infinite}.busy .face:nth-child(2n) .pupils{animation-delay:-1.2s}.busy .face:nth-child(3n) .pupils{animation-delay:-2.3s}@keyframes look{0%,14%,100%{transform:translate(1.8px,.6px)}28%,46%{transform:translate(-1.8px,.6px)}60%,78%{transform:translate(0,-1.6px)}}}
 </style>

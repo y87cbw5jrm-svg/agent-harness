@@ -124,6 +124,7 @@ export class Autonomy {
     if (cls === 'relax') reasons.push('Relaxing, removing or rewording a requirement or constraint always needs the owner.');
     if (cls === 'scope') reasons.push('Changing the scope always needs the owner.');
     if (cls === 'objective') reasons.push('What counts as success is the owner’s choice.');
+    if (cls === 'wish') reasons.push('What customers want, and how sure that is, is for the owner to confirm.');
     if ((cls === 'tighten' && doc.parent) || cls === 'create') {
       const l = this.team();
       const min = this.h.policy().pveLevel;

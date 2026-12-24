@@ -10,10 +10,16 @@
    An idea from the leverage map (leverage.js) is tried before it is used. After the owner's yes, the owner
    does its test once, for free, and fills in what was measured. What was agreed beforehand decides: the
    idea holds and the team builds on it, or it is dropped and the team looks for another with what it
-   learned. That outcome scores the team's forecast, so here too only the real world counts. */
-import { need, clean, list, dayOf, OWNER, SYSTEM, TEAM } from './util.js';
+   learned. That outcome scores the team's forecast, so here too only the real world counts.
+
+   A pit stop (pitstop.js) comes with advice: go on, change the PvE, or stop. The owner doesn't use it but
+   decides on it, and what the owner decides is carried out at once: the changes the owner takes over make
+   one new version of the PvE, and stop pauses everything. */
+import { need, clean, list, dayOf, plural, OWNER, SYSTEM, TEAM } from './util.js';
 import { checkCopy } from './rules.js';
 import { checkSheet, judge, sheetLines, trialText } from './leverage.js';
+import { ADVICE_ON } from './pitstop.js';
+import { SECTIONS } from './pve.js';
 
 const DAY = 86400000;
 /** The longest a part may be, in characters. */
@@ -111,20 +117,23 @@ export class Made {
     });
     const missing = parts.filter(p => !p.text);
     need(!missing.length, `“${s.name}” needs every part. Missing: ${missing.map(p => p.name).join(', ')}.`);
-    const serves = [...new Set(list(input.serves).map(x => clean(x, 80)).filter(Boolean))];
+    const named = [...new Set(list(input.serves).map(x => clean(x, 80)).filter(Boolean))];
+    /* A pit stop is about the whole business PvE. */
+    const root = s.review && this.h.pve.root();
+    const serves = root ? SECTIONS.flatMap(x => root[x].map(item => `${root.id}:${item.id}`)) : named;
     need(serves.length || owner, 'Say what in the PvE it serves, like ["business:P1"]. Work that serves nothing in the PvE isn’t done.');
     for (const r of serves) need(this.h.pve.resolve(r), `${r} doesn't exist.`, 'not_found');
     if (s.seen && !owner) {
       const wrong = checkCopy([title, ...parts.map(p => p.text)].join('\n'));
       need(!wrong.length, wrong.join(' '));
     }
-    return { title, parts, serves, ...(s.sheet ? { sheet: checkSheet(input.sheet, parts, { owner }) } : {}) };
+    return { title, parts, serves, ...(s.sheet ? { sheet: checkSheet(input.sheet, parts, { owner }) } : {}), ...(s.review ? { review: this.h.pitstop.check(input) } : {}) };
   }
 
   insert(d, s, by) {
     const root = this.h.pve.root();
     const id = `made-${this.h.store.next('made')}`;
-    const m = { id, step: s.id, name: s.name, ...d, by, status: 'made', round: this.h.workflow.rounds(), pveVersion: root ? root.version : null, createdAt: this.h.now() };
+    const m = { id, step: s.id, name: s.name, ...d, by, status: 'made', round: this.h.workflow.rounds(), pveVersion: root ? root.version : null, createdAt: this.h.now(), ...(s.review ? { facts: this.h.pitstop.facts() } : {}) };
     this.h.store.insert('made', id, m, m.createdAt);
     this.h.log(by, 'made.saved', id, { step: s.id, name: s.name, title: d.title });
     return m;
@@ -136,8 +145,10 @@ export class Made {
     return next;
   }
 
-  /** What happens after the yes: the team works from it, or, with an idea, the owner tries it first. */
+  /** What happens after the yes: the team works from it, or, with an idea, the owner tries it first. The
+      advice of a pit stop is carried out. */
   accept(m, s, by) {
+    if (s.review) return this.conclude(m, {}, by);
     if (!s.sheet) return this.putInUse(m, by);
     this.h.log(by, 'made.trying', m.id, { step: m.step, name: m.name });
     return this.update(m, { status: 'trying', yesAt: this.h.now() });
@@ -151,21 +162,25 @@ export class Made {
     return now;
   }
 
-  /** The team's meeting picked this version. It is in use at once, or waits for the owner's yes. */
+  /** The team's meeting picked this version. It is in use at once, or waits for the owner's yes. Advice to
+      change the PvE or to stop always waits: the owner may only leave going on to the team. */
   adopt(d, stepId) {
     const s = this.h.workflow.step(stepId);
     need(s, 'The owner took this step out of the workflow.', 'conflict');
     const m = this.insert(d, s, TEAM);
-    if (!s.ask) {
+    if (!s.ask && !(s.review && m.review.advice !== 'go_on')) {
       this.accept(m, s, TEAM);
-      return { kind: 'made', id: m.id, note: s.sheet ? `The owner tries ${m.id}, “${m.title}”, once.` : `${m.id}, “${m.title}”, is in use.` };
+      return { kind: 'made', id: m.id, note: s.sheet ? `The owner tries ${m.id}, “${m.title}”, once.` : s.review ? `${m.id}: the team goes on with the plan as it is.` : `${m.id}, “${m.title}”, is in use.` };
     }
     const approval = this.h.approvals.request(TEAM, {
-      type: 'made', subject: m.id, summary: s.sheet ? `Try “${m.title}” once, at no cost (${s.name})` : `Use “${m.title}” (${s.name})`,
-      reasons: [s.sheet ? `You try it once before the team builds on it: about ${m.sheet.minutes} minutes of your time, and no money.` : `“${s.name}” waits for your yes before the team works from it.`],
+      type: 'made', subject: m.id,
+      summary: s.sheet ? `Try “${m.title}” once, at no cost (${s.name})` : s.review ? `${s.name}: the team advises to ${ADVICE_ON[m.review.advice]}. “${m.title}”` : `Use “${m.title}” (${s.name})`,
+      reasons: s.sheet ? [`You try it once before the team builds on it: about ${m.sheet.minutes} minutes of your time, and no money.`]
+        : s.review ? ['You decide: go on, change the plan or stop.', ...m.review.changes.map((c, i) => `${i + 1}. ${c.text} Why: ${c.why}`)]
+          : [`“${s.name}” waits for your yes before the team works from it.`],
     });
     this.update(m, { status: 'waiting', approval: approval.id });
-    return { kind: 'made', id: m.id, waiting: approval.id, note: `${m.id}, “${m.title}”, waits for the owner’s yes.` };
+    return { kind: 'made', id: m.id, waiting: approval.id, note: s.review ? `${m.id}: the team advises to ${ADVICE_ON[m.review.advice]}, and the owner decides.` : `${m.id}, “${m.title}”, waits for the owner’s yes.` };
   }
 
   /** What the team's meeting on a step decides. */
@@ -176,36 +191,78 @@ export class Made {
     const before = !last ? ''
       : last.status === 'sent_back' ? `The owner sent ${last.id} back: ${last.note}`
         : last.status === 'failed' ? `The last idea, ${last.id}, “${last.title}”, was tried and dropped. ${trialText(last)} Find another, with what that test showed.`
-          : s.sheet ? `The last idea is ${last.id}, “${last.title}”. Find another change, or a better way to make that one.` : `The last one is ${last.id}: make it better with what is known now.`;
+          : s.sheet ? `The last idea is ${last.id}, “${last.title}”. Find another change, or a better way to make that one.`
+            : last.decision ? `At the last one, ${last.id}, the owner decided to ${ADVICE_ON[last.decision.what]}. Look at what has happened since.`
+              : `The last one is ${last.id}: make it better with what is known now.`;
+    const facts = s.review ? this.h.pitstop.lines() : null;
     return {
-      question: s.sheet ? 'Which change does the owner try first, at no cost?' : `What does the team make in “${s.name}”?`,
+      question: s.sheet ? 'Which change does the owner try first, at no cost?' : s.review ? 'What does the team advise the owner at this pit stop: go on, change the plan or stop?' : `What does the team make in “${s.name}”?`,
       context: [
         s.task, `Its parts: ${s.parts.join('; ')}.`, before,
+        s.review ? 'The owner decides on the advice.' : '',
         s.seen ? 'Customers will read it: no urgency or scarcity, and no shaming.' : '',
-        s.ask ? `It waits for the owner’s yes before ${s.sheet ? 'the owner tries it' : 'the team works from it'}.` : '',
+        s.ask && !s.review ? `It waits for the owner’s yes before ${s.sheet ? 'the owner tries it' : 'the team works from it'}.` : '',
         s.sheet ? 'What the owner measures decides whether the team builds on it.' : '',
       ].filter(Boolean).join(' '),
+      ...(facts ? { facts: `The facts. The business: ${facts.project.join(' ')} The plan next to the numbers: ${facts.innovation.join(' ')} The team: ${facts.team.join(' ')}` } : {}),
     };
   }
 
   /* ---- the owner's answer ---- */
 
-  /** The owner's yes, through the approval. */
-  approved(id) {
+  /** The owner's yes, through the approval. At a pit stop the owner follows the advice; answer then says
+      what the owner takes over of it. */
+  approved(id, note, answer) {
     const m = this.get(id);
     need(m.status === 'waiting', `${id} doesn’t wait for a yes.`, 'conflict');
-    this.answered(id, true, `The owner uses ${id} as it is.`);
-    return this.accept(m, this.stepOf(m.step), OWNER);
+    this.answered(id, true, m.review ? `The owner followed the advice to ${ADVICE_ON[m.review.advice]}.` : `The owner uses ${id} as it is.`);
+    return m.review ? this.conclude(m, { ...answer, note }, OWNER) : this.accept(m, this.stepOf(m.step), OWNER);
   }
 
-  /** The owner's no, through the approval, with what should be different: the team makes it again. */
-  rejected(id, note) {
+  /** The owner's no, through the approval, with what should be different: the team makes it again. At a pit
+      stop the owner may decide something else than the advice, and then the pit stop is done too. */
+  rejected(id, note, answer) {
     const m = this.get(id);
     need(m.status === 'waiting', `${id} doesn’t wait for a yes.`, 'conflict');
+    if (answer) {
+      this.answered(id, false, `The team advised to ${ADVICE_ON[m.review.advice]}, and the owner decided to ${ADVICE_ON[answer.what]}.`);
+      return this.conclude(m, { ...answer, note }, OWNER);
+    }
     need(note, 'Say what should be different, so the team can make it again.');
     this.answered(id, false, `The owner sent ${id} back: ${note}`);
     this.untried(id, `The owner sent ${id} back before trying it.`);
     return this.update(m, { status: 'sent_back', note, endedAt: this.h.now() });
+  }
+
+  /** The owner decides at a pit stop. what: go_on, change or stop. With change, changes says which of the
+      team's changes the owner takes over, counted from 0: all of them when it is left out. own: the owner
+      changed the PvE already, in the owner's own words. Deciding what the team advised scores its forecast
+      as right, and anything else as wrong. */
+  decide(actor, id, { what, changes, own = false, note } = {}) {
+    this.h.requireOwner(actor, 'Only the owner decides at a pit stop: the PvE is the owner’s.');
+    const m = this.get(id);
+    need(m.review, `${id} isn’t a pit stop.`, 'conflict');
+    need(m.status === 'waiting', m.decision ? `You decided on ${id} already. The next pit stop comes after the next test.` : `${id} doesn’t wait for you.`, 'conflict');
+    need(Object.hasOwn(ADVICE_ON, what), `Decide one of: ${Object.keys(ADVICE_ON).join(', ')}.`);
+    need(what !== 'change' || own || m.review.changes.length, 'The team wrote no changes. Change the plan yourself, or go on with it as it is.', 'conflict');
+    this.h.approvals.decide(OWNER, m.approval, what === m.review.advice ? 'approve' : 'reject', note, { what, changes, own });
+    return this.get(id);
+  }
+
+  /** Carries out what was decided at a pit stop, and keeps it with the facts it was decided on. */
+  conclude(m, { what = m.review.advice, changes, own = false, note = '' }, by) {
+    const root = this.h.pve.root();
+    const done = { what, by, at: this.h.now(), ...(note ? { note: clean(note, 1000) } : {}) };
+    if (what === 'change' && own) Object.assign(done, { own: true, changes: [], version: root.version });
+    else if (what === 'change') {
+      const picked = m.review.changes.map((c, i) => ({ ...c, i })).filter(c => changes == null || list(changes).includes(c.i));
+      need(picked.length, 'Take over at least one of the changes, or go on with the plan as it is.');
+      const saved = this.h.pve.applyAll(OWNER, root.id, picked.map(c => c.change), `${m.id}: ${plural(picked.length, 'change')} taken over at the pit stop`);
+      Object.assign(done, { changes: picked.map(c => c.i), version: saved.version });
+    }
+    if (what === 'stop' && !this.h.stopped()) this.h.stop(OWNER, note || `Decided at the pit stop (${m.id}).`);
+    this.h.log(by, 'made.decided', m.id, { step: m.step, name: m.name, what, advice: m.review.advice, ...(done.version ? { version: done.version } : {}) });
+    return this.putInUse(this.update(m, { decision: done }), by);
   }
 
   /** The owner uses what waits for a yes. */
@@ -252,6 +309,7 @@ export class Made {
     this.h.requireOwner(actor, 'Only the owner sends back what the team made.');
     const m = this.get(id);
     note = clean(note, 1000);
+    need(!m.decision, `You decided on ${id} already. The next pit stop comes after the next test.`, 'conflict');
     const last = this.latest(m.step).id === id;
     need(['waiting', 'trying', 'in_use'].includes(m.status) || (m.status === 'dropped' && last), last ? `The team is making ${id} again already.` : `There is something newer than ${id}.`, 'conflict');
     need(this.h.workflow.has(m.step), `“${m.name}” isn’t in the workflow, so nobody would make it again. Plug the step in first.`, 'conflict');
@@ -301,6 +359,7 @@ export class Made {
   text(id, { you = false } = {}) {
     const m = this.get(id);
     const sheet = sheetLines(m, this.h.policy().currency, { you }).map(([what, text]) => `${what}: ${text}`).join('\n');
-    return [m.title, ...(sheet ? [sheet] : []), ...m.parts.map(p => (m.parts.length > 1 ? `${p.name}\n${p.text}` : p.text))].join('\n\n');
+    const advice = m.review ? [`The advice: ${ADVICE_ON[m.review.advice]}.${m.decision ? ` Decided: ${ADVICE_ON[m.decision.what]}.` : ''}`, ...m.review.changes.map((c, i) => `${i + 1}. ${c.text} Why: ${c.why}`)].join('\n') : '';
+    return [m.title, ...(sheet ? [sheet] : []), ...(advice ? [advice] : []), ...m.parts.map(p => (m.parts.length > 1 ? `${p.name}\n${p.text}` : p.text))].join('\n\n');
   }
 }

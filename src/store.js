@@ -125,6 +125,8 @@ export class Store {
       hasObservations: p('SELECT 1 AS yes FROM observations WHERE experiment = ? LIMIT 1'),
       money: p(`SELECT substr(at, 1, 10) AS day, metric, SUM(value) AS total, COUNT(*) AS n FROM observations
                 WHERE currency IS NOT NULL AND at >= ? AND at < ? GROUP BY day, metric ORDER BY day`),
+      metricTotals: p(`SELECT metric, currency IS NOT NULL AS money, SUM(value) AS total, SUM(value * value) AS sq FROM observations
+                       WHERE at >= ? AND at < ? GROUP BY metric, money ORDER BY metric, money`),
       sourceStats: p(`SELECT source, COUNT(*) AS n, MAX(imported_at) AS lastImport, MIN(at) AS first, MAX(at) AS last
                       FROM observations GROUP BY source`),
       importedSince: p('SELECT 1 AS yes FROM observations WHERE source = ? AND imported_at >= ? LIMIT 1'),
@@ -297,6 +299,11 @@ export class Store {
   /** Money per day and metric, from (inclusive) to (exclusive), as ISO dates. */
   money(from, to) {
     return this.q.money.all(from, to).map(r => ({ day: r.day, metric: r.metric, total: Number(r.total), n: Number(r.n) }));
+  }
+
+  /** What each metric adds up to, tests included, from (inclusive) to (exclusive): [{ metric, money, total, sq }]. */
+  metricTotals(from, to) {
+    return this.q.metricTotals.all(from, to).map(r => ({ metric: r.metric, money: !!r.money, total: Number(r.total), sq: Number(r.sq) }));
   }
 
   sourceStats() {

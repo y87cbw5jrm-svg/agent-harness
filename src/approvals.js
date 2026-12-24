@@ -41,14 +41,15 @@ export class Approvals {
     return done;
   }
 
-  decide(actor, id, decision, note) {
+  /** Yes or no. answer: what the owner decided beside that, for requests that leave more to decide. */
+  decide(actor, id, decision, note, answer) {
     this.h.requireOwner(actor, 'Only the owner approves.');
     need(decision === 'approve' || decision === 'reject', 'Decide approve or reject.');
     return this.h.store.tx(() => {
       const a = this.get(id);
       need(a.status === 'pending', `${id} was already ${a.status}.`, 'conflict');
       const handler = this.handlers[a.type];
-      const result = decision === 'approve' ? handler.approve(a, clean(note, 1000)) : handler.reject(a, clean(note, 1000));
+      const result = decision === 'approve' ? handler.approve(a, clean(note, 1000), answer) : handler.reject(a, clean(note, 1000), answer);
       const done = { ...a, status: decision === 'approve' ? 'approved' : 'rejected', decidedAt: this.h.now(), note: clean(note, 1000) };
       this.h.store.put('approval', id, done, this.h.now());
       this.h.log(OWNER, decision === 'approve' ? 'approval.approved' : 'approval.rejected', id, { type: a.type, subject: a.subject, note: done.note });

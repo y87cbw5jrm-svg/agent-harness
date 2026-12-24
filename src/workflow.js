@@ -6,7 +6,8 @@
    - growth      watches for people who come by themselves, beside the other steps (growth.js);
    - make        something the team makes together, like an offer or a marketing and sales funnel (made.js).
                  One of them, the leverage map, makes an idea with a test at no cost, which the owner tries
-                 once before anything is built on it (leverage.js).
+                 once before anything is built on it (leverage.js). Another, the pit stop, holds the plan
+                 against what happened and advises the owner to go on, change the plan or stop (pitstop.js).
    A step of the last type is text, never code: a name, what to make, and the parts it must have. So an
    owner can make one in a minute and share it, and it can't do more than ask the team for a text.
 
@@ -19,6 +20,7 @@
 import { need, fail, clean, list, and, OWNER, SYSTEM } from './util.js';
 import { ENDED } from './experiments.js';
 import { LEVERAGE, PARTS } from './leverage.js';
+import { PIT_STOP, PIT_PARTS } from './pitstop.js';
 
 export const REPEATS = { once: 'once', round: 'again after every test', week: 'every week' };
 export const MAX_STEPS = 12;
@@ -44,7 +46,7 @@ export const LIBRARY = [
     PARTS, { ask: true, sheet: true }),
   make('customers', 10, 'understand', 'Your customers',
     'Who they are, what they want to get done, and what holds them back.',
-    'Work out who the customers of this business are, so that every later step speaks to real people and not to everyone. Use what the plan, the numbers and earlier tests say. Say what is known, what is a guess, and how to find out.',
+    'Work out who the customers of this business are, so that every later step speaks to real people and not to everyone. Start from the customer wishes in the plan, if it has any, and use what the numbers and earlier tests say. Say what is known and what is a guess, and for every guess how the owner can find out this week, for nothing: whom to ask, and what.',
     ['Who they are', 'What they want to get done', 'What holds them back', 'Where to find them', 'The words they use', 'What we still guess, and how to find out']),
   { id: 'understand', type: 'understand', rank: 20, group: 'understand', name: 'Understand the problem',
     what: 'Finds out what is really going on before anything is tried, and which explanations are worth testing.' },
@@ -78,6 +80,10 @@ export const LIBRARY = [
     'After every test: what worked, what didn’t, and what to do differently.',
     'Look back on the last test and on everything before it. What did the team expect, what do the numbers say, where was it wrong, and what does it do differently from now on? Only what the numbers show counts as learned.',
     ['What we expected', 'What the numbers say', 'Where we were wrong', 'What we do differently now', 'What to try next'], { repeat: 'round', needsTest: true }),
+  make(PIT_STOP, 95, 'learn', 'Pit stop',
+    'The team holds everything against your plan: what holds, what doesn’t, and what is still a guess. It advises you to go on, change the plan or stop. You decide.',
+    'Hold the whole business against the plan before the team goes on. Look at three things. The business: what came in and went out, and what the tests showed. What was made, next to the plan: go through every requirement, goal and customer wish, and say what holds, what doesn’t, which wishes are still a guess and how to find out, and where one requirement works against another. The team: what went well in the meetings, and what got stuck. Then advise the owner to go on, to change the plan, or to stop. The harness worked out the facts from the owner’s numbers: use those and no others.',
+    PIT_PARTS, { repeat: 'round', ask: true, review: true }),
   { id: 'growth', type: 'growth', rank: 100, group: 'learn', name: 'Watch for growth',
     what: 'Notices when more people come by themselves, finds out why, and puts more money towards it.' },
 ];
@@ -88,6 +94,7 @@ const OWN_RANK = 75;
 export const SETS = [
   { id: 'test-and-learn', name: 'Test and learn', what: 'Understand what is going on, test the best idea with real people, learn from it, and go again.', steps: ['understand', 'test', 'growth'] },
   { id: 'zero', name: 'Start at zero cost', what: 'Find a change that runs on what is there already, try it once for nothing, and only then make the offer, find people without ads, and test.', steps: [LEVERAGE, 'offer', 'content', 'test', 'growth'] },
+  { id: 'wishes-first', name: 'From wish to proof', what: 'Start from what customers want, prove it with real people, and hold everything against your plan at a pit stop after every test.', steps: ['customers', 'understand', 'offer', 'pages', 'test', PIT_STOP, 'growth'] },
   { id: 'new-business', name: 'New business', what: 'From an idea to a page that real people see: your customers, the offer, the page, and then tests.', steps: ['customers', 'offer', 'pages', 'test', 'growth'] },
   { id: 'funnel', name: 'Marketing and sales funnel', what: 'Draw the whole way to a sale, test the weakest stage first, and look back after every test.', steps: ['funnel', 'understand', 'test', 'lookback', 'growth'] },
   { id: 'content', name: 'Found without ads', what: 'Know your customers, make a content plan every week, and put more towards what grows by itself.', steps: ['customers', 'content', 'growth'] },

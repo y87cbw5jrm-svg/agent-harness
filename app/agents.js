@@ -21,7 +21,7 @@
 import { Harness, OWNER, SYSTEM, DEFAULT_POLICY } from '../src/harness.js';
 import { MemoryStore } from '../src/store-memory.js';
 import { clean, need, money, plural, and, HarnessError } from '../src/util.js';
-import { normalizeDoc, toMarkdown, formatMetric, isRate } from '../src/pve.js';
+import { normalizeDoc, toMarkdown, formatMetric, isRate, wishesOf, IMPORTANCE, KNOWN } from '../src/pve.js';
 import { ENDED, daysText } from '../src/experiments.js';
 import { LENSES } from '../src/lenses.js';
 import { METHOD } from '../src/understand.js';
@@ -30,6 +30,7 @@ import { formatKit, parseKit } from '../src/ui.js';
 import { WORK, VOTES, MAX_REMARKS, EVIDENCE_KINDS } from '../src/meeting.js';
 import { LIBRARY, readStep } from '../src/workflow.js';
 import { WAYS, CHANGES, PARTS, MAX_MINUTES, mapText, checkSheet, sheetLines } from '../src/leverage.js';
+import { PIT_STOP, ADVICE_ON, MAX_CHANGES, numberLine } from '../src/pitstop.js';
 
 /* The names agents get, in the order they join: as many as the most seats a team has by default. */
 export const NAMES = ['ana', 'ben', 'cas', 'dex', 'eli', 'fay', 'gus', 'hal', 'ivy', 'jon', 'kai', 'lou'];
@@ -154,19 +155,31 @@ const ideaText = (x, currency) => [`“${x.title}”. ${x.idea}`, `Who needs it:
 
 /* ---------- the interview ---------- */
 
+/* It goes from the problem and what customers want to what must hold, and settles details last. That order,
+   and wishes that say whose they are and how anyone knows, follow Oskam and others, "Ontwerpen van technische
+   innovaties" (4th edition, 2026), p. 27–32. */
 const INTERVIEW = `You help the owner of a business write its programme of requirements (PvE, "programma van eisen" in Systems Engineering). A team of AI agents will run the business inside a harness that enforces this PvE: every task, experiment and euro must serve an item in it, binding items can't be broken, and only real-world data from the owner's own sources counts as progress, with profit as the gold standard. The team has ${TEAM_RULE}.
 
 The owner is a person with an idea, not a specialist, and probably reads this on a phone. Use everyday words and short sentences in your replies: no jargon, no metric names, no ids. Call the PvE "the plan", and explain any other term you can't avoid.
 
-Interview the owner, one short question at a time, until the PvE is clear enough to agree on; about five questions is usually enough. Ask what matters most first: what they sell and to whom, how people pay and how much, what must never happen (refunds, complaints, dishonest marketing, legal limits), the budget a day (it also decides how many agents work on the business; nothing is a fine answer, because a business can start at no cost), what to improve first, and the numbers they know today (visitors, trials, buyers a day). Near the end, propose the UI kit the pages are built from. When they don't know, offer a sensible default and say it is one. Once you know what they sell, to whom and at what price, fill in the rest with sensible defaults, say which ones are yours, and let the owner correct them. Never invent facts about their business.
+Interview the owner, one short question at a time, until the PvE is clear enough to agree on; about five questions is usually enough. Work from the problem to the details, and never ask what their own words already say:
+1. The problem: who runs into what today, and what that costs them in time, money or trouble. An owner who starts with a product says which problem it takes away.
+2. The customers: who they are and what they want, in their own words, and how the owner knows. Customers said so, numbers show it, or it is a guess: a guess is a fine start, written down as one, because the team finds out. The owner isn't the customer: what the owner wants is a decision of the owner.
+3. What must hold: how people pay and how much, what must never happen (refunds, complaints, dishonest marketing, legal limits), and the budget a day (it also decides how many agents work on the business; nothing is a fine answer, because a business can start at no cost).
+4. What to improve first, and the numbers they know today (visitors, trials, buyers a day).
+5. The details, last: propose the UI kit the pages are built from. Leave other details open unless the owner names them: tests with real people settle those later.
+When two things work against each other, or can't be done with this budget or in this time, say so in one sentence, ask which goes first, and keep the answer in direction. When they don't know, offer a sensible default and say it is one. Once you know what they sell, to whom and at what price, fill in the rest with sensible defaults, say which ones are yours, and let the owner correct them. Never invent facts about their business, and never write down a guess as something customers said.
 
 The PvE has:
-- requirements: binding. Each has text, a check (how anyone can tell it holds) and, where it can be counted, a metric limit. One of them is that everything customers see works and fits them: they can do what they came for, on the device they use, in words they know.
+- problem: who has which problem today, and what it costs them, in one or two sentences, without the solution.
+- wishes: what customers want, two to five of them, each in words a customer would use and never as a feature: "I don't want to think about dinner at six", not "automatic meal plans". "who" when only some customers want it. "importance" is high for what matters most to them, otherwise normal or low. "known" is "heard" only when the owner says that customers told them, and "seen" only when the owner has numbers that show it, both with a "source": who said it, or which numbers. Otherwise it is "guess".
+- requirements: binding. Each has text, a check (how anyone can tell it holds) and, where it can be counted, a metric limit. It says what has to be true, not how to make it so. One of them is that everything customers see works and fits them: they can do what they came for, on the device they use, in words they know.
 - constraints: fixed limits, like the budget or the price. A metric where it is a number. For an owner who starts without money the budget is "daily_spend <= 0", nothing in the plan needs money, and what may cost money later is listed apart, as a line in direction.
 - a UI kit: one constraint, with "ui", names the UI libraries every page customers see is built from. Left to itself, a model designs every page in the same default look; built from real libraries, named in every prompt, the pages look like this business. One foundation (like shadcn/ui, Radix UI or Base UI) or one complete kit (like daisyUI or Mantine), specialists for jobs it lacks (like Sonner for toasts or Lucide for icons) and, if any, libraries for effects with how many a page may use, written like "shadcn/ui, Sonner, Lucide; effects: Magic UI, at most 1 a page". Effects sparingly. Propose one that fits the business and its audience, and say it is a default the owner can change.
 - preferences: what to improve among acceptable results. Each has a metric with a goal. The agents test these.
 - direction: decisions the owner made in this interview, as a question and their answer.
 - deliver: the deliverable, the audience and the outcome.
+Every requirement, constraint and preference except the UI kit says in "from" who asks for it: the wishes it answers by their id, "owner" for a decision of the owner, or "law". Every wish that matters most has one that answers it.
 
 Metrics are counts the owner's data can give, in lowercase with underscores: visits, trial, paid, refunds, complaints, signup, order, payment, daily_spend.
 - A limit: "refunds/paid <= 5%" (a rate: with "/" or "%") or "daily_spend <= 150" (an amount).
@@ -177,17 +190,18 @@ Write in the owner's language. Keep your reply short: one question, or once the 
 /** What the interview says about the team's steps, while they are Claude's to propose. */
 const STEPS_TEXT = `The team works through steps, like building blocks: the owner plugs them in, takes them out and puts them in another order, now and later. Propose the ones that fit this business in "steps", in order, as few as it needs: every step the team makes something in costs a meeting of the whole team. The steps there are:
 ${LIBRARY.map(s => `- ${s.id}: ${s.name}. ${s.what}`).join('\n')}
-A business that already sells usually needs only understand, test and growth. One that has no offer or page yet usually needs customers, offer and pages before its first test. An owner who starts without money, or who doesn't know yet what people need, starts with leverage: usually leverage, offer, content, test and growth, and no advertising plan. When the owner asks for something none of these does, add a step in your own words: {"name": "...", "task": "what the team makes in it", "parts": ["what must be in it", "..."], "repeat": "once", "ask": true, "seen": false}. "repeat" is once, round (again after every test) or week; "ask" is true when the owner says yes before the team works from it; "seen" is true when customers will read it. The owner sees the steps beside the plan and can change them there, so don't ask about them.`;
+A business that already sells usually needs only understand, test and growth. One that has no offer or page yet usually needs customers, offer and pages before its first test. An owner who starts without money, or who doesn't know yet what people need, starts with leverage: usually leverage, offer, content, test and growth, and no advertising plan. While much in the plan is still a guess, put pitstop right after test: there the team holds the plan against what happened, and the owner goes on, changes the plan or stops. When the owner asks for something none of these does, add a step in your own words: {"name": "...", "task": "what the team makes in it", "parts": ["what must be in it", "..."], "repeat": "once", "ask": true, "seen": false}. "repeat" is once, round (again after every test) or week; "ask" is true when the owner says yes before the team works from it; "seen" is true when customers will read it. The owner sees the steps beside the plan and can change them there, so don't ask about them.`;
 
 const draftShape = steps => `{"reply": "your next message to the owner", "suggestions": ["an answer to tap", "another"], "ready": false, "language": "English",
  "metricNames": {"trial": "trials", "paid": "paying customers"},${steps ? `
  "steps": ["understand", "test", "growth"],` : ''}
- "pve": {"title": "...", "request": "the owner's request in a few sentences",
+ "pve": {"title": "...", "request": "the owner's request in a few sentences", "problem": "...",
   "deliver": {"deliverable": "...", "audience": "...", "outcome": "..."},
+  "wishes": [{"id": "W1", "text": "...", "importance": "high", "known": "guess"}, {"id": "W2", "text": "...", "who": "...", "importance": "normal", "known": "heard", "source": "who said it"}],
   "direction": [{"label": "a question you asked", "value": "the owner's answer"}],
-  "requirements": [{"text": "...", "check": "...", "metric": "refunds/paid <= 5%"}],
-  "constraints": [{"text": "...", "metric": "daily_spend <= 150"}, {"text": "Pages are built from one UI kit, so they look like this business", "ui": "shadcn/ui, Sonner, Lucide; effects: Magic UI, at most 1 a page"}],
-  "preferences": [{"text": "...", "metric": "paid/trial: increase"}],
+  "requirements": [{"text": "...", "check": "...", "metric": "refunds/paid <= 5%", "from": ["W2", "owner"]}],
+  "constraints": [{"text": "...", "metric": "daily_spend <= 150", "from": ["owner"]}, {"text": "Pages are built from one UI kit, so they look like this business", "ui": "shadcn/ui, Sonner, Lucide; effects: Magic UI, at most 1 a page"}],
+  "preferences": [{"text": "...", "metric": "paid/trial: increase", "from": ["W1"]}],
   "howToCheck": "...", "currency": "EUR"}}`;
 
 /** The team's steps are Claude's to propose until the owner agrees on a plan or changes a step. */
@@ -201,14 +215,20 @@ function proposeSteps(h, raw) {
   try { h.workflow.propose(steps); } catch (e) { if (!refusable(e)) throw e; }
 }
 
+/** The pit stop that waits for the owner's decision, if there is one. */
+const openStop = h => h.made.list({ step: PIT_STOP, status: 'waiting' }).pop() || null;
+
 function interviewInput(h, app) {
   const steps = stepsOpen(h);
+  const facts = h.pve.root() ? h.pitstop.lines() : null, stop = openStop(h);
   const head = [
     INTERVIEW, steps ? STEPS_TEXT : '',
-    `Reply with only one JSON object:\n${draftShape(steps)}\nAlways send the whole PvE as it stands, improved by the owner's last message. "ready" is true only when it has a deliverable, an audience, a requirement with a check, a budget constraint and a preference with a metric, and the owner hasn't asked for more changes. "language" is the language the owner writes in. "metricNames" says for every metric in the PvE what it counts, as a plural the owner would use, in their language.`,
+    `Reply with only one JSON object:\n${draftShape(steps)}\nAlways send the whole PvE as it stands, improved by the owner's last message. "ready" is true only when it has a problem, a deliverable, an audience, a wish, a requirement with a check, a budget constraint and a preference with a metric, and the owner hasn't asked for more changes. "language" is the language the owner writes in. "metricNames" says for every metric in the PvE what it counts, as a plural the owner would use, in their language.`,
     `The PvE so far: ${app.draft ? JSON.stringify(app.draft) : 'nothing yet.'}`,
     steps && app.draft ? `The steps so far: ${JSON.stringify(h.workflow.share().steps)}` : '',
     app.idea && !h.pve.root() ? `The owner found this idea on the leverage map, where a business starts at no cost. Where the owner's own words differ, those count.\n${ideaText(app.idea, h.policy().currency)}\nSo the budget is "daily_spend <= 0" until the owner says otherwise, what it may cost later goes in direction, apart from the start${steps ? ', and the steps start with leverage' : ''}. Don't ask again what the idea already says.` : '',
+    facts ? `What has happened since the owner agreed on a plan, worked out from the owner's own numbers. The business: ${facts.project.join(' ')} The plan next to the numbers: ${facts.innovation.join(' ')} Bring it up, in everyday words, where it matters for what the owner wants to change.` : '',
+    stop ? `The owner comes here from a pit stop, where the team held everything against the plan:\n${h.made.text(stop.id)}\nThe owner decides. A change the owner takes over goes in the PvE the way the team wrote it.` : '',
     app.problems.length ? `The harness can't accept the draft yet: ${app.problems.join(' ')} Fix that in this answer.` : '',
   ].filter(Boolean).join('\n\n');
   const turns = [{ role: 'user', content: head }];
@@ -223,12 +243,34 @@ function interviewInput(h, app) {
 
 const asItems = v => (Array.isArray(v) ? v : v && typeof v === 'object' ? Object.values(v) : []).map(x => (typeof x === 'string' ? { text: x } : x));
 
+/** The customers' wishes the way a model writes them. Each has its own id, for the items that name it, and one
+    that doesn't say who said it, or which numbers show it, is a guess. */
+function coerceWishes(raw) {
+  const wishes = asItems(raw).filter(w => w && clean(w.text, 1000));
+  const said = w => String(w.id ?? '').trim().toUpperCase();
+  const taken = new Set(wishes.map(said)), used = new Set();
+  let n = 0;
+  return wishes.map(w => {
+    let id = said(w);
+    if (!/^W\d+$/.test(id) || used.has(id)) do { n += 1; id = `W${n}`; } while (taken.has(id) || used.has(id));
+    used.add(id);
+    const pick = (value, known, other) => known.find(k => new RegExp(`\\b${k}\\b`, 'i').test(String(value ?? ''))) || other;
+    const source = clean(w.source, 500), known = source ? pick(w.known, ['guess', ...KNOWN], 'guess') : 'guess';
+    return { id, text: w.text, who: w.who, importance: pick(w.importance, Object.keys(IMPORTANCE), 'normal'), known, ...(known === 'guess' ? {} : { source }) };
+  });
+}
+
 function coerceDraft(raw) {
   const d = raw && typeof raw === 'object' ? raw : {};
+  const wishes = coerceWishes(d.wishes);
+  /* Who asks for an item: only what is there counts. */
+  const from = v => (Array.isArray(v) ? v : [v]).flatMap(x => String(x ?? '').split(/[,\s]+/)).map(x => x.replace(/^business:/, '')).map(x => (/^w\d+$/i.test(x) ? x.toUpperCase() : x.toLowerCase()))
+    .filter(x => x === 'owner' || x === 'law' || wishes.some(w => w.id === x));
+  const items = v => asItems(v).map(x => (x && typeof x === 'object' ? { ...x, from: from(x.from) } : x));
   return {
-    title: d.title, request: d.request, deliver: d.deliver, howToCheck: d.howToCheck,
+    title: d.title, request: d.request, problem: d.problem, deliver: d.deliver, howToCheck: d.howToCheck, wishes,
     direction: asItems(d.direction).map(x => ({ label: x.label ?? x.question, value: x.value ?? x.answer })),
-    requirements: asItems(d.requirements), constraints: asItems(d.constraints), preferences: asItems(d.preferences),
+    requirements: items(d.requirements), constraints: items(d.constraints), preferences: items(d.preferences),
   };
 }
 
@@ -282,7 +324,8 @@ export async function interviewTurn(h, ask, message, { signal, onText } = {}) {
   return app;
 }
 
-/** The owner agrees: the draft becomes the business PvE (a new version if there was one). */
+/** The owner agrees: the draft becomes the business PvE (a new version if there was one). Where a pit stop
+    waits for the owner, a plan that says something else than before is the decision. */
 export function agree(h) {
   const app = appState(h);
   const { doc, problems } = checkDraft(app.draft);
@@ -291,10 +334,13 @@ export function agree(h) {
     const currency = clean(app.draft.currency, 3).toUpperCase();
     if (/^[A-Z]{3}$/.test(currency) && currency !== h.policy().currency) h.setPolicy(OWNER, { currency });
     const before = new Set(h.activeAgents().map(a => a.id));
+    const root = h.pve.root(), stop = openStop(h);
+    const other = root && toMarkdown({ ...doc, version: root.version }) !== toMarkdown(root);
     const saved = h.pve.put(OWNER, doc, { note: 'Agreed with the owner in the interview' });
+    if (stop && other) h.made.decide(OWNER, stop.id, { what: 'change', own: true });
     h.store.put('meta', 'workspace', { ...h.workspace(), name: doc.title }, h.now());
     app.agreedAt = h.now();
-    app.log.push({ at: h.now(), agent: 'owner', kind: 'pve', title: `You agreed on the PvE, version ${saved.version}`, summary: `${doc.requirements.length} requirements, ${doc.constraints.length} constraints, ${doc.preferences.length} preferences.` });
+    app.log.push({ at: h.now(), agent: 'owner', kind: 'pve', title: `You agreed on the PvE, version ${saved.version}`, summary: `${doc.wishes.length ? `${plural(doc.wishes.length, 'customer wish', 'customer wishes')}, ` : ''}${doc.requirements.length} requirements, ${doc.constraints.length} constraints, ${doc.preferences.length} preferences.` });
     /* A new budget can change how many agents the team has: say who waits now, and who is back. */
     const after = new Set(h.activeAgents().map(a => a.id));
     const left = [...before].filter(id => !after.has(id)), back = [...after].filter(id => !before.has(id));
@@ -306,13 +352,20 @@ export function agree(h) {
   });
 }
 
+/* How the talk goes on when the owner comes from a pit stop. */
+const FROM_STOP = {
+  go_on: { text: 'The team advises you to go on with the plan as it is. What would you like to change?' },
+  change: { text: 'The team advises you to change the plan. Shall I make those changes, or do you see it differently?', suggestions: ['Make all the changes the team advises', 'Take me through them one by one', 'I want to change something else'] },
+  stop: { text: 'The team advises you to stop. What would have to change before you go on?', suggestions: ['What does the team see that I don’t?', 'Help me find a smaller plan that can work'] },
+};
+
 /** The owner wants changes: the interview goes on from the agreed PvE. */
 export function reopen(h) {
   const app = appState(h);
-  const pve = h.pve.root();
+  const pve = h.pve.root(), stop = openStop(h);
   app.agreedAt = null;
   if (pve) app.draft = { ...pve, currency: h.policy().currency };
-  app.turns.push({ role: 'claude', text: 'What would you like to change?', at: h.now() });
+  app.turns.push({ role: 'claude', ...(stop ? FROM_STOP[stop.review.advice] : { text: 'What would you like to change?' }), at: h.now() });
   app.problems = checkDraft(app.draft).problems;
   app.ready = false;
   saveApp(h, app);
@@ -346,22 +399,28 @@ function preamble(h, id, app) {
   const team = h.activeAgents().map(a => a.id);
   const { order, beside } = h.workflow.get();
   return `You are ${id}, one of ${team.length} AI agents (${and(team)}) that run a business together inside an agent harness. None of you owns a piece of work: the team does, and each of you is responsible for all of it. The team decides everything in meetings, the way the Meeting app runs them: each of you drafts your own version in private, the drafts open together without names, you vote, estimate the chance that the picks work, talk about the gap and estimate again.
-The owner's programme of requirements (PvE) is the backbone: every task, experiment and euro serves an item in it, and binding items are never broken. Only real-world data from the owner's own sources counts as progress, and profit is the gold standard. You can't act outside the harness: you analyse, design tests, write, plan work for the owner and judge in meetings. Give your own judgment, not what you expect the others to say, and say what you don't know.
+The owner's programme of requirements (PvE) is the backbone: every task, experiment and euro serves an item in it, and binding items are never broken.${wishesOf(h.pve.root()).length ? ' It starts with the problem and the wishes of its customers. A wish that is known as a guess stays one until customers say it or the numbers show it, so never write it down as known.' : ''} Only real-world data from the owner's own sources counts as progress, and profit is the gold standard. You can't act outside the harness: you analyse, design tests, write, plan work for the owner and judge in meetings. Give your own judgment, not what you expect the others to say, and say what you don't know.
 The owner chose the steps the team works through, in this order: ${order.map(s => s.name).join(' → ')}.${beside.length ? ` Beside them: ${beside.map(s => s.name).join(', ')}.` : ''}
 Write every text for people in ${app.language || 'English'}. Keep texts short: a sentence or two. The owner reads them and is no specialist: use everyday words, the way you would explain it to a friend, without ids, metric names or symbols. Say "paying customers", not paid/trial.`;
 }
 
+/** The advice of a pit stop with its changes, for whoever votes on it or builds on it. */
+const adviceText = r => [`The advice: ${ADVICE_ON[r.advice]}.`, ...r.changes.map((c, i) => `${i + 1}. ${c.text} Why: ${c.why}`)].join('\n');
+
 /** What the team made in a step: every part, cut to max characters each, and what is on its test sheet. */
 const madeText = (h, m, max = Infinity) => `${m.id} “${m.title}” (${m.name}):\n${sheetLines(m, h.policy().currency).map(([what, text]) => `- ${what}: ${text}\n`).join('')}${m.parts.map(p => `- ${p.name}: ${p.text.length > max ? `${p.text.slice(0, max)}…` : p.text}`).join('\n')}`;
 
-/** What is known now. without: a step whose work is shown in full elsewhere in the prompt. */
-function known(h, { without = '' } = {}) {
+/** What is known now. without: a step whose work is shown in full elsewhere in the prompt. numbers: how the
+    items of the PvE stand, as far as anyone measured or checked them. */
+function known(h, { without = '', numbers = true } = {}) {
   const lines = [];
   const sources = h.data.sources();
   if (!sources.length) lines.push('No real-world data yet: the owner hasn’t connected a data source.');
   else lines.push(`Data sources: ${sources.map(s => `${s.id} (${s.kind}: ${s.provides.join(', ')}; ${s.rows} rows)`).join('; ')}.`);
   const m = h.data.money({ days: 28 });
   if (m.measured) lines.push(`Profit in the last 28 days: ${money(m.profit, m.currency)} (in ${money(m.in, m.currency)}, out ${money(m.out, m.currency)}).`);
+  const stand = numbers ? h.pitstop.numbers().filter(r => !['unknown', 'guarded'].includes(r.state)) : [];
+  if (stand.length) lines.push(`The PvE next to the last four weeks of numbers:\n${stand.map(r => `- ${numberLine(r, m.currency)}`).join('\n')}`);
   for (const e of h.store.all('experiment')) {
     const k = keeps(e);
     lines.push(`${e.id} "${e.title}": ${e.status.replace('_', ' ')}${e.result ? `. ${e.result.summary}` : ''}${k ? `${e.result ? '' : '.'} From then on everyone gets version ${k.version}, "${k.name}".` : ''}`);
@@ -415,7 +474,7 @@ function draftText(h, kind, d) {
     ].filter(Boolean).join('\n');
   }
   if (kind === 'revision') return `Hypothesis: ${d.hypothesis}\n${versionsText(d.variants)}`;
-  if (kind === 'make') return [`"${d.title}"`, ...sheetLines(d, h.policy().currency).map(([what, text]) => `${what}: ${text}`), ...d.parts.map(p => `${p.name}:\n${p.text}`), `It serves ${d.serves.join(', ')}.`].join('\n');
+  if (kind === 'make') return [`"${d.title}"`, ...(d.review ? [adviceText(d.review)] : []), ...sheetLines(d, h.policy().currency).map(([what, text]) => `${what}: ${text}`), ...d.parts.map(p => `${p.name}:\n${p.text}`), ...(d.review ? [] : [`It serves ${d.serves.join(', ')}.`])].join('\n');
   return JSON.stringify(d).slice(0, 4000);
 }
 
@@ -524,6 +583,35 @@ const testsFrom = h => (h.workflow.has('understand') ? latestAnalysis(h) : null)
     conditions, and what it looks like in a business, go with it. */
 const lensText = l => `  ${l.id} (${l.name}): ${[l.aim, ...(l.inBusiness ? [l.guidance, l.inBusiness] : [])].join(' ')}`;
 
+/** What an agent gets to write its own version of a pit stop: the facts, which the harness worked out, and
+    what the advice can be. */
+function pitStopPrompt(h, id, round, app, s) {
+  const f = h.pitstop.lines(), last = h.made.latest(s.id);
+  const points = xs => xs.map(x => `- ${x}`).join('\n');
+  const lead = !last ? '' : last.status === 'sent_back' ? `The owner sent the last one back and asks for this: "${last.note}"` : `The last pit stop${last.decision ? `. The owner decided to ${ADVICE_ON[last.decision.what]}${last.decision.note ? `, and said: "${last.decision.note}"` : ''}` : ''}`;
+  return [
+    preamble(h, id, app), `The meeting: ${round.question}`,
+    `Task: make your own version of “${s.name}” for this meeting. ${s.task}${s.note ? ` The owner says about this step: ${s.note}` : ''} Each of you makes one in private; the team votes on them without names, estimates the chance that the owner follows the advice of each, and goes ahead with one. The owner decides what happens.`,
+    last ? `${lead}:\n${madeText(h, last)}` : '',
+    `The facts, worked out by the harness from the owner's own numbers. The business:\n${points(f.project)}\nThe PvE next to the numbers:\n${points(f.innovation)}\nThe team:\n${points(f.team)}`,
+    `The PvE:\n${pveText(h)}`, `What is known:\n${known(h, { without: s.id, numbers: false })}`,
+    `Rules:
+- Go through every item of the PvE and every customer wish. Start with what doesn't hold or gets worse. For what nobody knows yet, say how the owner can find out this week, for nothing if that can be done.
+- Only the facts count. A guess stays a guess in what you write, and a forecast of the team isn't a result.
+- When a test or the numbers show that a wish is real, or that it isn't, advise to write that down: its known becomes "seen", with those numbers as its source, or the wish goes out.
+- Where one requirement works against another, or against the budget, say which should go first, and why.
+- Advise go_on when the plan still fits what happened, also when much is unknown yet: then say what to find out first. Advise change when numbers, a test or customers show that the plan itself is wrong or misses something. Advise stop when going on breaks something binding or costs more than it can bring, and no change helps.
+- What doesn't hold asks for better work, not for a looser limit. Loosen a limit only when the numbers show that it was set wrong, and say so.
+- The owner reads the title and the parts on a phone: everyday words, usually under 100 words a part, and no ids, metric names or symbols. Only what is true.`,
+    `Reply with only one JSON object, with every part in this order:
+{"title": "the advice in a few words", "parts": [${s.parts.map(p => `{"name": ${JSON.stringify(p)}, "text": "..."}`).join(', ')}], "advice": "go_on", "changes": []}
+advice is go_on, change or stop. With change, and only then, "changes" says what becomes different in the PvE, one to ${MAX_CHANGES} changes, the ones that matter most:
+{"why": "which numbers or which customers ask for it, in everyday words", "change": {"op": "update", "section": "requirements", "id": "R1", "item": {"metric": "refunds/paid <= 3%"}}}
+op is add (section, item), update (section, id, item with only what changes), remove (section, id) or set (field, value). section is wishes, requirements, constraints or preferences. field is title, request, problem, deliver, direction or howToCheck. A new item says who asks for it: "from": ["W1"], ["owner"] or ["law"].
+${PASS}`,
+  ].filter(Boolean).join('\n\n');
+}
+
 const PASS = 'If you truly have nothing of your own to add, reply {"pass": true} instead: the others draft. Draft when you can: the team chooses better from more than one.';
 
 function draftPrompt(h, id, round, app) {
@@ -535,10 +623,12 @@ function draftPrompt(h, id, round, app) {
     const pve = h.pve.root();
     const goal = pve.preferences.find(p => p.metric);
     const earlier = h.store.all('analysis');
+    const guesses = wishesOf(pve).filter(w => w.known === 'guess').sort((a, b) => IMPORTANCE[b.importance] - IMPORTANCE[a.importance]);
     return [
       ...head,
       `Task: draft your own Wicked Problems analysis for this meeting. Each of you drafts one in private; the team votes on the drafts without names and goes ahead with one. ${f ? `It answers ${f.id} (${f.kind}): ${f.summary}` : `The decision it informs: what to test first to improve ${goal ? `business:${goal.id} "${goal.text}" (${formatMetric(goal.metric)})` : 'the preferences'} without breaking a requirement or constraint.`}`,
       ...tail,
+      guesses.length ? `Nobody has checked yet that customers want this, and the plan rests on it: ${guesses.map(w => `${w.id} “${w.text}”${w.importance === 'high' ? ' (it should matter most to them)' : ''}`).join('; ')}. An explanation that would show one of these is wrong can change more than any other.` : '',
       earlier.length ? `The team's earlier analyses:\n${earlier.map(a => `${a.id}: ${a.question} Conclusion: ${a.conclusion}`).join('\n')}` : '',
       `The method. Every step is required:\n${METHOD.map(m => `- ${m.step}: ${m.text}`).join('\n')}\nThe lenses, by id:\n${LENSES.map(lensText).join('\n')}`,
       `Reply with only one JSON object:
@@ -555,6 +645,7 @@ ${PASS}`,
   }
   if (kind === 'make') {
     const s = h.workflow.step(round.work.subject);
+    if (s.review) return pitStopPrompt(h, id, round, app, s);
     const last = h.made.latest(s.id);
     const why = !last ? '' : last.status === 'sent_back' ? `, which yours replaces. The owner sent it back and asks for this change, so do what the owner asks: "${last.note}"`
       : last.status === 'failed' ? '. The owner tried it once and it didn’t hold, so find another change, with what that test showed'
@@ -638,13 +729,25 @@ ${PASS}`,
   return [...head, `Task: this meeting decides a ${WORK[kind] || kind}, which the agents in this app don't draft. Reply {"pass": true}.`].join('\n\n');
 }
 
+/** The advice of a pit stop the way a model writes it: "go on" for go_on, a change without the wrapping, and
+    ids with the PvE's name before them. */
+function coerceAdvice(raw) {
+  const bare = v => (Array.isArray(v) ? v.map(bare) : typeof v === 'string' ? v.replace(/^business:/, '') : v);
+  const changes = asItems(raw.changes).filter(c => c && typeof c === 'object').map(c => {
+    const x = c.change && typeof c.change === 'object' ? c.change : c;
+    const item = x.item && typeof x.item === 'object' ? { ...x.item, ...('from' in x.item ? { from: bare(x.item.from) } : {}) } : x.item;
+    return { why: c.why ?? c.reason ?? x.why, change: { op: x.op, section: x.section, id: bare(x.id), item, field: x.field, value: x.value } };
+  });
+  return { advice: String(raw.advice ?? '').trim().toLowerCase().replace(/[\s-]+/g, '_'), changes };
+}
+
 function applyDraft(h, id, round, raw) {
   const kind = round.work.kind;
   if (passing(raw) || !['analysis', 'experiment', 'revision', 'make'].includes(kind)) return h.meeting.pass(id, round.id);
   const d = raw && typeof raw === 'object' ? raw : {};
   const pve = h.pve.root();
   const refs = v => (Array.isArray(v) ? v : [v]).filter(Boolean).map(s => (String(s).includes(':') ? String(s) : `${pve.id}:${s}`));
-  if (kind === 'make') return h.meeting.draft(id, round.id, { title: d.title, parts: d.parts, serves: refs(d.serves), ...(d.sheet ? { sheet: coerceSheet(d.sheet) } : {}) });
+  if (kind === 'make') return h.meeting.draft(id, round.id, { title: d.title, parts: d.parts, serves: refs(d.serves), ...(d.sheet ? { sheet: coerceSheet(d.sheet) } : {}), ...((h.workflow.step(round.work.subject) || {}).review ? coerceAdvice(d) : {}) });
   if (kind === 'analysis') return h.meeting.draft(id, round.id, { ...coerceAnalysis(d), pve: pve.id });
   if (kind === 'revision') {
     return h.meeting.draft(id, round.id, { variants: Array.isArray(d.variants) ? d.variants : Array.isArray(d.versions) ? d.versions : undefined, hypothesis: clean(d.hypothesis) || undefined });
@@ -705,6 +808,7 @@ function estimatePrompt(h, id, round, app) {
     round.work ? ids.map(i => `${i}:\n${draftText(h, round.work.kind, card(i).draft)}`).join('\n\n') : '',
     round.work && ['experiment', 'revision'].includes(round.work.kind) ? 'B only wins if it beats A on the objective with confidence, breaks no guardrail and makes no less profit per unit than A; without measured profit nothing wins, and most tests end without a winner.' : '',
     round.work && round.items.some(i => card(i.id).draft.sheet) ? 'It only comes true if the owner tries it and the number moves at least as far as agreed: anything less drops the idea. Weigh the test too: can the owner do it, and is that change within reach the first time?' : '',
+    round.work && round.items.some(i => card(i.id).draft.review) ? 'It only comes true if the owner decides what this draft advises: to go on, to change the plan or to stop. Weigh how clear the facts make it, and what the owner decided before.' : '',
     `The PvE:\n${pveText(h)}`,
     `What is known:\n${known(h)}`,
     SCORING,
@@ -1153,10 +1257,11 @@ export function looseDoc(draft) {
   const d = coerceDraft(draft);
   const metric = m => (m && typeof m === 'object' ? formatMetric(m) : clean(m, 120));
   const kit = k => { if (k == null || k === '') return ''; try { return formatKit(parseKit(k)); } catch { return typeof k === 'string' ? clean(k, 300) : ''; } };
-  const items = (list, prefix) => list.map((x, i) => ({ id: clean(x.id, 6) || `${prefix}${i + 1}`, text: clean(x.text, 1000), check: clean(x.check, 1000), metric: metric(x.metric), ui: kit(x.ui) }));
+  const items = (list, prefix) => list.map((x, i) => ({ id: clean(x.id, 6) || `${prefix}${i + 1}`, text: clean(x.text, 1000), check: clean(x.check, 1000), metric: metric(x.metric), ui: kit(x.ui), from: x.from || [] }));
   const deliver = d.deliver && typeof d.deliver === 'object' ? d.deliver : {};
   return {
-    title: clean(d.title, 200), request: clean(d.request, 2000),
+    title: clean(d.title, 200), request: clean(d.request, 2000), problem: clean(d.problem, 4000),
+    wishes: d.wishes.map(w => ({ ...w, text: clean(w.text, 1000), who: clean(w.who, 200), source: w.source || '' })),
     deliver: { deliverable: clean(deliver.deliverable, 500), audience: clean(deliver.audience, 500), outcome: clean(deliver.outcome, 1000) },
     direction: d.direction.map(x => ({ label: clean(x.label, 300), value: clean(x.value, 2000) })).filter(x => x.label || x.value),
     requirements: items(d.requirements, 'R'), constraints: items(d.constraints, 'C'), preferences: items(d.preferences, 'P'),
@@ -1186,7 +1291,8 @@ export function todo(h) {
   }
   if (h.stopped()) out.push({ kind: 'stopped', id: 'stop', text: 'Everything is paused', reasons: [h.stopState().reason].filter(Boolean) });
   for (const a of h.approvals.list({ status: 'pending' })) {
-    out.push(a.type === 'made' ? { kind: 'made', id: a.subject, step: h.made.get(a.subject).step, text: a.summary, by: a.requestedBy }
+    const m = a.type === 'made' && h.made.get(a.subject);
+    out.push(m ? { kind: m.review ? 'pitstop' : 'made', id: m.id, step: m.step, text: a.summary, by: a.requestedBy }
       : { kind: 'approval', id: a.id, text: a.summary, reasons: a.reasons, by: a.requestedBy, ...(a.type === 'launch' ? { experiment: a.subject } : {}) });
   }
   for (const m of h.made.list({ status: 'trying' })) out.push({ kind: 'try', id: m.id, step: m.step, text: `Try “${m.title}” once` });

@@ -1,20 +1,36 @@
 /* The programme of requirements (PvE): the backbone every other part refers to.
 
-   A PvE has requirements and constraints (eisen: binding) and preferences (wensen: what to improve
-   among acceptable results). PvEs form layers: one for the business, others below it for products
-   and funnels. Items lower down say which item above them they serve, as "business:R1".
+   A PvE starts with the problem it solves and the wishes of its customers (klantwensen): what the people
+   it is for want, how much it matters to them, and how we know. The requirements and constraints (eisen:
+   binding) and the preferences (succescriteria: what to improve among acceptable results) each say where
+   they come from: a wish, the owner or the law. A PvE grows with the business. A wish starts as a guess,
+   until customers said it or the numbers show it, and at a pit stop (pitstop.js) the whole PvE is held
+   against what happened. This way of working follows Oskam and others, "Ontwerpen van technische
+   innovaties" (4th edition, 2026), chapter 1.
+
+   PvEs form layers: one for the business, others below it for products and funnels. Items lower down say
+   which item above them they serve, as "business:R1".
 
    The owner writes PvEs. Agents propose changes. Whether a proposal applies at once or waits for
    the owner depends on what it does (see classifyChange) and on the agent's level (autonomy.js). */
 import { fail, need, clean, list, DOC_ID, OWNER, TEAM } from './util.js';
 import { parseKit, formatKit, kitChange } from './ui.js';
 
+/** What the result is judged by. The customers' wishes come before them, in a section of their own. */
 export const SECTIONS = ['requirements', 'constraints', 'preferences'];
-export const PREFIX = { requirements: 'R', constraints: 'C', preferences: 'P' };
+export const WISHES = 'wishes';
+const ALL = [WISHES, ...SECTIONS];
+export const PREFIX = { wishes: 'W', requirements: 'R', constraints: 'C', preferences: 'P' };
 export const BINDING = new Set(['requirements', 'constraints']);
-export const FIELDS = ['title', 'request', 'deliver', 'direction', 'howToCheck'];
-export const REF = /^[a-z][a-z0-9-]{0,39}:[RCP]\d+$/;
-const SECTION_OF = { R: 'requirements', C: 'constraints', P: 'preferences' };
+export const FIELDS = ['title', 'request', 'problem', 'deliver', 'direction', 'howToCheck'];
+export const REF = /^[a-z][a-z0-9-]{0,39}:[WRCP]\d+$/;
+/** How much a wish matters to customers, and what that counts for. */
+export const IMPORTANCE = { high: 3, normal: 2, low: 1 };
+/** How a wish is known: customers said it, the numbers show it, or nobody checked. */
+export const KNOWN = ['heard', 'seen', 'guess'];
+const SECTION_OF = { W: WISHES, R: 'requirements', C: 'constraints', P: 'preferences' };
+/** Where an item comes from: customers' wishes by id, the owner, or the law. */
+const ORIGIN = /^(?:W\d+|owner|law)$/;
 const NAME = /^[a-z][a-z0-9_]*$/;
 const METRIC = /^([a-z][a-z0-9_]*)(?:\s*\/\s*([a-z][a-z0-9_]*))?\s*(?:(<=|>=|<|>|=)\s*(-?\d+(?:\.\d+)?)\s*(%)?|:?\s*(increase|decrease))\s*$/i;
 
@@ -88,6 +104,9 @@ export function meets(metric, value) {
 
 /* ---------- documents ---------- */
 
+/** One line of text: what goes behind a label. */
+const oneLine = (value, max) => clean(typeof value === 'string' ? value.replace(/\s+/g, ' ') : '', max);
+
 function normalizeItem(raw, section) {
   need(raw && typeof raw === 'object', `Each item in ${section} must be an object with text.`);
   const item = {};
@@ -97,6 +116,7 @@ function normalizeItem(raw, section) {
   }
   item.text = clean(raw.text, 1000);
   need(item.text, `Each item in ${section} needs text.`);
+  if (section === WISHES) return { ...item, ...normalizeWish(raw, item.id) };
   if (section !== 'preferences') item.check = clean(raw.check, 1000);
   const metric = parseMetric(raw.metric, section);
   if (metric) item.metric = metric;
@@ -107,7 +127,22 @@ function normalizeItem(raw, section) {
   const serves = list(raw.serves).map(s => clean(s, 80)).filter(Boolean);
   for (const s of serves) need(REF.test(s), `"${s}" isn't a reference. Write it like business:R1.`);
   if (serves.length) item.serves = [...new Set(serves)];
+  const from = list(raw.from).flatMap(x => clean(x, 200).split(/[,\s]+/)).filter(Boolean).map(x => (/^w\d+$/i.test(x) ? x.toUpperCase() : x.toLowerCase()));
+  for (const x of from) need(ORIGIN.test(x), `"${x}" isn't where an item can come from. Name the customer wishes it answers, like W1, or say owner or law.`);
+  if (from.length) item.from = [...new Set(from)];
   return item;
+}
+
+/** A customer wish beside its text: whose it is, how much it matters to them and how it is known. Only a
+    wish with a source is more than a guess: who said it, or which numbers show it. */
+function normalizeWish(raw, id = 'A wish') {
+  const importance = raw.importance == null || raw.importance === '' ? 'normal' : raw.importance;
+  const known = raw.known == null || raw.known === '' ? 'guess' : raw.known;
+  need(Object.hasOwn(IMPORTANCE, importance), `How much a wish matters is one of: ${Object.keys(IMPORTANCE).join(', ')}.`);
+  need(KNOWN.includes(known), `How a wish is known is one of: ${KNOWN.join(', ')}.`);
+  const who = oneLine(raw.who, 200), source = known === 'guess' ? '' : oneLine(raw.source, 500);
+  need(known === 'guess' || source, `${id} is only more than a guess with a source: say who said it, or which numbers show it.`);
+  return { ...(who ? { who } : {}), importance, known, ...(source ? { source } : {}) };
 }
 
 /** Validates a PvE and gives every item an id. Ids are never reused within a document. */
@@ -122,6 +157,7 @@ export function normalizeDoc(raw, fixed = {}) {
     parent,
     title: clean(raw.title, 200),
     request: clean(raw.request, 8000),
+    problem: clean(raw.problem, 4000),
     deliver: {
       deliverable: clean(deliver.deliverable, 500),
       audience: clean(deliver.audience, 500),
@@ -130,6 +166,7 @@ export function normalizeDoc(raw, fixed = {}) {
     direction: list(raw.direction)
       .map(d => ({ label: clean(d && d.label, 300), value: clean(d && d.value, 2000) }))
       .filter(d => d.label || d.value),
+    wishes: [],
     requirements: [],
     constraints: [],
     preferences: [],
@@ -145,7 +182,7 @@ export function normalizeDoc(raw, fixed = {}) {
   need(/^[a-z][a-z0-9-]*$/.test(doc.kind), 'The kind is one lowercase word, like "funnel".');
   need(doc.title, 'A PvE needs a title.');
   const seqIn = raw.seq && typeof raw.seq === 'object' ? raw.seq : {};
-  for (const section of SECTIONS) {
+  for (const section of ALL) {
     const prefix = PREFIX[section];
     const items = list(raw[section]).map(x => normalizeItem(x, section));
     const used = new Set();
@@ -160,16 +197,33 @@ export function normalizeDoc(raw, fixed = {}) {
     doc[section] = items.map(({ id: itemId, ...rest }) => ({ id: itemId, ...rest }));
     doc.seq[prefix] = top;
   }
+  for (const section of SECTIONS) {
+    for (const item of doc[section]) {
+      for (const x of item.from || []) need(!/^W/.test(x) || doc.wishes.some(w => w.id === x), `${item.id} comes from ${x}, but there is no customer wish ${x}.`, 'not_found');
+    }
+  }
   return doc;
 }
+
+/** The wishes of a PvE; one written before there were wishes has none. */
+export const wishesOf = doc => doc.wishes || [];
 
 export function findItem(doc, itemId) {
   const section = SECTION_OF[String(itemId)[0]];
   if (!section) return null;
-  const item = doc[section].find(x => x.id === itemId);
+  const item = (doc[section] || []).find(x => x.id === itemId);
   return item ? { section, item } : null;
 }
 
+/** What each item of a PvE weighs for its customers: the wishes it answers added up, a wish that matters
+    most for three and one that matters little for one. Items no wish asks for are left out. */
+export function weights(doc) {
+  const worth = Object.fromEntries(wishesOf(doc).map(w => [w.id, IMPORTANCE[w.importance]]));
+  const sum = item => (item.from || []).reduce((t, x) => t + (worth[x] || 0), 0);
+  return Object.fromEntries(SECTIONS.flatMap(s => doc[s]).map(item => [item.id, sum(item)]).filter(([, n]) => n));
+}
+
+const EDITABLE = ['text', 'check', 'metric', 'ui', 'serves', 'from', 'who', 'importance', 'known', 'source'];
 /** Returns the document with the change applied. Changes: add, update, remove (an item) or set (a field). */
 export function applyChange(doc, change) {
   need(change && typeof change === 'object', 'A change must be an object.');
@@ -178,8 +232,8 @@ export function applyChange(doc, change) {
     need(FIELDS.includes(change.field), `"field" must be one of: ${FIELDS.join(', ')}.`);
     next[change.field] = change.value;
   } else if (change.op === 'add' || change.op === 'update' || change.op === 'remove') {
-    need(SECTIONS.includes(change.section), `"section" must be one of: ${SECTIONS.join(', ')}.`);
-    const items = next[change.section];
+    need(ALL.includes(change.section), `"section" must be one of: ${ALL.join(', ')}.`);
+    const items = (next[change.section] ||= []);
     if (change.op === 'add') {
       need(change.item && typeof change.item === 'object', 'An add needs an item.');
       const { id: _ignored, ...item } = change.item;
@@ -189,10 +243,12 @@ export function applyChange(doc, change) {
       need(i >= 0, `${doc.id} has no ${change.id} in ${change.section}.`, 'not_found');
       if (change.op === 'remove') {
         items.splice(i, 1);
+        /* What came from a wish that is gone stays, for the owner to judge: only the reason falls away. */
+        if (change.section === WISHES) for (const item of SECTIONS.flatMap(s => next[s])) if (item.from) item.from = item.from.filter(x => x !== change.id);
       } else {
         need(change.item && typeof change.item === 'object', 'An update needs an item with the fields to change.');
         const merged = { ...items[i] };
-        for (const key of ['text', 'check', 'metric', 'ui', 'serves']) if (key in change.item) merged[key] = change.item[key];
+        for (const key of EDITABLE) if (key in change.item) merged[key] = change.item[key];
         items[i] = merged;
       }
     }
@@ -212,11 +268,13 @@ function keep(doc) {
     tighten   – adds a binding item, adds a check or metric, or makes a limit stricter
     relax     – removes, rewords or loosens a binding item (a UI kit that allows more is looser)
     objective – changes a preference: what agents try to improve
-    scope     – changes the title, request, deliverable, direction or how to check
+    wish      – changes what customers want, or how that is known
+    scope     – changes the title, request, problem, deliverable, direction or how to check
     create    – a new PvE below an existing one */
 export function classifyChange(doc, change) {
   if (change.op === 'create') return 'create';
   if (change.op === 'set') return 'scope';
+  if (change.section === WISHES) return 'wish';
   if (change.section === 'preferences') return 'objective';
   if (change.op === 'add') return 'tighten';
   if (change.op === 'remove') return 'relax';
@@ -250,7 +308,9 @@ const BOILERPLATE = [
 ];
 const HEADINGS = {
   'original request': 'request',
+  'the problem to solve': 'problem',
   'what to deliver': 'deliver',
+  'customer wishes': 'wishes',
   'agreed direction': 'direction',
   'requirements and acceptance checks': 'requirements',
   'fixed constraints': 'constraints',
@@ -261,8 +321,13 @@ const DELIVER_LABELS = {
   'deliverable': 'deliverable', 'eventual deliverable': 'deliverable',
   'intended audience': 'audience', 'intended outcome': 'outcome',
 };
-const KEYED = /^(Check|Metric|Serves|UI kit)\s+[—–-]\s+(.*)$/;
+/* A line below an item that names one of its fields. Who, Importance and Known belong to a wish, and From
+   counts only when it says where an item can come from; anything else stays part of the text. */
+const KEYED = /^(Check|Metric|Serves|UI kit|From)\s+[—–-]\s+(.*)$/;
+const FROM_LINE = /^(?:W\d+|owner|law)(?:[,\s]+(?:W\d+|owner|law))*$/i;
+const WISH_LINE = /^(Who|Importance|Known)\s+[—–-]\s+(.*)$/;
 const TAG = /^\[([RCP]\d+)\]\s*/;
+const WISH_TAG = /^\[(W\d+)\]\s*/;
 
 function splitDash(s) {
   const i = s.indexOf(' — ');
@@ -294,16 +359,37 @@ function parseItem(entry) {
     if (key === 'Check') item.check = value;
     else if (key === 'Metric') item.metric = value;
     else if (key === 'UI kit') item.ui = value;
-    else item.serves = value.split(/[,\s]+/).filter(Boolean);
+    else if (key === 'Serves') item.serves = value.split(/[,\s]+/).filter(Boolean);
+    else if (FROM_LINE.test(value)) item.from = value;
+    else extra.push(line);
   }
   if (extra.length) item.text = [item.text, ...extra].join('\n');
   return item;
 }
 
+/** A customer wish: its text, and below it whose it is, how much it matters and how it is known, like
+    "Known — heard: six parents at the school gate". */
+function parseWish(entry) {
+  const wish = { text: entry.first };
+  const tag = WISH_TAG.exec(wish.text);
+  if (tag) { wish.id = tag[1]; wish.text = wish.text.slice(tag[0].length); }
+  const extra = [];
+  for (const line of entry.rest) {
+    const [, key, value = ''] = WISH_LINE.exec(line) || [];
+    const known = key === 'Known' && /^(heard|seen|guess)(?:\s*:\s*(.*))?$/i.exec(value);
+    if (key === 'Who') wish.who = value;
+    else if (key === 'Importance' && /^(high|normal|low)$/i.test(value)) wish.importance = value.toLowerCase();
+    else if (known) Object.assign(wish, { known: known[1].toLowerCase(), source: known[2] || '' });
+    else extra.push(line);
+  }
+  if (extra.length) wish.text = [wish.text, ...extra].join('\n');
+  return wish;
+}
+
 /** Reads a PvE written by Systems Engineering or exported by the harness. Returns { doc, meta }. */
 export function fromMarkdown(markdown) {
   const lines = String(markdown).replace(/\r\n?/g, '\n').split('\n');
-  const doc = { title: '', request: '', deliver: {}, direction: [], requirements: [], constraints: [], preferences: [], howToCheck: '', notes: [] };
+  const doc = { title: '', request: '', problem: '', deliver: {}, direction: [], wishes: [], requirements: [], constraints: [], preferences: [], howToCheck: '', notes: [] };
   const meta = {};
   const sections = [];
   let current = null;
@@ -325,7 +411,11 @@ export function fromMarkdown(markdown) {
   for (const s of sections) {
     const body = s.lines.join('\n').trim();
     switch (s.key) {
-      case 'request': doc.request = body; break;
+      case 'request':
+      case 'problem': doc[s.key] = body; break;
+      case 'wishes':
+        for (const entry of items(s.lines)) doc.wishes.push(parseWish(entry));
+        break;
       case 'howToCheck':
         doc.howToCheck = s.lines.map(l => l.trim()).filter(l => l && !BOILERPLATE.includes(l)).join('\n');
         break;
@@ -373,12 +463,27 @@ export function toMarkdown(doc) {
   out.push(`<!-- harness: ${meta.join(' ')} -->`);
   out.push(`# ${doc.title} — programme of requirements (PvE)`, '', BOILERPLATE[0], '', BOILERPLATE[1], '');
   if (doc.request) out.push('## Original request', doc.request, '');
+  if (doc.problem) out.push('## The problem to solve', doc.problem, '');
   const d = doc.deliver || {};
   if (d.deliverable || d.audience || d.outcome) {
     out.push('## What to deliver');
     if (d.deliverable) out.push(`- Deliverable — ${d.deliverable}`);
     if (d.audience) out.push(`- Intended audience — ${d.audience}`);
     if (d.outcome) out.push(`- Intended outcome — ${d.outcome}`);
+    out.push('');
+  }
+  const textLines = (item, lead, pad) => {
+    const [first, ...more] = item.text.split('\n');
+    return [`${lead}[${item.id}] ${first}`, ...more.map(l => pad + l)];
+  };
+  if (wishesOf(doc).length) {
+    out.push('## Customer wishes');
+    for (const w of doc.wishes) {
+      out.push(...textLines(w, '- ', '  '));
+      if (w.who) out.push(`  Who — ${w.who}`);
+      if (w.importance !== 'normal') out.push(`  Importance — ${w.importance}`);
+      out.push(`  Known — ${w.known}${w.source ? `: ${w.source}` : ''}`);
+    }
     out.push('');
   }
   if (doc.direction.length) {
@@ -395,11 +500,8 @@ export function toMarkdown(doc) {
     if (item.metric) lines.push(`${pad}Metric — ${formatMetric(item.metric)}`);
     if (item.ui) lines.push(`${pad}UI kit — ${formatKit(item.ui)}`);
     if (item.serves && item.serves.length) lines.push(`${pad}Serves — ${item.serves.join(', ')}`);
+    if (item.from && item.from.length) lines.push(`${pad}From — ${item.from.join(', ')}`);
     return lines;
-  };
-  const textLines = (item, lead, pad) => {
-    const [first, ...more] = item.text.split('\n');
-    return [`${lead}[${item.id}] ${first}`, ...more.map(l => pad + l)];
   };
   out.push('## Requirements and acceptance checks');
   doc.requirements.forEach((r, i) => out.push(...textLines(r, `${i + 1}. `, '   '), ...extras(r, '   ')));
@@ -441,7 +543,7 @@ export class Pve {
   list() {
     return this.all().map(d => ({
       id: d.id, kind: d.kind, parent: d.parent, title: d.title, version: d.version,
-      requirements: d.requirements.length, constraints: d.constraints.length, preferences: d.preferences.length,
+      wishes: wishesOf(d).length, requirements: d.requirements.length, constraints: d.constraints.length, preferences: d.preferences.length,
     }));
   }
 
@@ -554,6 +656,12 @@ export class Pve {
 
   history(id) { this.get(id); return this.h.store.versions(id); }
 
+  /** A PvE the way it was in an earlier version, or null. */
+  at(id, version) {
+    const v = this.history(id).find(x => x.version === version);
+    return v ? v.doc : null;
+  }
+
   /** The owner's change applies at once. An agent's is its draft in the team's meeting on changing that
       PvE (meeting.js): the team's pick goes ahead if the team gives it at least even odds, and then the
       usual checks decide: applied if the team's level allows it, otherwise sent to the owner. */
@@ -638,6 +746,13 @@ export class Pve {
     return { kind: 'proposal', id, waiting: approval.id, note: `Sent to the owner: ${gate.reasons.join(' ')}` };
   }
 
+  /** Several changes as one new version, like the ones the owner takes over at a pit stop. */
+  applyAll(actor, id, changes, note) {
+    const next = withChanges(this.get(id), changes);
+    this.checkReferences(next);
+    return this.write(actor, next, note);
+  }
+
   /** Applies a proposal now. Used for allowed proposals and by the owner's approval. */
   applyProposal(proposal, decidedBy) {
     const change = proposal.change;
@@ -663,41 +778,103 @@ export class Pve {
     return this.h.store.all('proposal').filter(p => !status || p.status === status);
   }
 
-  /** Every item, what serves it, and the gaps: no check, no work, untraced, failing. */
+  /** What the owner found out about a wish that was a guess. known: heard, with who said it, or seen, with
+      which numbers show it; or no, when it isn't so, and then the wish goes out of the PvE. */
+  foundOut(actor, id, wish, { known, source } = {}) {
+    this.h.requireOwner(actor, 'Only the owner says what customers told them. An agent proposes a change to the wish.');
+    const doc = this.get(id), was = wishesOf(doc).find(w => w.id === wish);
+    need(was, `There is no customer wish ${wish} in ${doc.id}.`, 'not_found');
+    need(['heard', 'seen', 'no'].includes(known), 'Say how you know: heard (customers said so), seen (the numbers show it) or no (it isn’t so).');
+    return this.h.store.tx(() => {
+      const change = known === 'no' ? { op: 'remove', section: WISHES, id: wish } : { op: 'update', section: WISHES, id: wish, item: { known, source } };
+      const saved = this.applyAll(OWNER, doc.id, [change], `What the owner found out about ${wish}: ${known === 'no' ? 'it isn’t so' : known}`);
+      this.h.log(OWNER, 'wish.found', `${doc.id}:${wish}`, { known, text: was.text, source: clean(source, 500) });
+      return saved;
+    });
+  }
+
+  /** Every item, what serves it, and the gaps: no check, no work, untraced, no origin, failing. And every
+      customer wish, what answers it, and its gaps: a guess, or unanswered. */
   trace() {
     const docs = this.all();
     const tasks = this.h.store.all('task');
     const experiments = this.h.store.all('experiment');
-    const rows = [];
+    const rows = [], wishes = [];
+    const under = (doc, ref) => docs.filter(d => d.parent === doc.id)
+      .flatMap(d => SECTIONS.flatMap(s => d[s].filter(x => (x.serves || []).includes(ref)).map(x => `${d.id}:${x.id}`)));
     for (const doc of docs) {
+      const weight = weights(doc);
+      /* Only a business PvE that knows its wishes can say where everything comes from. */
+      const traced = !doc.parent && wishesOf(doc).length > 0;
+      for (const w of wishesOf(doc)) {
+        const ref = `${doc.id}:${w.id}`;
+        const answeredBy = [...SECTIONS.flatMap(s => doc[s]).filter(x => (x.from || []).includes(w.id)).map(x => `${doc.id}:${x.id}`), ...under(doc, ref)];
+        wishes.push({
+          ref, text: w.text, who: w.who || '', importance: w.importance, known: w.known, source: w.source || '', answeredBy,
+          tasks: tasks.filter(t => t.serves.includes(ref)).map(t => t.id),
+          gaps: [...(w.known === 'guess' ? ['guess'] : []), ...(answeredBy.length ? [] : ['unanswered'])],
+        });
+      }
       for (const section of SECTIONS) {
         for (const item of doc[section]) {
           const ref = `${doc.id}:${item.id}`;
-          const below = docs.filter(d => d.parent === doc.id)
-            .flatMap(d => SECTIONS.flatMap(s => d[s].filter(x => (x.serves || []).includes(ref)).map(x => `${d.id}:${x.id}`)));
+          const below = under(doc, ref);
           const byTasks = tasks.filter(t => t.serves.includes(ref));
           const byExperiments = experiments.filter(e => (e.objective && e.objective.ref === ref) || (e.guardrails || []).some(g => g.ref === ref));
           const gaps = [];
           if (section === 'requirements' && !item.check && !item.metric) gaps.push('no_check');
           if (section !== 'constraints' && !below.length && !byTasks.length && !byExperiments.length) gaps.push('no_work');
           if (doc.parent && section !== 'constraints' && !(item.serves && item.serves.length)) gaps.push('untraced');
+          if (traced && !item.from && !item.ui) gaps.push('no_origin');
           const failing = byTasks.filter(t => t.status === 'failed' && (t.checks || []).some(c => c.ref === ref && c.result === 'fail'));
           if (failing.length) gaps.push('failing');
           rows.push({
-            ref, section, text: item.text, binding: BINDING.has(section),
+            ref, section, text: item.text, binding: BINDING.has(section), from: item.from || [], weight: weight[item.id] || 0,
             servedBy: below, tasks: byTasks.map(t => t.id), experiments: byExperiments.map(e => e.id),
             failing: failing.map(t => t.id), gaps,
           });
         }
       }
     }
-    const count = gap => rows.filter(r => r.gaps.includes(gap)).length;
+    const count = (gap, of = rows) => of.filter(r => r.gaps.includes(gap)).length;
     return {
       items: rows,
-      gaps: rows.filter(r => r.gaps.length),
-      summary: { items: rows.length, noCheck: count('no_check'), noWork: count('no_work'), untraced: count('untraced'), failing: count('failing') },
+      wishes,
+      gaps: [...wishes, ...rows].filter(r => r.gaps.length),
+      summary: {
+        items: rows.length, noCheck: count('no_check'), noWork: count('no_work'), untraced: count('untraced'), failing: count('failing'),
+        wishes: wishes.length, guesses: count('guess', wishes), unanswered: count('unanswered', wishes), noOrigin: count('no_origin'),
+      },
+      thin: thinSpots(this.root(), docs.flatMap(d => SECTIONS.flatMap(s => d[s].flatMap(x => x.serves || [])))),
     };
   }
+}
+
+/** What a business PvE still misses before it can be the backbone: the problem, the customers' wishes, or
+    where an item comes from. Advice for the owner and the team; it never stops a PvE. serves: what items
+    in the PvEs below it serve. */
+export function thinSpots(doc, serves = []) {
+  if (!doc) return [];
+  const wishes = wishesOf(doc), all = SECTIONS.flatMap(s => doc[s]);
+  const spot = (kind, ids, text) => (ids.length ? [{ kind, ids, text }] : []);
+  return [
+    ...(doc.problem ? [] : [{ kind: 'problem', ids: [], text: 'It doesn’t say which problem it solves.' }]),
+    ...(wishes.length ? [] : [{ kind: 'wishes', ids: [], text: 'It has no customer wishes: what the people it is for want, in their own words.' }]),
+    ...spot('guess', wishes.filter(w => w.known === 'guess').map(w => w.id), 'These wishes are a guess: no customer said it, and no number shows it.'),
+    ...spot('unanswered', wishes.filter(w => !all.some(x => (x.from || []).includes(w.id)) && !serves.includes(`${doc.id}:${w.id}`)).map(w => w.id), 'Nothing in it answers these wishes.'),
+    ...(wishes.length ? spot('no_origin', all.filter(x => !x.from && !x.ui).map(x => x.id), 'It doesn’t say who asked for these: a customer wish, the owner or the law.') : []),
+  ];
+}
+
+/** The document with several changes made in turn. Where only some of the changes are made, an item can
+    come from a wish that was left out: then only that reason falls away. */
+export function withChanges(doc, changes) {
+  return changes.reduce((next, change) => {
+    const from = change.item && change.item.from;
+    if (from == null) return applyChange(next, change);
+    const known = list(from).flatMap(x => String(x).split(/[,\s]+/)).filter(x => !/^w\d+$/i.test(x) || wishesOf(next).some(w => w.id === x.toUpperCase()));
+    return applyChange(next, { ...change, item: { ...change.item, from: known } });
+  }, doc);
 }
 
 function mergeSeq(a = {}, b = {}) {
@@ -706,20 +883,34 @@ function mergeSeq(a = {}, b = {}) {
   return out;
 }
 
+/** ", heard: …" for a change that says how a wish is known. */
+const knownText = item => (item && item.known ? `, ${item.known}${item.known !== 'guess' && item.source ? `: ${clean(item.source, 200)}` : ''}` : '');
+
 /** ", with UI kit: …" for a change that sets one. */
 function kitText(item) {
   if (!item || item.ui == null || item.ui === '') return '';
   try { return `, with UI kit: ${formatKit(parseKit(item.ui))}`; } catch { return ''; }
 }
 
+/** What a change puts in an item, field by field: ", metric refunds/paid <= 3%, from W1". */
+const LINES = ['check', 'metric', 'serves', 'from', 'who', 'importance'];
+function fieldText(item, fields = LINES) {
+  return fields.filter(k => item && k in item).map(k => {
+    const v = item[k];
+    if (v == null || v === '' || (Array.isArray(v) && !v.length)) return `, no ${k}`;
+    if (k === 'metric') return `, ${k} ${typeof v === 'object' ? formatMetric(v) : clean(String(v), 120)}`;
+    return `, ${k} ${Array.isArray(v) ? v.join(', ') : ['text', 'check'].includes(k) ? `“${clean(String(v), 200)}”` : clean(String(v), 200)}`;
+  }).join('');
+}
+
 export function describeChange(change, doc, cls) {
   const where = doc ? doc.id : '';
   switch (change.op) {
     case 'create': return `Create PvE "${change.doc && change.doc.id}" below ${where} (${cls}).`;
-    case 'set': return `Change ${change.field} of ${where} (${cls}).`;
-    case 'add': return `Add to ${where} ${change.section}: "${clean(change.item && change.item.text, 120)}"${kitText(change.item)} (${cls}).`;
+    case 'set': return `Change ${change.field} of ${where}${typeof change.value === 'string' ? ` to “${clean(change.value, 200)}”` : ''} (${cls}).`;
+    case 'add': return `Add to ${where} ${change.section}: "${clean(change.item && change.item.text, 120)}"${fieldText(change.item)}${kitText(change.item)}${knownText(change.item)} (${cls}).`;
     case 'remove': return `Remove ${where}:${change.id} (${cls}).`;
-    case 'update': return `Update ${where}:${change.id}${kitText(change.item)} (${cls}).`;
+    case 'update': return `Update ${where}:${change.id}${fieldText(change.item, ['text', ...LINES])}${kitText(change.item)}${knownText(change.item)} (${cls}).`;
     default: return `Change ${where}.`;
   }
 }

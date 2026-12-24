@@ -712,6 +712,18 @@ const ACTIONS = {
   reopen: () => { if (act(() => reopen(h))) { turnsShown = 0; showTurn(); } },
   'keep-plan': () => { ui.tab = 'plan'; if (act(() => keepPlan(h), { start: false })) toTop(); },
   'copy-plan': () => copy(planCopy(h)),
+  'found-out': d => {
+    const f = k => `wish-${d.id}-${k}`, known = field(f('how')), source = field(f('source'));
+    if (!known) missing(f('how'), 'Choose what you found out.');
+    else if (known !== 'no' && !source) missing(f('source'), known === 'heard' ? 'Say who told you.' : 'Say which numbers show it.');
+    else if (act(() => h.pve.foundOut(OWNER, 'business', d.id, { known, source }))) { forget(f('')); toast(known === 'no' ? 'It is out of the plan.' : 'Saved. The team knows it now.'); }
+  },
+  checked: d => {
+    const f = k => `check-${d.id}-${k}`, holds = field(f('holds')), saw = field(f('saw'));
+    if (!holds) missing(f('holds'), 'Choose whether it holds.');
+    else if (!saw) missing(f('saw'), 'Say what you looked at, and what you saw.');
+    else if (act(() => h.tasks.checked(OWNER, `business:${d.id}`, { holds: holds === 'yes', saw }))) { forget(f('')); toast('Saved. The team knows it now.'); }
+  },
   /* the team */
   go: () => work(),
   stop: () => { if (ui.busy) { ui.busy.stopping = true; ui.busy.ctl.abort(); render(); } },
@@ -728,6 +740,17 @@ const ACTIONS = {
   'drop-made': d => act(() => h.made.drop(OWNER, d.id)),
   'write-made': d => { if (writeMade(d.id) && ui.tab === 'today') toTop(); },
   'copy-made': d => copy(h.made.text(d.id, { you: true })),
+  /* a pit stop: n is what the owner decides */
+  decide: d => {
+    const box = i => `pit-${d.id}-${i}`;
+    /* One change has no tick: the button is about that one. */
+    const changes = d.n === 'change' ? h.made.get(d.id).review.changes.map((_, i) => i).filter(i => !$(box(i)) || (!$(box(i)).disabled && ticked(box(i)))) : null;
+    if (changes && !changes.length) { missing(box(0), 'Tick at least one change, or go on without them.'); return; }
+    if (!act(() => h.made.decide(OWNER, d.id, { what: d.n, changes }))) return;
+    forget(box(''));
+    if (changes) toast('Your plan has changed. You can read it under Plan.');
+    toTop();
+  },
   tried: d => tried(d.id, d.sure === 'yes'),
   'skip-made': d => { if (act(() => h.made.skip(OWNER, d.id))) toTop(); },
   /* the steps */
@@ -786,7 +809,7 @@ const ACTIONS = {
     ui.asking = d.id;
     render();
     const [what, about] = d.id.split(':');
-    $({ change: `change-${about}`, write: `w-${about}-title`, file: 'file-from' }[what] || 'b-never-mind')?.focus();
+    $({ change: `change-${about}`, write: `w-${about}-title`, file: 'file-from', wish: `wish-${about}-how`, check: `check-${about}-holds` }[what] || 'b-never-mind')?.focus();
   },
   'never-mind': () => { ui.asking = ''; ui.odd = []; render(); },
   'send-back': d => {

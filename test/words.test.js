@@ -2,28 +2,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { OWNER } from '../src/harness.js';
 import { appState, saveApp, run, nextStep, todo, dropTest, goOn, lookAgain, questionsAhead, questionsAfter, interviewTurn, agree, reopen, keepPlan, keeps, shownToAll } from '../app/agents.js';
-import { metricText, nameOf, planView, planCopy, settled, plain, tidy, testView, brief, afterBrief, meetingView, stepView, story, todoView, whereText, thinkingView, sizeText, freedomText, growthViews, dayText, addDays, workTitle, flowView, turnOf, habit, madeList, madeView, sheetParts, stepsNow } from '../app/words.js';
+import { metricText, nameOf, planCopy, settled, plain, tidy, testView, brief, afterBrief, meetingView, stepView, story, todoView, whereText, thinkingView, sizeText, freedomText, dayText, addDays, workTitle, flowView, turnOf, habit, madeList, madeView, sheetParts, stepsNow } from '../app/words.js';
 import { fakeClaude } from './fake-claude.js';
-import { clock, agreed, working, connect, started } from './business.js';
+import { clock, agreed, working, connect, started, readable } from './business.js';
 
 const DAY = 86400000;
-
-/* What an owner should never have to read: ids, metric code and command lines. */
-const CODE = /\b(?:exp|task|round|analysis|finding|growth|approval|draft|remark|estimate|made|own|step)-[0-9a-f]+\b|\b[a-z][a-z0-9-]*:[RCP]\d\b|[<>]=|\b[a-z]+\/[a-z]+ (?:goes|[<>=])|\bharness [a-z]+ |\bundefined\b|\bnull\b|\bNaN\b|\[object/;
-const texts = x => (typeof x === 'string' ? [x] : Array.isArray(x) ? x.flatMap(texts) : x && typeof x === 'object' ? Object.entries(x).flatMap(([k, v]) => (['id', 'meeting', 'to', 'at', 'status', 'kind', 'experiment', 'test', 'step', 'when'].includes(k) ? [] : texts(v))) : []);
-
-/** Everything the page says about a business, checked for code. */
-function readable(h, when) {
-  const all = {
-    plan: planView(h), size: sizeText(h), freedom: freedomText(h), step: stepView(h, nextStep(h)), growth: growthViews(h),
-    todo: todo(h).map(x => todoView(h, x)), flow: [flowView(h), ...(nextStep(h).kind === 'wait' ? [flowView(h, { asks: true })] : [flowView(h, { step: nextStep(h) })])], story: story(h), where: [whereText(h), whereText(h, { lasting: true })], thinking: thinkingView(h),
-    tests: h.store.all('experiment').map(e => testView(h, e.id)), meetings: h.meeting.all().map(r => meetingView(h, r.id)),
-    steps: stepsNow(h).map(s => [s.name, s.label, habit(s)]), made: h.store.all('made').map(m => madeView(h, m.id)),
-  };
-  for (const e of all.story) assert.ok(e.at && !Number.isNaN(Date.parse(e.at)), `${when}: “${e.text}” has no time`);
-  for (const [part, value] of Object.entries(all)) for (const t of texts(value)) assert.doesNotMatch(t, CODE, `${when}, ${part}: ${t}`);
-  return all;
-}
 
 test('limits and goals read the way people count', async () => {
   const { h } = await working();
@@ -176,7 +159,7 @@ test('what the harness refuses is said in the plan’s own words', async () => {
 test('the plan and the building instructions can be copied as text', async () => {
   const { h, ask } = await working({ uiKit: true });
   await run(h, ask);
-  assert.match(planCopy(h), /^# Weekly meal planner\nWhat you offer: A subscription business that pays for itself[\s\S]*## Fixed limits\n- Advertising costs at most €150 a day\. \(Spending: at most €150 a day\)\n- Pages are built from one UI kit[^\n]* Pages are built with shadcn\/ui, Sonner and Lucide\. Animated effects come from Magic UI, at most 1 on a page\./);
+  assert.match(planCopy(h), /^# Weekly meal planner\nWhat you offer: A subscription business that pays for itself[\s\S]*## Fixed limits\n- Advertising costs at most €150 a day\. \(Spending: at most €150 a day\)\n {2}You ask for it\.\n- Pages are built from one UI kit[^\n]* Pages are built with shadcn\/ui, Sonner and Lucide\. Animated effects come from Magic UI, at most 1 on a page\./);
   const b = brief(h, 'exp-1');
   assert.match(b, /## Version B: Guided week\nA guided first plan on day one/);
   assert.match(b, /Every version works from start to finish, on a phone first/);
@@ -192,12 +175,12 @@ test('the plan fills in part by part, and changing it can still be called off', 
   const done = h => settled(h).filter(p => p.done).map(p => p.label);
   const ask = fakeClaude();
   const h = await agreed(ask);
-  assert.deepEqual(settled(h).map(p => p.label), ['What you offer', 'Who it is for', 'What must always be true', 'What it may cost', 'What should get better']);
+  assert.deepEqual(settled(h).map(p => p.label), ['The problem it solves', 'Who it is for', 'What they want', 'What you offer', 'What must always be true', 'What it may cost', 'What should get better']);
   assert.deepEqual(done(h), ['What you offer'], 'after the first answer only the offer is clear');
   assert.equal(whereText(h), 'Making the plan');
   assert.equal(questionsAfter(h), 0, 'there is nothing to agree on yet');
   await interviewTurn(h, ask, 'Busy families, €6 a month.');
-  assert.equal(done(h).length, 5);
+  assert.equal(done(h).length, 7);
   assert.equal(questionsAfter(h), 30, 'three agents, two meetings, five questions each');
   assert.equal(h.pve.root(), null, 'counting ahead agrees on nothing');
   agree(h);

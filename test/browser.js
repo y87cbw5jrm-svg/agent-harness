@@ -14,6 +14,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
 import { buildApp } from '../app/build.js';
+import { Saver } from '../app/persist.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 let chromium = null;
@@ -171,6 +172,16 @@ export async function agreedBusiness(page, url) {
   await plannedBusiness(page, url);
   await page.click('#b-agree');
   await page.locator('#tabs').waitFor();
+}
+
+/** Puts a business in the database the way the page saves it, and gives the address that opens it: so a test
+    can start at any moment in the life of a business. */
+export async function savedBusiness(stored, url, h, id = 'b-ready') {
+  const doc = path => ({
+    get: async () => ({ exists: stored.has(path), data: () => JSON.parse(stored.get(path)) }), set: async d => { stored.set(path, JSON.stringify(d)); }, collection: name => ({ doc: x => doc(`${path}/${name}/${x}`) }),
+  });
+  await new Saver({ doc }, 'viewer-1').save(id, h.store, { name: h.workspace().name });
+  return `${url}#${id}`;
 }
 
 /** Screenshots at phone and desktop widths, light and dark, with APP_SHOTS=<folder>. Never sideways

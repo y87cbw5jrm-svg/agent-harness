@@ -25,6 +25,7 @@ import { need, fail, clean, list, and, OWNER, SYSTEM, TEAM, randomHex, randomInt
 import { brier, median, mean } from './stats.js';
 import { ENDED } from './experiments.js';
 import { LEVERAGE } from './leverage.js';
+import { PIT_STOP } from './pitstop.js';
 
 export const EVIDENCE_KINDS = { data: 'Data or result', past: 'Past outcome', doc: 'Document', exp: 'Experience only' };
 export const WORK = {
@@ -73,7 +74,7 @@ export class Meeting {
     this.kinds = {};
   }
 
-  /** How a kind of work takes part. question(subject) gives { question, context }: what the meeting
+  /** How a kind of work takes part. question(subject) gives { question, context, facts }: what the meeting
       decides. check(input, subject) gives a draft, cleaned, or throws; summary(draft) a line about it;
       forecast(draft) what round 1 estimates for it ("The chance that …"); adopt(draft, round) makes it
       the team's work and gives { kind, id, note }; link(work, draft) how its forecast resolves, if
@@ -211,7 +212,7 @@ export class Meeting {
       if (actor !== OWNER) this.h.workflow.ready(kind, subject);
       const q = handler.question(subject);
       const step = this.h.workflow.stepFor(kind, subject);
-      const context = step && step.note ? `${q.context} The owner says about this step: ${step.note}` : q.context;
+      const context = [q.context, step && step.note ? `The owner says about this step: ${step.note}` : '', q.facts].filter(Boolean).join(' ');
       return this.insert(actor, { question: clean(q.question, 300), context, work: { kind, subject }, state: 'draft' });
     });
   }
@@ -830,11 +831,12 @@ function legacy(r) {
 
 /** Questions are compared with others of their kind: "will this version win", "will nothing win", "will
     the first test from this analysis find a winner", "will the owner's own test show that this idea helps",
-    the kind of work, or anything else. */
+    "will the owner follow this advice", the kind of work, or anything else. */
 export function questionKind(round) {
   if (round.link && round.link.experiment) return round.link.resolvesWhen === 'no_winner' ? 'no_winner' : 'winner';
   if (round.link && round.link.analysis) return 'analysis';
   if (round.work && round.work.kind === 'make' && round.work.subject === LEVERAGE) return 'trial';
+  if (round.work && round.work.kind === 'make' && round.work.subject === PIT_STOP) return 'advice';
   if (round.work) return round.work.kind === 'experiment' || round.work.kind === 'revision' ? 'winner' : round.work.kind;
   return 'other';
 }

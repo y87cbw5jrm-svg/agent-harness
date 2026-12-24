@@ -2,7 +2,7 @@
    actor first: "owner", or an agent's id. The MCP server gives each agent the same methods, with its
    own id filled in; the owner's command line uses "owner". */
 import { Store } from './store.js';
-import { need, fail, clean, dayOf, plural, and, OWNER, SYSTEM, TEAM, AGENT_ID, HarnessError } from './util.js';
+import { need, fail, clean, dayOf, plural, and, sentence, OWNER, SYSTEM, TEAM, AGENT_ID, HarnessError } from './util.js';
 import { Pve } from './pve.js';
 import { Tasks } from './tasks.js';
 import { Meeting } from './meeting.js';
@@ -14,6 +14,7 @@ import { Autonomy, Spend, DEFAULT_POLICY, ALWAYS_OWNER } from './autonomy.js';
 import { Approvals } from './approvals.js';
 import { Workflow } from './workflow.js';
 import { Made } from './made.js';
+import { PitStop, ADVICE_ON } from './pitstop.js';
 import { checkLaunch } from './rules.js';
 import { ADVICE, catalog, formatKit } from './ui.js';
 
@@ -35,6 +36,7 @@ export class Harness {
     this.approvals = new Approvals(this);
     this.workflow = new Workflow(this);
     this.made = new Made(this);
+    this.pitstop = new PitStop(this);
 
     /* The owner's answer on a change the team proposed also scores the team's forecast that the owner
        would agree. */
@@ -62,8 +64,8 @@ export class Harness {
       reject: (a, note) => this.experiments.rejectLaunch(a, note),
     });
     this.approvals.on('made', {
-      approve: a => this.made.approved(a.subject),
-      reject: (a, note) => this.made.rejected(a.subject, note),
+      approve: (a, note, answer) => this.made.approved(a.subject, note, answer),
+      reject: (a, note, answer) => this.made.rejected(a.subject, note, answer),
     });
     /* Every kind of agent work is decided in a meeting of all the agents (meeting.js): each drafts its
        own, the team picks one, estimates, talks and estimates again, and the pick becomes the team's.
@@ -131,9 +133,10 @@ export class Harness {
     this.meeting.on('make', {
       question: step => this.made.forMeeting(step),
       check: (input, step) => this.made.check(input, step),
-      summary: d => `${d.title}: ${d.sheet ? `${d.sheet.before} → ${d.sheet.after}. ` : ''}${d.parts.map(p => p.text).join(' ')}`,
-      /* An idea with a test sheet is tried in the real world, and that answers its forecast. */
-      forecast: d => (d.sheet ? 'The chance that the first test shows it helps' : 'The chance that the owner uses it without changes'),
+      summary: d => `${d.title}: ${d.sheet ? `${d.sheet.before} → ${d.sheet.after}. ` : ''}${d.review ? `${sentence(`Advice: ${ADVICE_ON[d.review.advice]}`)} ${d.review.changes.map(c => c.text).join(' ')} ` : ''}${d.parts.map(p => p.text).join(' ')}`,
+      /* An idea with a test sheet is tried in the real world, and that answers its forecast. The advice of
+         a pit stop is answered by what the owner decides. */
+      forecast: d => (d.sheet ? 'The chance that the first test shows it helps' : d.review ? 'The chance that the owner follows this advice' : 'The chance that the owner uses it without changes'),
       adopt: (d, round) => this.made.adopt(d, round.work.subject),
       link: (work, d) => (d.sheet ? { trial: work.id } : work.waiting ? { made: work.id } : null),
       never: (work, d) => (d.sheet || work.waiting ? null : 'This step doesn’t wait for the owner’s yes, so nothing answers this forecast.'),

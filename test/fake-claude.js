@@ -20,6 +20,9 @@
    - paidTest: the first test ana makes for an idea from the leverage map costs money, so the harness
      refuses it and the app asks again.
    - paidIdeas: n: of the ideas for an owner without one, the first n have a test that costs money.
+   - pit: what the team advises at a pit stop: go_on, unless it says change or stop.
+   - loose: the plan and the advice of a pit stop as a model writes them when it doesn't look closely: wishes
+     without an id or with one twice, "Go on" for go_on, a change without its wrapping, ids with "business:".
    - wordy: names and sentences as long as a real model tends to write them.
    - wait: the days before it is clear whether someone pays, in every test design. */
 const text = input => (Array.isArray(input) ? input.map(t => t.content).join('\n\n') : String(input));
@@ -27,15 +30,26 @@ const text = input => (Array.isArray(input) ? input.map(t => t.content).join('\n
 const DRAFT = {
   title: 'Weekly meal planner',
   request: 'A meal-planning app for busy families, paid monthly.',
+  problem: 'Parents who both work decide at six what the family eats. It takes them half an hour a day, and food goes to waste.',
   deliver: { deliverable: 'A subscription business that pays for itself', audience: 'Busy families who cook at home', outcome: 'They plan a week of meals in minutes and keep paying because it helps' },
   direction: [{ label: 'How do people pay?', value: 'A 14-day free trial, then €6 a month. Cancelling takes one click.' }],
-  requirements: [
-    { text: 'People who pay stay glad they did.', check: 'Refunds as a share of payments, every week.', metric: 'refunds/paid <= 5%' },
-    { text: 'Marketing is honest: no false urgency, hidden costs or pressure.', check: 'Every launch passes the launch checks.' },
+  wishes: [
+    { id: 'W1', text: 'I don’t want to think about dinner at six.', importance: 'high', known: 'guess' },
+    { id: 'W2', text: 'I want to stop whenever I like.', who: 'Parents who tried a planner before', importance: 'normal', known: 'heard', source: 'Three parents at school' },
   ],
-  preferences: [{ text: 'More trial users become paying customers.', metric: 'paid/trial: increase' }],
+  requirements: [
+    { text: 'People who pay stay glad they did.', check: 'Refunds as a share of payments, every week.', metric: 'refunds/paid <= 5%', from: ['W2', 'owner'] },
+    { text: 'Marketing is honest: no false urgency, hidden costs or pressure.', check: 'Every launch passes the launch checks.', from: ['owner', 'law'] },
+  ],
+  preferences: [{ text: 'More trial users become paying customers.', metric: 'paid/trial: increase', from: ['W1'] }],
   howToCheck: 'Look at the weekly numbers: visits, trials, payments and refunds.',
   currency: 'EUR',
+};
+
+/* The same plan, written down loosely. */
+const LOOSE = {
+  wishes: [{ ...DRAFT.wishes[0], id: 'w1', importance: 'Very high' }, { ...DRAFT.wishes[1], id: 'W1' }, { text: 'I want to eat what is in season.', known: 'heard' }, { id: 'W9', text: '' }],
+  requirements: [{ ...DRAFT.requirements[0], from: 'business:W1, Owner' }, { ...DRAFT.requirements[1], from: ['law', 'W9'] }],
 };
 
 const KIT = { text: 'Pages are built from one UI kit, so they look like this business.', ui: 'shadcn/ui, Sonner, Lucide; effects: Magic UI, at most 1 a page' };
@@ -141,7 +155,25 @@ const PARTS = {
   'The first test, at no cost': 'Shop twice with the same ten things: once with the list as you wrote it, and once with it in the order of the shop. Time both.',
   'Whose permission or equipment it needs': 'Nobody’s. You need a phone with a clock.',
   'Who would pay to repeat it, and on what terms': 'Families who plan their meals already, as a part of the planner they pay for every month.',
+  'Where the business stands': 'People find the planner and start the free trial. Most of them still stop when it ends.',
+  'What we made, next to the plan': 'The guided first week answers what people want most. Nobody has asked them yet whether they would miss it.',
+  'How the team works': 'We were too sure about the last test, and we need longer than we thought to write a page.',
 };
+
+/* What the team advises at a pit stop, and what becomes different in the plan. */
+const PIT = {
+  go_on: { title: 'Go on, and ask five customers', text: 'The plan still fits what happened. Ask five customers this week what they would miss most.', changes: [] },
+  change: {
+    title: 'Ask more of ourselves on refunds', text: 'Far fewer people want their money back than we allow, and customers asked for something the plan doesn’t have.',
+    changes: [
+      { why: 'Fewer than 3 of every 100 people wanted their money back, four weeks in a row.', change: { op: 'update', section: 'requirements', id: 'R1', item: { metric: 'refunds/paid <= 3%' } } },
+      { why: 'Three customers asked for it in the same week.', change: { op: 'add', section: 'wishes', item: { text: 'I want one shopping list for the whole week.', importance: 'high', known: 'heard', source: 'Three customers who wrote in' } } },
+    ],
+  },
+  stop: { title: 'Nobody stays after the trial', text: 'Two tests changed nothing, and every new customer costs more than they pay.', changes: [] },
+};
+/* The same changes without their wrapping. */
+const flat = ({ why, change }) => ({ reason: why, ...change, ...(change.id ? { id: `business:${change.id}` } : {}) });
 
 /* The test sheet of an idea: cas looks in another direction. */
 const sheetOf = me => (me === 'cas'
@@ -162,14 +194,17 @@ const IDEAS = [
 ];
 const MORE_IDEAS = [idea('Shifts that fit', 'Gaps in the week', 'Full shifts', { way: 'coordinate', uses: ['interest'] }), idea('The question behind the form', 'Mixed forms', 'Routed cases')];
 
-function made(t, me, urgent, paid) {
+function made(t, me, urgent, paid, { pit, loose }) {
   const name = /Task: make your own version of “([^”]+)”/.exec(t)[1];
   const parts = [...t.matchAll(/\{"name": ("(?:[^"\\]|\\.)*"), "text": "\.\.\."\}/g)].map(m => JSON.parse(m[1]));
+  const stop = t.includes('"advice": "go_on"') ? PIT[pit] : null;
+  if (stop) PARTS['What we advise, and why'] = stop.text;
   const text = p => (me === 'cas' ? (PARTS[p] || `${p}.`).split(/(?<=[.!?]) /)[0] : PARTS[p] || `${p}: as the owner asked.`);
-  const title = { 'Your customers': 'Two busy parents', 'The offer': 'Seven dinners, five minutes', 'The page': 'The week, already planned', 'Marketing and sales funnel': 'From a search to every Sunday', 'Content plan': 'Back to school', 'Look back': 'A finished example works', 'The leverage map': 'The list in the order of the shop' }[name] || name;
+  const title = { 'Your customers': 'Two busy parents', 'The offer': 'Seven dinners, five minutes', 'The page': 'The week, already planned', 'Marketing and sales funnel': 'From a search to every Sunday', 'Content plan': 'Back to school', 'Look back': 'A finished example works', 'The leverage map': 'The list in the order of the shop', 'Pit stop': stop && stop.title }[name] || name;
   const sheet = t.includes('"sheet": {') ? { sheet: sheetOf(me) } : {};
   return {
     title: me === 'cas' ? `${title}, in short` : title, serves: ['P1'], ...sheet,
+    ...(stop ? { advice: loose ? { go_on: 'Go on', change: 'Change', stop: 'STOP' }[pit] : pit, changes: loose ? stop.changes.map(flat) : stop.changes } : {}),
     parts: parts.map((p, i) => ({ name: p, text: urgent && !i ? `Hurry, only 3 left! ${text(p)}` : paid && p.startsWith('The first test') ? `Buy a map of the shop for €20. ${text(p)}` : text(p) })),
   };
 }
@@ -202,6 +237,8 @@ const MORE = {
   reason: ' Families who see a finished week on the first day have something to come back for, but many of them signed up out of curiosity, and no first screen changes that.',
   text: ' That matters most in the first two weeks, when people are still deciding whether this belongs in their week at all.',
   reply: ' If you aren’t sure yet, take the first answer: it is what most businesses like yours start with, and you can change it at any time.',
+  problem: ' They start the week with good intentions, and by Wednesday it is pasta again because one of them has to stay late at work.', who: ' and gave up because choosing seven dinners took them a whole evening', source: ' who all said it without being asked, while we were waiting for our children',
+  why: ' We looked at every week by itself, and it held in the busy ones and in the quiet ones, with and without a test running next to it.',
   deliverable: ', with recipes, a shopping list and reminders for the evenings that always go wrong', audience: ' on most evenings and share the cooking and the shopping between two parents',
   claim: ', because nothing in the app is theirs yet', conclusion: ' The price can come second, because a surprise at the end only matters to people who got that far.',
 };
@@ -209,9 +246,9 @@ const LONG_NAMES = { trial: 'families who started a free trial', paid: 'families
 const longer = v => (Array.isArray(v) ? v.map(longer) : v && typeof v === 'object'
   ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === 'metricNames' ? LONG_NAMES : typeof x === 'string' ? x + (MORE[k] || '') : longer(x)])) : v);
 
-export function fakeClaude({ lensMissing = false, passAnalysis = 0, urgentCopy = false, uiKit = false, offKit = false, budget = 150, wordy = false, wait = 0, steps = null, urgentStep = false, passMake = 0, paidTest = false, paidIdeas = 0 } = {}) {
+export function fakeClaude({ lensMissing = false, passAnalysis = 0, urgentCopy = false, uiKit = false, offKit = false, budget = 150, wordy = false, wait = 0, steps = null, urgentStep = false, passMake = 0, paidTest = false, paidIdeas = 0, pit = 'go_on', loose = false } = {}) {
   const ui = uiKit ? { off: offKit } : null;
-  const draft = { ...DRAFT, constraints: [{ text: `Advertising costs at most €${budget} a day.`, metric: `daily_spend <= ${budget}` }, ...(uiKit ? [KIT] : [])] };
+  const draft = { ...DRAFT, ...(loose ? LOOSE : {}), constraints: [{ text: `Advertising costs at most €${budget} a day.`, metric: `daily_spend <= ${budget}`, from: ['owner'] }, ...(uiKit ? [KIT] : [])] };
   let analyses = 0;
   const analysisCalls = {}, makeCalls = {};
   const calls = [];
@@ -236,7 +273,7 @@ export function fakeClaude({ lensMissing = false, passAnalysis = 0, urgentCopy =
       const refusedBefore = t.includes('refused by the harness');
       if (!refusedBefore) makeCalls[me] = (makeCalls[me] || 0) + 1;
       if (makeCalls[me] <= passMake) return { pass: true };
-      return made(t, me, urgentStep && me === 'ana' && !refusedBefore, paidTest && me === 'ana' && !refusedBefore);
+      return made(t, me, urgentStep && me === 'ana' && !refusedBefore, paidTest && me === 'ana' && !refusedBefore, { pit, loose });
     }
     if (t.includes('Wicked Problems analysis')) {
       const refusedBefore = t.includes('refused by the harness');

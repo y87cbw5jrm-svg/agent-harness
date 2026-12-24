@@ -319,6 +319,13 @@ export class MemoryStore {
       .map(({ key: [day, metric], acc }) => ({ day, metric, total: Number(acc.sum.value), n: acc.n }));
   }
 
+  /** What each metric adds up to, tests included, from (inclusive) to (exclusive): [{ metric, money, total, sq }]. */
+  metricTotals(from, to) {
+    return groupBy(this.obs.filter(r => inRange(r.at, from, to)), r => [r.metric, r.currency != null ? 1 : 0], () => ({ total: new Sum(), sq: new Sum() }),
+      (a, r) => { a.total.addReal(r.value); a.sq.addReal(r.value * r.value); })
+      .map(({ key: [metric, money], acc }) => ({ metric, money: !!money, total: Number(acc.total.value), sq: Number(acc.sq.value) }));
+  }
+
   sourceStats() {
     return groupBy(this.obs, r => [r.source], () => ({ n: 0, lastImport: null, first: null, last: null }),
       (a, r) => { a.n++; a.lastImport = maxText(a.lastImport, r.importedAt); a.first = minText(a.first, r.at); a.last = maxText(a.last, r.at); })

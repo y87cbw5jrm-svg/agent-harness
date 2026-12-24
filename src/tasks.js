@@ -65,6 +65,20 @@ export class Tasks {
     return this.h.store.tx(() => this.finish(id, this.checkReport(id, input, { owner: true }), OWNER));
   }
 
+  /** The owner looked at a requirement or constraint and says whether it holds: a task that is done at once,
+      with what the owner saw. */
+  checked(actor, ref, { holds, saw } = {}) {
+    this.h.requireOwner(actor, 'Only the owner says that a person checked something. An agent reports a check on a task.');
+    const found = this.h.pve.resolve(ref);
+    need(found && BINDING.has(found.section), `${ref} isn’t a requirement or a constraint.`, 'not_found');
+    need(typeof holds === 'boolean', 'Say whether it holds.');
+    need(clean(saw, 1000), 'Say what you looked at, and what you saw.');
+    return this.h.store.tx(() => {
+      const t = this.create(OWNER, { pve: found.doc.id, title: `Check: ${clean(found.item.text, 180)}`, serves: [ref] });
+      return this.complete(OWNER, t.id, { checks: [{ ref, result: holds ? 'pass' : 'fail', evidence: saw }] });
+    });
+  }
+
   /** A report on a task, checked: a result with evidence for every binding item it serves. */
   checkReport(id, { checks, note } = {}, { owner = false } = {}) {
     const t = this.get(id);
