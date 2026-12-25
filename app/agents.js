@@ -24,7 +24,8 @@
 import { Harness, OWNER, SYSTEM, DEFAULT_POLICY } from '../src/harness.js';
 import { MemoryStore } from '../src/store-memory.js';
 import { clean, need, money, plural, and, TEAM, HarnessError } from '../src/util.js';
-import { normalizeDoc, toMarkdown, formatMetric, isRate, wishesOf, IMPORTANCE, KNOWN, TEXT_MAX } from '../src/pve.js';
+import { normalizeDoc, toMarkdown, formatMetric, isRate, wishesOf, boundariesOf, risksOf, withNotes, IMPORTANCE, KNOWN, TEXT_MAX } from '../src/pve.js';
+import { languageOf } from '../src/plain.js';
 import { ENDED, daysText } from '../src/experiments.js';
 import { LENSES } from '../src/lenses.js';
 import { METHOD } from '../src/understand.js';
@@ -183,6 +184,8 @@ The PvE has:
 - a UI kit: one constraint, with "ui", names the UI libraries every page customers see is built from. Left to itself, a model designs every page in the same default look; built from real libraries, named in every prompt, the pages look like this business. One foundation (like shadcn/ui, Radix UI or Base UI) or one complete kit (like daisyUI or Mantine), specialists for jobs it lacks (like Sonner for toasts or Lucide for icons) and, if any, libraries for effects with how many a page may use, written like "shadcn/ui, Sonner, Lucide; effects: Magic UI, at most 1 a page". Effects sparingly. Propose one that fits the business and its audience, and say it is a default the owner can change.
 - preferences: what to improve among acceptable results. Each has a metric with a goal. The agents test these.
 - direction: decisions the owner made in this interview, as a question and their answer.
+- boundaries: what isn't part of this business, although someone could think it is: up to four short lines. Only what the owner said or what follows from the plan, and empty when nothing did.
+- risks: what can make this fail and what is done about it, two to four, the most serious first. Only what the owner said or what follows from this plan: nothing that holds for every business. Don't ask extra questions for these two.
 - deliver: the deliverable, the audience and the outcome.
 Every requirement, constraint and preference except the UI kit says in "from" who asks for it: the wishes it answers by their id, "owner" for a decision of the owner, or "law". Every wish that matters most has one that answers it.
 
@@ -207,6 +210,7 @@ const draftShape = steps => `{"reply": "your next message to the owner", "sugges
   "requirements": [{"text": "...", "check": "...", "metric": "refunds/paid <= 5%", "from": ["W2", "owner"]}],
   "constraints": [{"text": "...", "metric": "daily_spend <= 150", "from": ["owner"]}, {"text": "Pages are built from one UI kit, so they look like this business", "ui": "shadcn/ui, Sonner, Lucide; effects: Magic UI, at most 1 a page"}],
   "preferences": [{"text": "...", "metric": "paid/trial: increase", "from": ["W1"]}],
+  "boundaries": ["what it doesn't do"], "risks": [{"risk": "what can go wrong", "measure": "what is done about it"}],
   "howToCheck": "...", "currency": "EUR"}}`;
 
 /** The team's steps are Claude's to propose until the owner agrees on a plan or changes a step. */
@@ -265,6 +269,13 @@ function coerceWishes(raw) {
   });
 }
 
+/** What isn't part of a draft and what can go wrong with it, the way a model writes them. An agreed plan has
+    them in its notes. */
+const limitsOf = d => ({
+  boundaries: d.boundaries ? asItems(d.boundaries).map(x => clean(x && x.text, 300)).filter(Boolean).slice(0, 8) : boundariesOf(d),
+  risks: d.risks ? asItems(d.risks).map(x => ({ risk: clean(x && (x.risk ?? x.text), 300), measure: clean(x && x.measure, 300) })).filter(x => x.risk).slice(0, 8) : risksOf(d),
+});
+
 function coerceDraft(raw) {
   const d = raw && typeof raw === 'object' ? raw : {};
   const wishes = coerceWishes(d.wishes);
@@ -273,7 +284,7 @@ function coerceDraft(raw) {
     .filter(x => x === 'owner' || x === 'law' || wishes.some(w => w.id === x));
   const items = v => asItems(v).map(x => (x && typeof x === 'object' ? { ...x, from: from(x.from) } : x));
   return {
-    title: d.title, request: d.request, problem: d.problem, deliver: d.deliver, howToCheck: d.howToCheck, wishes,
+    title: d.title, request: d.request, problem: d.problem, deliver: d.deliver, howToCheck: d.howToCheck, wishes, notes: withNotes(d.notes, limitsOf(d)),
     direction: asItems(d.direction).map(x => ({ label: x.label ?? x.question, value: x.value ?? x.answer })),
     requirements: items(d.requirements), constraints: items(d.constraints), preferences: items(d.preferences),
   };
@@ -319,14 +330,33 @@ export async function interviewTurn(h, ask, message, { signal, onText } = {}) {
   const reply = clean(answer.reply, 4000) || 'Could you tell me more?';
   const suggestions = asSuggestions(answer.suggestions);
   app.turns.push({ role: 'claude', text: reply, at: h.now(), ...(suggestions.length ? { suggestions } : {}) });
-  if (answer.pve && typeof answer.pve === 'object') app.draft = answer.pve;
+  /* Claude sends the whole plan again. The notes an agreed plan has stay as they are. */
+  if (answer.pve && typeof answer.pve === 'object') app.draft = { ...answer.pve, notes: app.draft ? app.draft.notes : undefined };
   app.words = asNames(answer.metricNames, app.words);
   if (stepsOpen(h)) proposeSteps(h, answer.steps);
   if (typeof answer.language === 'string' && answer.language.trim()) app.language = clean(answer.language, 40);
-  app.problems = checkDraft(app.draft).problems;
-  app.ready = !!answer.ready && !app.problems.length;
+  const { doc, problems } = checkDraft(app.draft);
+  app.problems = problems;
+  app.ready = !!answer.ready && !problems.length;
   saveApp(h, app);
+  speaksLike(h, app);
+  if (app.ready) h.documents.propose({ doc });
   return app;
+}
+
+/** The project's documents follow the talk: its language, unless the owner chose another one, and the owner's
+    words for what is counted. What a test needs is built by the owner, with the texts the team wrote. */
+export function speaksLike(h, app = appState(h)) {
+  h.documents.set(OWNER, { lang: app.docLang || (app.language ? languageOf(app.language) : h.documents.settings().lang), names: app.words, hands: 'owner' });
+}
+
+/** The owner chooses the language of the documents: en or nl. */
+export function writeIn(h, lang) {
+  const app = appState(h);
+  app.docLang = lang;
+  saveApp(h, app);
+  speaksLike(h, app);
+  if (app.ready && !h.pve.root()) h.documents.propose({ doc: checkDraft(app.draft).doc });
 }
 
 /** The owner agrees: the draft becomes the business PvE (a new version if there was one). Where a pit stop
@@ -364,12 +394,15 @@ const FROM_STOP = {
   stop: { text: 'The team advises you to stop. What would have to change before you go on?', suggestions: ['What does the team see that I don’t?', 'Help me find a smaller plan that can work'] },
 };
 
+/** An agreed PvE as the draft it goes on from. */
+const draftOf = (h, pve) => ({ ...pve, boundaries: boundariesOf(pve), risks: risksOf(pve), currency: h.policy().currency });
+
 /** The owner wants changes: the interview goes on from the agreed PvE. */
 export function reopen(h) {
   const app = appState(h);
   const pve = h.pve.root(), stop = openStop(h);
   app.agreedAt = null;
-  if (pve) app.draft = { ...pve, currency: h.policy().currency };
+  if (pve) app.draft = draftOf(h, pve);
   app.turns.push({ role: 'claude', ...(stop ? FROM_STOP[stop.review.advice] : { text: 'What would you like to change?' }), at: h.now() });
   app.problems = checkDraft(app.draft).problems;
   app.ready = false;
@@ -383,7 +416,7 @@ export function keepPlan(h) {
   const pve = h.pve.root();
   if (!pve) throw new Error('There is no agreed plan yet.');
   app.agreedAt = pve.updatedAt;
-  app.draft = { ...pve, currency: h.policy().currency };
+  app.draft = draftOf(h, pve);
   app.problems = [];
   saveApp(h, app);
 }
@@ -1366,12 +1399,14 @@ export function looseDoc(draft) {
     deliver: { deliverable: clean(deliver.deliverable, 500), audience: clean(deliver.audience, 500), outcome: clean(deliver.outcome, 1000) },
     direction: d.direction.map(x => ({ label: clean(x.label, 300), value: clean(x.value, 2000) })).filter(x => x.label || x.value),
     requirements: items(d.requirements, 'R'), constraints: items(d.constraints, 'C'), preferences: items(d.preferences, 'P'),
-    howToCheck: clean(d.howToCheck, 2000),
+    howToCheck: clean(d.howToCheck, 2000), boundaries: boundariesOf(d), risks: risksOf(d),
   };
 }
 
 /** What waits for the owner, most urgent first. */
 export function todo(h) {
+  /* A project that is over asks for nothing. What is left to do is in its final report. */
+  if (h.documents.closed()) return [{ kind: 'stopped', id: 'stop', text: 'The project is closed', reasons: [h.documents.closed().note].filter(Boolean) }];
   const out = [];
   const app = appState(h);
   const next = nextStep(h);

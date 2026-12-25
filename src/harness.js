@@ -15,6 +15,7 @@ import { Approvals } from './approvals.js';
 import { Workflow } from './workflow.js';
 import { Made } from './made.js';
 import { PitStop, ADVICE_ON } from './pitstop.js';
+import { Documents } from './documents.js';
 import { checkLaunch } from './rules.js';
 import { ADVICE, catalog, formatKit } from './ui.js';
 import { HOW, checkOutside, newKey, hashOf, looksLikeKey } from './outside.js';
@@ -38,6 +39,7 @@ export class Harness {
     this.workflow = new Workflow(this);
     this.made = new Made(this);
     this.pitstop = new PitStop(this);
+    this.documents = new Documents(this);
 
     /* The owner's answer on a change the team proposed also scores the team's forecast that the owner
        would agree. */
@@ -168,7 +170,11 @@ export class Harness {
 
   now() { return this.clock(); }
 
-  log(actor, type, subject, data) { return this.store.log(this.now(), actor, type, subject, data); }
+  log(actor, type, subject, data) {
+    const seq = this.store.log(this.now(), actor, type, subject, data);
+    this.documents.noticed(type);
+    return seq;
+  }
 
   close() { this.store.close(); }
 
@@ -415,11 +421,22 @@ export class Harness {
   stop(actor, reason) {
     this.requireOwner(actor);
     return this.store.tx(() => {
-      const state = { on: true, reason: clean(reason, 500) || 'Stopped by the owner.', at: this.now() };
+      const { ended } = this.stopState();
+      const state = { on: true, reason: clean(reason, 500) || 'Stopped by the owner.', at: this.now(), ...(ended ? { ended } : {}) };
       this.store.put('meta', 'stop', state, this.now());
       const paused = this.experiments.pauseAll(state.reason);
       this.log(OWNER, 'harness.stopped', '', { reason: state.reason, paused });
       return { stopped: true, reason: state.reason, paused };
+    });
+  }
+
+  /** The project is over: everything stops, and it counts as closed until the owner lets it go on. */
+  end(actor, reason, note = '') {
+    this.requireOwner(actor);
+    this.store.tx(() => {
+      if (!this.stopped()) this.stop(actor, reason);
+      const at = this.now();
+      this.store.put('meta', 'stop', { ...this.stopState(), ended: { at, note } }, at);
     });
   }
 
@@ -433,10 +450,14 @@ export class Harness {
   /* ---- overview ---- */
 
   /** Applies what the clock decides: tests past their days end undecided, weeks whose data is in are judged
-      for organic growth, and meetings go on without an outside agent that stayed away too long. Called
-      before every overview. */
+      for organic growth, meetings go on without an outside agent that stayed away too long, and a running
+      test gets its weekly progress report. Called before every overview. */
   tick() {
-    return this.store.tx(() => ({ expired: this.experiments.expire(), growth: this.growth.check(), excused: this.meeting.goOn() }));
+    return this.store.tx(() => {
+      const done = { expired: this.experiments.expire(), growth: this.growth.check(), excused: this.meeting.goOn() };
+      this.store.later(() => this.documents.flush());
+      return done;
+    });
   }
 
   /** The UI kits that bind pages for a PvE (or the business), how to build from them, and, to draft or
@@ -497,6 +518,7 @@ export class Harness {
           ...(a.name ? { name: a.name } : {}), ...(a.outside ? { outside: a.outside.how } : {}), ...(a.seenAt ? { seenAt: a.seenAt } : {}),
         })),
         meetings,
+        documents: { made: this.documents.all().length, fresh: this.documents.news().map(d => ({ id: d.id, name: d.name, title: d.title, day: d.day })), closed: !!this.documents.closed() },
         toTry: this.made.list({ status: 'trying' }).map(m => ({ made: m.id, title: m.title, measure: m.sheet.measure, next: `When you have tried it: harness made tried ${m.id} --before <number> --after <number>` })),
         toScore: this.meeting.toScore()
           .map(r => ({ meeting: r.id, question: r.question, next: `When you know the answer: harness resolve ${r.id} yes|no` })),

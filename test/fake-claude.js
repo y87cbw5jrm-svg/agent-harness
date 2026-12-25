@@ -42,6 +42,8 @@ const DRAFT = {
     { text: 'Marketing is honest: no false urgency, hidden costs or pressure.', check: 'Every launch passes the launch checks.', from: ['owner', 'law'] },
   ],
   preferences: [{ text: 'More trial users become paying customers.', metric: 'paid/trial: increase', from: ['W1'] }],
+  boundaries: ['Delivering groceries.', 'Advice for people on a diet from a doctor.'],
+  risks: [{ risk: 'Families stop after the first week, because planning feels like work.', measure: 'The first plan is ready within five minutes.' }, { risk: 'Too few people try it to learn anything.', measure: 'Start with parents at two schools nearby.' }],
   howToCheck: 'Look at the weekly numbers: visits, trials, payments and refunds.',
   currency: 'EUR',
 };
@@ -253,8 +255,9 @@ const LONG_NAMES = { trial: 'families who started a free trial', paid: 'families
 const longer = v => (Array.isArray(v) ? v.map(longer) : v && typeof v === 'object'
   ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === 'metricNames' ? LONG_NAMES : typeof x === 'string' ? x + (MORE[k] || '') : longer(x)])) : v);
 
-export function fakeClaude({ lensMissing = false, passAnalysis = 0, urgentCopy = false, uiKit = false, offKit = false, budget = 150, wordy = false, wait = 0, steps = null, urgentStep = false, passMake = 0, paidTest = false, paidIdeas = 0, pit = 'go_on', loose = false } = {}) {
+export function fakeClaude({ lensMissing = false, passAnalysis = 0, urgentCopy = false, uiKit = false, offKit = false, budget = 150, wordy = false, wait = 0, steps = null, urgentStep = false, language = 'English', passMake = 0, paidTest = false, paidIdeas = 0, pit = 'go_on', loose = false } = {}) {
   const ui = uiKit ? { off: offKit } : null;
+  const words = language === 'Dutch' ? { paid: 'betalende klanten', trial: 'proefperiodes', refunds: 'terugbetalingen' } : { paid: 'paying customers', trial: 'trials', refunds: 'refunds' };
   const draft = { ...DRAFT, ...(loose ? LOOSE : {}), constraints: [{ text: `Advertising costs at most €${budget} a day.`, metric: `daily_spend <= ${budget}`, from: ['owner'] }, ...(uiKit ? [KIT] : [])] };
   let analyses = 0;
   const analysisCalls = {}, makeCalls = {};
@@ -273,8 +276,8 @@ export function fakeClaude({ lensMissing = false, passAnalysis = 0, urgentCopy =
     if (t.includes('write its programme of requirements')) {
       /* Turns alternate and end with the owner's, so the owner has spoken once more than Claude. */
       const owner = Array.isArray(input) ? input.filter(x => x.role === 'assistant').length + 1 : 1;
-      if (owner <= 1) return { reply: 'Who is it for, and how do people pay?', suggestions: ['Busy families, a monthly subscription', 'Students, pay per week'], ready: false, language: 'English', metricNames: { paid: 'paying customers', trial: 'trials' }, pve: { title: 'Weekly meal planner', deliver: { deliverable: 'A meal-planning app' } } };
-      return { reply: `Here is the PvE: honest marketing, refunds under 5%, ads at most €${budget} a day, and more trial users paying. Do you agree?`, suggestions: [], ready: true, language: 'English', metricNames: { refunds: 'refunds' }, pve: draft, ...(steps ? { steps } : {}) };
+      if (owner <= 1) return { reply: 'Who is it for, and how do people pay?', suggestions: ['Busy families, a monthly subscription', 'Students, pay per week'], ready: false, language, metricNames: { paid: words.paid, trial: words.trial }, pve: { title: 'Weekly meal planner', deliver: { deliverable: 'A meal-planning app' } } };
+      return { reply: `Here is the PvE: honest marketing, refunds under 5%, ads at most €${budget} a day, and more trial users paying. Do you agree?`, suggestions: [], ready: true, language, metricNames: { refunds: words.refunds }, pve: draft, ...(steps ? { steps } : {}) };
     }
     if (t.includes('Task: make your own version of')) {
       const refusedBefore = t.includes('refused by the harness');

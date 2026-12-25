@@ -49,10 +49,10 @@ export function points(x, digits = 1) {
 }
 
 /** An amount of money, like €12.50 or -€300.00. */
-export function money(x, currency = 'EUR', digits = 2) {
+export function money(x, currency = 'EUR', digits = 2, locale = 'en-US') {
   if (x == null || !Number.isFinite(x)) return 'n/a';
   try {
-    return new Intl.NumberFormat('en-US', { style: 'currency', currency, minimumFractionDigits: digits, maximumFractionDigits: digits }).format(x);
+    return new Intl.NumberFormat(locale, { style: 'currency', currency, minimumFractionDigits: digits, maximumFractionDigits: digits }).format(x);
   } catch {
     return `${x.toFixed(digits)} ${currency}`;
   }

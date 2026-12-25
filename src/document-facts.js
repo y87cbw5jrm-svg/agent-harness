@@ -1,0 +1,543 @@
+/* The facts the project documents are filled with, each read from the record and said in the reader's
+   language: what the plan asks, the risks, how a test goes and how it ended. document-write.js puts them in
+   order. */
+import { ul, p, facts, table, tableNo, say, quoted } from './paper.js';
+import { wishesOf, thinSpots, risksOf, parseMetric } from './pve.js';
+import { GUARDRAIL } from './experiments.js';
+import { FRESH_DAYS } from './data.js';
+import { checkLaunch } from './rules.js';
+import { parseKit } from './ui.js';
+import { PIT_STOP } from './pitstop.js';
+import { KINDS, PHASES, stepWords, whenMade } from './document-words.js';
+import { cap, addDays, localDay } from './plain.js';
+import { OWNER } from './util.js';
+
+const DAY = 86400000;
+const sum = list => list.reduce((t, x) => t + x, 0);
+const iso = t => new Date(t).toISOString();
+/** In the middle of a sentence: the first letter small, but not of a name or an abbreviation. */
+export const lower = x => (/^(?:[A-Z][a-z’]|A )/.test(x) ? x[0].toLowerCase() + x.slice(1) : x);
+
+export class Facts {
+  /** s: speaks the reader's language (plain.js). hands: who builds what a test needs, the team itself, or the
+      owner with the team's texts. off: the kinds of documents the owner doesn't want. */
+  constructor(h, s, { hands = 'team', off = [] } = {}) {
+    Object.assign(this, { h, s, t: s.t, hands, off });
+    this.owner = s.t('The owner', 'De opdrachtgever');
+    this.team = s.t('The team', 'Het team');
+    this.system = s.t('The system', 'Het systeem');
+  }
+
+  question(kind) { return KINDS[kind][this.s.lang][1]; }
+
+  builder() { return this.hands === 'owner' ? this.owner : this.team; }
+
+  /* ---- the plan ---- */
+
+  /** What the plan promises. over: the project has ended, and whether it was delivered is another matter. */
+  offer(doc, over = false) {
+    const { t } = this, { deliverable, audience, outcome } = doc.deliver;
+    return [[over ? t('What it had to deliver', 'Wat het moest leveren') : t('What is delivered', 'Wat er geleverd wordt'), deliverable], [t('For whom', 'Voor wie'), audience],
+      [over ? t('What it had to bring', 'Wat het moest opleveren') : t('What it should bring', 'Wat het moet opleveren'), outcome]];
+  }
+
+  /** The most a plan lets the business spend in a day, or null. */
+  budgetOf(doc) {
+    const limits = ['requirements', 'constraints'].flatMap(k => doc[k]).map(x => x.metric).filter(m => m && m.name === 'daily_spend' && !m.per && String(m.op).startsWith('<')).map(m => m.value);
+    return limits.length ? Math.min(...limits) : null;
+  }
+
+  budget(limit) {
+    const { t, s } = this;
+    return limit == null ? t('No limit has been agreed yet', 'Er is nog geen grens afgesproken')
+      : limit === 0 ? t('Nothing: the business starts without spending money', 'Niets: het bedrijf begint zonder geld uit te geven')
+        : t(`At most ${s.money(limit)} a day, so at most ${s.money(limit * 7)} a week`, `Hoogstens ${s.money(limit)} per dag, dus hoogstens ${s.money(limit * 7)} per week`);
+  }
+
+  /** How many agents that budget pays for. */
+  seats(limit) {
+    const { perAgent, min, max } = this.h.policy().team;
+    return limit == null ? min : Math.min(max, Math.max(min, Math.floor(limit / perAgent + 1e-9)));
+  }
+
+  wishes(list) {
+    const { t } = this;
+    const weight = { high: t('Matters most', 'Weegt het zwaarst'), normal: t('Matters', 'Telt mee'), low: t('Nice to have', 'Mooi meegenomen') };
+    const known = w => (w.known === 'heard' ? t(`Customers said so: ${w.source}`, `Klanten zeiden het: ${w.source}`) : w.known === 'seen' ? t(`The numbers show it: ${w.source}`, `De cijfers laten het zien: ${w.source}`) : t('Still a guess', 'Nog een aanname'));
+    return list.length ? [
+      p(t(`Table ${tableNo('wishes')} gives what these people want, how much it matters to them and how that is known.`, `Tabel ${tableNo('wishes')} geeft wat deze mensen willen, hoe zwaar dat voor hen weegt en hoe dat bekend is.`)),
+      table('wishes', t('What people want', 'Wat mensen willen'), [t('Wish', 'Wens'), t('Weight', 'Gewicht'), t('How it is known', 'Hoe dat bekend is')], list.map(w => [w.who ? `${w.text}\n(${w.who})` : w.text, weight[w.importance], known(w)])),
+    ] : p(t('What these people want, in their own words, hasn’t been written down yet.', 'Wat deze mensen willen, in hun eigen woorden, is nog niet opgeschreven.'));
+  }
+
+  goals(doc) {
+    const { t } = this;
+    return doc.preferences.length ? [p(t('The project succeeds when this improves:', 'Het project slaagt als dit beter wordt:')), ul(doc.preferences.map(x => this.item(x, 'preferences')))] : null;
+  }
+
+  settled(doc) { return facts(doc.direction.map(d => [d.label || this.t('Decided', 'Besloten'), d.value])); }
+
+  /** An item of the plan with its number in words. */
+  item(x, section) {
+    const { s } = this;
+    return [x.text, x.metric && s.metric(x.metric, section), x.ui && this.kit(x.ui)].filter(Boolean).join('\n');
+  }
+
+  itemText(ref) { const f = this.h.pve.resolve(ref); return f && f.item ? f.item.text : ''; }
+
+  kit(ui) {
+    const { t, s } = this;
+    let k = null;
+    try { k = parseKit(ui); } catch { return ''; }
+    if (!k) return '';
+    return t(`Built with ${s.and(k.libraries)}${k.effects.length ? `. Effects from ${s.and(k.effects)}, at most ${k.maxEffects} on a page` : ''}`, `Gebouwd met ${s.and(k.libraries)}${k.effects.length ? `. Effecten van ${s.and(k.effects)}, hoogstens ${k.maxEffects} per pagina` : ''}`);
+  }
+
+  /** Where the plan itself still says too little. */
+  thin(doc) {
+    const { t, s } = this;
+    const text = ids => s.and(ids.map(id => wishesOf(doc).find(w => w.id === id)).filter(Boolean).map(w => quoted(w.text)));
+    return thinSpots(doc).map(x => ({
+      problem: () => t('Which problem it solves.', 'Welk probleem het oplost.'),
+      wishes: () => t('What the people it is for want, in their own words.', 'Wat de mensen voor wie het bedoeld is willen, in hun eigen woorden.'),
+      guess: () => t(`Whether people really want this: ${text(x.ids)}. No customer has said it, and no number shows it.`, `Of mensen dit echt willen: ${text(x.ids)}. Geen klant heeft het gezegd, en geen cijfer laat het zien.`),
+      unanswered: () => t(`How the plan answers this wish: ${text(x.ids)}.`, `Hoe het plan deze wens beantwoordt: ${text(x.ids)}.`),
+      no_origin: () => t(`Who asked for ${s.some(x.ids.length, 'one of the points|# of the points', '')} in the plan.`, `Wie om ${s.some(x.ids.length, '', 'een van de punten|# van de punten')} in het plan heeft gevraagd.`),
+    }[x.kind] || (() => ''))()).filter(Boolean);
+  }
+
+  /** What can go wrong and what is done about it: what the plan names itself, and then what follows from it. */
+  risks(doc, steps, limit) {
+    const { t, s } = this;
+    const guesses = wishesOf(doc).filter(w => w.known === 'guess'), tests = steps.steps.some(x => x.type === 'test'), stops = steps.steps.some(x => x.id === PIT_STOP);
+    const loose = doc.requirements.filter(x => !x.metric);
+    return [
+      ...risksOf(doc).map(r => [r.risk, r.measure || t('The team watches for it. The owner decides when it happens.', 'Het team let erop. De opdrachtgever beslist als het gebeurt.')]),
+      guesses.length ? [t(`People may not really want this: ${s.and(guesses.map(w => quoted(w.text)))}`, `Mensen willen dit misschien niet echt: ${s.and(guesses.map(w => quoted(w.text)))}`),
+        tests ? t('Ask a few customers first. The first test shows it with real people, before more is built.', 'Vraag het eerst aan een paar klanten. De eerste test laat het bij echte mensen zien, voordat er meer gebouwd wordt.') : t('Ask a few customers before more is made.', 'Vraag het aan een paar klanten voordat er meer gemaakt wordt.')] : null,
+      limit === 0 ? [t('Too few people come by, because nothing is spent on advertising', 'Er komen te weinig mensen langs, omdat er niets aan reclame wordt uitgegeven'), t('Go where these people are already. The progress report shows every week how many came.', 'Ga naar waar deze mensen al zijn. Het voortgangsrapport laat elke week zien hoeveel er kwamen.')]
+        : limit ? [t('More money goes out than comes in', 'Er gaat meer geld uit dan er binnenkomt'), t(`The team can’t go over ${s.money(limit)} a day. Every report shows what came in and what went out.`, `Het team kan niet boven ${s.money(limit)} per dag uitkomen. Elk rapport laat zien wat er binnenkwam en wat eruit ging.`)] : null,
+      tests ? [t('A test ends without an answer, because too few people came by', 'Een test eindigt zonder antwoord, omdat er te weinig mensen langskwamen'), t('The design report says beforehand how many people are needed. Without enough people nobody wins, and everything stays as it was.', 'Het ontwerprapport zegt vooraf hoeveel mensen er nodig zijn. Zonder genoeg mensen wint er niemand, en blijft alles zoals het was.')] : null,
+      [t('The numbers don’t come in, or don’t add up', 'De cijfers komen niet binnen, of kloppen niet'), t('Nothing is decided on old or missing numbers. The progress report names the source that is late.', 'Er wordt niets beslist op oude of ontbrekende cijfers. Het voortgangsrapport noemt de bron die achterloopt.')],
+      loose.length ? [t(`No number shows it when this goes wrong: ${s.and(loose.slice(0, 3).map(x => quoted(x.text)))}`, `Geen cijfer laat het zien als dit misgaat: ${s.and(loose.slice(0, 3).map(x => quoted(x.text)))}`),
+        stops ? t('Someone checks it on every task, and again at the pit stop.', 'Iemand controleert het bij elke taak, en opnieuw bij de pitstop.') : t('Someone checks it on every task.', 'Iemand controleert het bij elke taak.')] : null,
+    ].filter(Boolean);
+  }
+
+  /* ---- the steps, the phases and the people ---- */
+
+  step(x) { return stepWords(x, this.s.lang); }
+
+  /** The step something was made in, also when the owner has unplugged it since. */
+  stepOf(made) { return this.step(this.h.workflow.known(made.step) || { id: made.step, name: made.name }); }
+
+  often(x, tests) {
+    const { t } = this;
+    if (x.type === 'growth') return t('All the time', 'Doorlopend');
+    if (x.type !== 'make') return tests ? t('In every round', 'In elke ronde') : t('Once', 'Eén keer');
+    return { once: t('Once', 'Eén keer'), round: t('After every test', 'Na elke test'), week: t('Every week', 'Elke week') }[x.repeat] || t('Once', 'Eén keer');
+  }
+
+  /** Where the owner decides, in this workflow. */
+  decides(steps) {
+    const { t } = this;
+    return [
+      steps.steps.some(x => x.ask && x.id !== PIT_STOP) ? t('on what customers will read', 'over wat klanten te lezen krijgen') : '',
+      steps.steps.some(x => x.type === 'test') ? t('before a test starts', 'voordat een test begint') : '',
+      steps.steps.some(x => x.id === PIT_STOP) ? t('at every pit stop', 'bij elke pitstop') : '',
+      t('on every change to this plan', 'over elke wijziging in dit plan'),
+    ].filter(Boolean);
+  }
+
+  /** The kinds of documents this project gets. */
+  kinds(steps) {
+    const tests = steps.steps.some(x => x.type === 'test'), stops = steps.steps.some(x => x.id === PIT_STOP);
+    return Object.keys(KINDS).filter(k => !this.off.includes(k) && (tests || !['launch', 'test'].includes(k)) && (stops || k !== 'evaluation'));
+  }
+
+  phase(n) { return `${n}. ${PHASES[n - 1][this.s.lang]}`; }
+
+  papers(steps) {
+    const tests = steps.steps.some(x => x.type === 'test');
+    return this.kinds(steps).map(k => [this.phase(KINDS[k].phase), KINDS[k][this.s.lang][0], cap(whenMade(k, this.s.lang, tests))]);
+  }
+
+  phases(steps, tests, stops) {
+    const { t, s } = this;
+    const before = steps.order.filter(x => x.type !== 'test' && x.repeat !== 'round').map(x => lower(this.step(x).name));
+    const first = before.length ? t(`First: ${s.and(before)}.`, `Eerst: ${s.and(before)}.`) : '';
+    return [
+      [t('The idea becomes a proposal', 'Het idee wordt een voorstel'), t('The owner decides to work it out', 'De opdrachtgever besluit het uit te werken')],
+      [t('The proposal becomes this plan', 'Het voorstel wordt dit plan'), t('The owner agrees to the plan', 'De opdrachtgever gaat akkoord met het plan')],
+      tests ? [first ? `${first} ${t('Then the team designs a test', 'Daarna ontwerpt het team een test')}` : t('The team designs a test', 'Het team ontwerpt een test'), t('The team has picked a design in a meeting', 'Het team heeft in een vergadering een ontwerp gekozen')] : [first || t('The team does its steps', 'Het team doet zijn stappen'), t('Every step has been done once', 'Elke stap is één keer gedaan')],
+      tests ? [t('What the test needs is made ready', 'Wat de test nodig heeft, wordt klaargezet'), t('The owner says yes to the start', 'De opdrachtgever zegt ja tegen de start')] : [t('What was made is put into use', 'Wat er gemaakt is, wordt in gebruik genomen'), t('Customers can see it', 'Klanten kunnen het zien')],
+      [tests ? t('Real people see the versions, and the numbers come in', 'Echte mensen zien de versies, en de cijfers komen binnen') : t('The work repeats every week, and the numbers come in', 'Het werk herhaalt zich elke week, en de cijfers komen binnen'),
+        stops ? t('The owner decides at the pit stop: go on, change the plan or stop', 'De opdrachtgever beslist bij de pitstop: doorgaan, het plan wijzigen of stoppen') : tests ? t('The numbers show which version stays', 'De cijfers laten zien welke versie blijft') : t('The owner ends the project', 'De opdrachtgever beëindigt het project')],
+      [t('The result is held against this plan, and what is left is handed over', 'Het resultaat wordt naast dit plan gelegd, en wat er nog ligt wordt overgedragen'), t('The owner closes the project', 'De opdrachtgever sluit het project af')],
+    ].map((row, i) => [this.phase(i + 1), ...row]);
+  }
+
+  people(steps) {
+    const { t, s, h } = this;
+    const team = h.activeAgents(), outside = team.filter(a => a.outside), size = team.length || this.seats(this.budgetOf(h.pve.root()));
+    return [
+      [this.owner, t(`Is the client: agrees to the plan, makes sure the real numbers come in, and decides ${s.and(this.decides(steps))}.`, `Is de opdrachtgever: gaat akkoord met het plan, zorgt dat de echte cijfers binnenkomen, en beslist ${s.and(this.decides(steps))}.`)
+        .replace('Is de opdrachtgever: gaat', 'Gaat')],
+      [t(`The team, ${s.some(size, '# AI agent|# AI agents', '')}`, `Het team, ${s.some(size, '', '# AI-agent|# AI-agents')}`), t('Does the work and decides together. Nobody leads: the whole team is responsible for everything.', 'Doet het werk en beslist samen. Niemand heeft de leiding: het hele team is overal verantwoordelijk voor.')],
+      outside.length ? [s.and(outside.map(a => a.name || a.id)), t('On the team, brought in by the owner from outside. Has the same vote as the others.', 'In het team, door de opdrachtgever van buiten ingebracht. Heeft dezelfde stem als de anderen.')] : null,
+      [this.system, t('Guards the limits and the way of working, keeps the record, and makes these documents.', 'Bewaakt de grenzen en de manier van werken, houdt alles bij, en maakt deze documenten.')],
+    ];
+  }
+
+  /** What the team may do without asking. */
+  room() {
+    const { t, s } = this;
+    const { limits } = this.h.autonomy.team();
+    const may = [limits.dailySpend > 0 ? t(`spend up to ${s.money(limits.dailySpend)} a day`, `tot ${s.money(limits.dailySpend)} per dag uitgeven`) : '', limits.launchAlone ? t('start a test', 'een test starten') : ''].filter(Boolean);
+    return may.length ? t(`By itself the team may ${s.and(may)}. Everything else waits for the owner.`, `Het team mag zelf ${s.and(may)}. Al het andere wacht op de opdrachtgever.`)
+      : t('The team has no room of its own yet: the owner says yes before money is spent or a test starts. It gets more room when its forecasts turn out right.', 'Het team heeft nog geen eigen ruimte: de opdrachtgever zegt ja voordat er geld wordt uitgegeven of een test begint. Het krijgt meer ruimte als zijn voorspellingen uitkomen.');
+  }
+
+  /* ---- a test ---- */
+
+  /** What the meeting that chose a test design thought of it, or null when the owner made it. */
+  meeting(exp) {
+    const met = this.h.meeting.madeIt('experiment', exp.id);
+    if (!met) return null;
+    const drafts = this.h.meeting.view(OWNER, met.id).drafts || [];
+    return { drafts: Math.max(1, drafts.length), chance: met.decision.chance == null ? null : Math.round(met.decision.chance * 100) };
+  }
+
+  /** 8.05 paying customers for every 100 trials. */
+  per100(rate, m) {
+    const { t, s } = this;
+    return t(`${s.num(rate)} ${s.name(m.name)} for every 100 ${s.name(m.per || 'exposures')}`, `${s.num(rate)} ${s.name(m.name)} op elke 100 ${s.name(m.per || 'exposures')}`);
+  }
+
+  /** What was counted for every version of a test, also when it ended without an answer: [{ version, units, events }]. */
+  counted(exp) {
+    const loaded = this.h.experiments.load(exp.id), m = exp.objective.metric;
+    return exp.variants.map(v => ({ version: v.id, units: this.h.experiments.units(loaded, v.id), events: loaded.data[v.id].counts[m.name] || 0 }));
+  }
+
+  /** How long a test takes: 18 days, or with the days people need before they count. */
+  days(d) {
+    const { t, s } = this;
+    return d.wait ? t(`${s.count(d.days, 'day|days', '')} plus ${s.count(d.wait, 'day|days', '')} in which the last people can still decide`, `${s.count(d.days, '', 'dag|dagen')} plus ${s.count(d.wait, '', 'dag|dagen')} waarin de laatste mensen nog kunnen beslissen`) : s.count(d.days, 'day|days', 'dag|dagen');
+  }
+
+  /** After how many days a test ends in any case. */
+  lastDay(d) { return Math.max(d.days, d.maxDays) + (d.wait || 0) + GUARDRAIL.graceDays; }
+
+  kits(exp) {
+    return this.h.pve.uiKits(exp.pve).map(k => [k.text, this.kit(k.kit)].filter(Boolean).join('\n'));
+  }
+
+  sourceName(x) {
+    const { t } = this;
+    return { payments: t('the payment records', 'de betaalgegevens'), analytics: t('the website numbers', 'de websitecijfers'), ads: t('the ad account', 'het advertentieaccount'), costs: t('the costs', 'de kosten') }[x.kind] || t(`the source ${x.id}`, `de bron ${x.id}`);
+  }
+
+  /** The numbers a test can't do without, each with the sources that give it. */
+  numbersFor(exp) {
+    const { t } = this;
+    const active = this.h.data.sources().filter(x => x.status === 'active');
+    const from = list => [...new Set(list.map(x => this.sourceName(x)))];
+    return [
+      ...this.h.experiments.metricsNeeded(exp).map(m => ({ name: this.s.name(m), sources: from(active.filter(x => x.provides.includes(m))) })),
+      ...(this.h.policy().requireProfit ? [{ name: t('payments', 'betalingen'), sources: from(active.filter(x => x.kind === 'payments')) }] : []),
+    ].filter((x, i, all) => all.findIndex(y => y.name === x.name) === i);
+  }
+
+  /** Why the owner decides on a start. */
+  reasons(exp, launch) {
+    const { t, h } = this;
+    if (launch.by === OWNER) return [];
+    const { approvals } = checkLaunch(launch.details || {}, { policy: h.policy(), kits: h.pve.uiKits(exp.pve) });
+    const { limits } = h.autonomy.team();
+    const has = code => approvals.some(a => a.code === code);
+    return [
+      limits.launchAlone ? '' : t('The team doesn’t have the experience yet to start a test by itself.', 'Het team heeft nog niet de ervaring om zelf een test te starten.'),
+      launch.dailySpend > limits.dailySpend ? t('It costs more a day than the team may spend by itself.', 'Hij kost meer per dag dan het team zelf mag uitgeven.') : '',
+      has('urgency_claim') ? t('A text names a deadline or a limited stock. The owner confirms that it is true.', 'Een tekst noemt een einddatum of een beperkte voorraad. De opdrachtgever bevestigt dat het waar is.') : '',
+      has('price_difference') ? t('The versions show different prices.', 'De versies laten verschillende prijzen zien.') : '',
+      has('minors') ? t('Minors may get to see it.', 'Minderjarigen kunnen het te zien krijgen.') : '',
+    ].filter(Boolean);
+  }
+
+  /** How a test ended: { title, answer, why, next, finding, actions, at }. The answer opens with yes, no or
+      unknown, and a colon. */
+  outcome(exp) {
+    const { t, s } = this;
+    const r = exp.result, m = exp.objective.metric, per = s.name(m.per || 'exposures');
+    const name = id => quoted(exp.variants.find(v => v.id === id).name);
+    const others = exp.variants.length > 2;
+    const back = [this.builder(), t('Shows everyone the current version again', 'Laat iedereen weer de huidige versie zien'), t('Now', 'Nu')];
+    const stays = t('Everything stays as it was', 'Alles blijft zoals het was');
+    if (!r) {
+      const safe = exp.stop && exp.stop.by !== OWNER, at = (exp.stop && exp.stop.at) || this.h.now();
+      if (!safe) {
+        const said = exp.stop && !/^(Stopped|Dropped) by the owner\.$/.test(exp.stop.reason) ? exp.stop.reason : '';
+        return { at, open: true, title: t('Stopped by the owner', 'Gestopt door de opdrachtgever'), answer: t('Unknown: the owner stopped the test before it was done', 'Onbekend: de opdrachtgever stopte de test voordat hij klaar was'), why: [said ? t(`The reason: ${said}`, `De reden: ${said}`) : ''].filter(Boolean), next: stays, actions: [back, [this.team, t('Decides what to test next', 'Beslist wat het hierna test'), t('In its next meeting', 'In de volgende vergadering')]] };
+      }
+      const g = exp.guardrails.find(x => x.ref === exp.stop.guardrail), v = exp.stop.variant, seen = /: ([\d.]+)% measured.* against ([\d.]+|n\/a)/.exec(exp.stop.reason);
+      return {
+        at, title: t('Stopped: a limit was broken', 'Gestopt: een grens werd overschreden'), answer: t(`No: ${name(v)} broke a limit of the plan, so the system stopped the test`, `Nee: ${name(v)} overschreed een grens van het plan, dus stopte het systeem de test`),
+        why: [g ? t(`The limit was ${quoted(s.metric(g.metric))}`, `De grens was ${quoted(s.metric(g.metric))}`) : '', seen ? t(`${name(v)} came to ${s.num(Number(seen[1]))} of every 100${Number(seen[2]) >= 0 ? `, the current version to ${s.num(Number(seen[2]))}` : ''}`, `${name(v)} kwam uit op ${s.num(Number(seen[1]))} van elke 100${Number(seen[2]) >= 0 ? `, de huidige versie op ${s.num(Number(seen[2]))}` : ''}`) : ''].filter(Boolean),
+        next: stays, actions: [back, [this.team, t('Finds out how that came about', 'Zoekt uit hoe dat kwam'), t('Before the next test', 'Voor de volgende test')]],
+      };
+    }
+    const at = r.decidedAt;
+    const rates = c => t(`${this.per100(c.rate, m)}, against ${s.num(c.control)} now`, `${this.per100(c.rate, m)}, tegen ${s.num(c.control)} nu`);
+    const money = r.profit ? new Map(r.profit.map(x => [x.version, x.perUnit * 100])) : null;
+    if (r.undecided) {
+      return {
+        at, open: true, title: t('No answer', 'Geen antwoord'), answer: t('Unknown: the test gave no answer', 'Onbekend: de test gaf geen antwoord'), why: [this.noAnswer(exp, r.reason)], next: stays, finding: t('What was counted, without a verdict', 'Wat er geteld is, zonder oordeel'),
+        actions: [[this.owner, t('Looks at why the numbers weren’t enough, together with the team', 'Kijkt samen met het team waarom de cijfers niet genoeg waren'), t('This week', 'Deze week')], [this.team, t('Designs a test that fits the number of people who come by', 'Ontwerpt een test die past bij het aantal mensen dat langskomt'), t('In its next meeting', 'In de volgende vergadering')]],
+      };
+    }
+    const top = r.comparisons.find(c => c.version === r.winner);
+    if (top) {
+      return {
+        at, won: r.winner, title: t(`${name(r.winner)} wins`, `${name(r.winner)} wint`), answer: t(`Yes: ${name(r.winner)} does better than the current version`, `Ja: ${name(r.winner)} doet het beter dan de huidige versie`),
+        why: [t(`${name(r.winner)} has ${rates(top)}`, `${name(r.winner)} heeft ${rates(top)}`), money ? t(`The profit is ${s.money(money.get(r.winner))} for every 100 ${per}, against ${s.money(money.get(exp.variants[0].id))}`, `De winst is ${s.money(money.get(r.winner))} per 100 ${per}, tegen ${s.money(money.get(exp.variants[0].id))}`) : ''].filter(Boolean),
+        next: t(`The advice: show ${name(r.winner)} to everyone from now on`, `Het advies: laat ${name(r.winner)} voortaan aan iedereen zien`), finding: t(`${name(r.winner)} does better`, `${name(r.winner)} doet het beter`),
+        actions: [[this.builder(), t(`Shows everyone ${name(r.winner)}`, `Laat iedereen ${name(r.winner)} zien`), t('Now', 'Nu')], [this.team, t('Builds on it, and designs the next test', 'Bouwt erop voort, en ontwerpt de volgende test'), t('In its next meeting', 'In de volgende vergadering')]],
+      };
+    }
+    const why = r.comparisons.map(c => {
+      const one = others ? name(c.version) : t('The new version', 'De nieuwe versie');
+      if (c.significant && c.better && !c.guardrailsOk) return t(`${one} did better (${rates(c)}), but broke a limit of the plan`, `${one} deed het beter (${rates(c)}), maar overschreed een grens van het plan`);
+      if (c.significant && c.better && c.profitOk === false) return t(`${one} did better (${rates(c)}), but earned less`, `${one} deed het beter (${rates(c)}), maar leverde minder op`);
+      if (c.significant) return t(`${one} did worse: ${rates(c)}`, `${one} deed het slechter: ${rates(c)}`);
+      return t(`${one} made no clear difference: ${rates(c)}`, `${one} maakte geen duidelijk verschil: ${rates(c)}`);
+    });
+    return {
+      at, title: t('No version wins', 'Geen versie wint'), answer: others ? t('No: none of the new versions does better than the current one', 'Nee: geen van de nieuwe versies doet het beter dan de huidige') : t('No: the new version doesn’t do better than the current one', 'Nee: de nieuwe versie doet het niet beter dan de huidige'), why, next: stays,
+      finding: r.comparisons.some(c => c.significant && c.better) ? t('Better numbers, but not within the plan', 'Betere cijfers, maar niet binnen het plan') : r.comparisons.every(c => c.significant) ? (others ? t('The new versions do worse', 'De nieuwe versies doen het slechter') : t('The new version does worse', 'De nieuwe versie doet het slechter')) : t('No clear difference', 'Geen duidelijk verschil'),
+      actions: [back, [this.team, t('Tests another explanation', 'Test een andere verklaring'), t('In its next meeting', 'In de volgende vergadering')]],
+    };
+  }
+
+  /** Why a test gave no answer. The harness keeps the reason as a sentence in English. */
+  noAnswer(exp, reason) {
+    const { t, s } = this;
+    const names = list => s.and(list.split(/, | and /).map(x => s.name(x.trim())));
+    const m = re => re.exec(reason);
+    let x;
+    if ((x = m(/wasn’t reached within (\d+) days/))) return t(`Too few people came by within ${x[1]} days`, `Er kwamen binnen ${x[1]} dagen te weinig mensen langs`);
+    if ((x = m(/^Up-to-date data from .+ within (\d+) days/))) return t(`The last numbers didn’t come in within ${x[1]} days`, `De laatste cijfers kwamen niet binnen in ${x[1]} dagen`);
+    if (m(/^The data doesn’t add up/)) return t('The numbers don’t add up, so they can’t be trusted', 'De cijfers kloppen niet met elkaar, dus zijn ze niet te vertrouwen');
+    if ((x = m(/^No active source measured (.+?) during the test/))) return t(`Nobody counted ${names(x[1])} during the test`, `Niemand telde ${names(x[1])} tijdens de test`);
+    if (m(/^No money from units/)) return t('No money from the test came in, so nobody can say what it does to the profit', 'Er kwam geen geld uit de test binnen, dus niemand kan zeggen wat hij met de winst doet');
+    if (m(/wasn’t measured, so a binding limit/)) return t('A new version did better, but nobody measured whether it stayed within the limits of the plan', 'Een nieuwe versie deed het beter, maar niemand heeft gemeten of die binnen de grenzen van het plan bleef');
+    return t('The numbers weren’t enough for an answer', 'De cijfers waren niet genoeg voor een antwoord');
+  }
+
+  /* ---- how it goes: one row for each of the five things a project is steered on ---- */
+
+  /** How long a running test has run, in days, without the days it was paused. */
+  ran(exp) { return (Date.parse(this.h.now()) - Date.parse(exp.startedAt) - (exp.pausedMs || 0)) / DAY; }
+
+  timeRow(exp) {
+    const { t, s } = this;
+    const d = exp.design, wait = d.wait || 0, got = this.h.experiments.progress(this.h.experiments.load(exp.id));
+    const total = sum(got.map(x => x.units)), all = d.perVariant * got.length, ran = this.ran(exp), counting = ran - wait;
+    const start = localDay(iso(Date.parse(exp.startedAt) + (exp.pausedMs || 0)));
+    const due = addDays(start, d.days + wait), last = addDays(start, this.lastDay(d)), per = s.name(exp.objective.metric.per || 'exposures');
+    const slow = Math.min(...got.map(x => x.units)), end = slow > 0 && counting > 0 ? Math.ceil(d.perVariant / (slow / counting)) + wait : null;
+    const row = { name: t('Time', 'Tijd'), plan: t(`${s.num(all)} ${per} by ${s.date(due)}`, `${s.num(all)} ${per} op ${s.date(due)}`) };
+    const now = t(`${s.num(total)} counted, ${s.num(Math.floor((total / all) * 100))}% of the plan`, `${s.num(total)} geteld, ${s.num(Math.floor((total / all) * 100))}% van het plan`);
+    if (slow >= d.perVariant) return { ...row, now, verdict: t('Enough people', 'Genoeg mensen'), tone: 'good', core: t('Enough people have been counted: the test ends as soon as the last numbers are in', 'Er zijn genoeg mensen geteld: de test eindigt zodra de laatste cijfers binnen zijn') };
+    if (counting <= 0) return { ...row, now, verdict: t('Too early to tell', 'Nog te vroeg'), tone: 'good', core: wait ? t(`People get ${s.count(wait, 'day|days', '')} to decide, so the counting starts on ${s.date(addDays(start, wait))}`, `Mensen krijgen ${s.count(wait, '', 'dag|dagen')} om te beslissen, dus het tellen begint op ${s.date(addDays(start, wait))}`) : t('It is too early to say when the test is done', 'Het is te vroeg om te zeggen wanneer de test klaar is') };
+    if (end == null) {
+      return { ...row, now, verdict: t('No numbers', 'Geen cijfers'), tone: 'bad', core: t('Not every version has been counted yet', 'Nog niet elke versie is geteld'),
+        about: t(`After ${s.count(Math.floor(ran), 'day|days', '')} there still isn’t a number for every version. Without numbers the test ends on ${s.date(last)} without an answer.`, `Na ${s.count(Math.floor(ran), '', 'dag|dagen')} is er nog niet voor elke versie een cijfer. Zonder cijfers eindigt de test op ${s.date(last)} zonder antwoord.`),
+        ask: [this.owner, t('Checks whether every version is online and is being counted', 'Controleert of elke versie online staat en geteld wordt'), t('Today', 'Vandaag')] };
+    }
+    const done = addDays(start, end);
+    if (done <= addDays(due, 1)) return { ...row, now, verdict: t('On track', 'Op schema'), tone: 'good', core: t(`At this pace it is done around ${s.date(done)}, as planned`, `In dit tempo is hij rond ${s.date(done)} klaar, zoals gepland`) };
+    if (done <= last) return { ...row, now, verdict: t('Slower than planned', 'Langzamer dan gepland'), tone: 'watch', core: t(`Fewer people come by than expected: at this pace it is done around ${s.date(done)}`, `Er komen minder mensen langs dan verwacht: in dit tempo is hij rond ${s.date(done)} klaar`), about: t(`The test runs longer than planned, until about ${s.date(done)}. It may run until ${s.date(last)}, so nothing has to change.`, `De test loopt langer dan gepland, tot ongeveer ${s.date(done)}. Hij mag tot ${s.date(last)} lopen, dus er hoeft niets te veranderen.`) };
+    return { ...row, now, verdict: t('Won’t make it in time', 'Haalt het niet op tijd'), tone: 'bad', core: t(`At this pace there aren’t enough people before ${s.date(last)}`, `In dit tempo zijn er voor ${s.date(last)} niet genoeg mensen`),
+      about: t(`At this pace the test ends on ${s.date(last)} without an answer. More visitors help. Changing the test halfway doesn’t: then the numbers can’t be compared any more.`, `In dit tempo eindigt de test op ${s.date(last)} zonder antwoord. Meer bezoekers helpen. De test halverwege veranderen niet: dan zijn de cijfers niet meer te vergelijken.`),
+      ask: [this.owner, t('Decides: bring in more people, or let the test run out', 'Beslist: meer mensen aantrekken, of de test laten aflopen'), t('This week', 'Deze week')] };
+  }
+
+  /** Whether a test is still in the days people get before they count: then nothing has to be in yet. */
+  early(exp) { return !!exp && this.ran(exp) < (exp.design.wait || 0); }
+
+  /** The time of a workflow without a test: week after week. */
+  weekRow(week, since) {
+    const { t, s } = this;
+    return { name: t('Time', 'Tijd'), plan: t('Every week, without an end date', 'Elke week, zonder einddatum'), now: t(`Week ${week}, since ${s.date(since)}`, `Week ${week}, sinds ${s.date(since)}`), verdict: t('On track', 'Op schema'), tone: 'good' };
+  }
+
+  /** Money as agreed and as spent. What a launch agrees on is extra, for this test alone. Ads can only be held
+      against it when the ad account marks them with the test, or when there were none before the test: the ads
+      of the business itself fall under the limit of the plan. */
+  moneyRow(exp, since) {
+    const { t, s, h } = this;
+    const from = exp ? exp.startedAt : since, all = this.budgetOf(h.pve.root()), own = exp ? (exp.launch && exp.launch.dailySpend) || 0 : null;
+    const days = Math.max(1, Math.ceil((Date.parse(h.now()) - Date.parse(from)) / DAY));
+    const rows = h.store.money(from, iso(Date.parse(h.now()) + 1)), came = sum(rows.filter(r => r.total > 0).map(r => r.total)), went = Math.abs(sum(rows.filter(r => r.total < 0).map(r => r.total)));
+    const sources = h.data.sources().filter(x => x.status === 'active'), measured = sources.some(x => x.kind === 'payments' && x.lastImport);
+    const ads = sources.filter(x => x.kind === 'ads' && x.dataTo), paid = ads.flatMap(x => h.store.observations(x.id)).filter(r => r.currency && r.value < 0), cost = list => sum(list.map(r => -r.value));
+    const now = paid.filter(r => r.at >= from), marked = exp ? now.filter(r => r.experiment === exp.id) : [], spent = cost(now);
+    const extra = marked.length ? cost(marked) : own && !paid.some(r => r.at < from && Date.parse(r.at) >= Date.parse(from) - 28 * DAY) ? spent : null;
+    const most = limit => t(`at most ${s.money(limit)} a day, so ${s.money(limit * days)} by now`, `hoogstens ${s.money(limit)} per dag, dus tot nu toe ${s.money(limit * days)}`);
+    const row = {
+      name: t('Money', 'Geld'),
+      plan: !exp ? (all == null ? t('No limit agreed', 'Geen grens afgesproken') : cap(most(all)))
+        : [own ? t(`For this test ${most(own)}`, `Voor deze test ${most(own)}`) : t('Nothing extra for this test', 'Niets extra’s voor deze test'), all == null ? '' : t(`All ads together: ${most(all)}`, `Alle advertenties samen: ${most(all)}`)].filter(Boolean).join('\n'),
+      now: measured ? t(`${s.money(came)} came in, ${s.money(went)} went out${!spent ? '' : spent > went - 0.005 ? ', all of it for ads' : `, ${s.money(spent)} of it for ads`}`, `${s.money(came)} erin, ${s.money(went)} eruit${!spent ? '' : spent > went - 0.005 ? ', alles aan advertenties' : `, waarvan ${s.money(spent)} aan advertenties`}`) : t('Not measured yet', 'Nog niet gemeten'),
+    };
+    if (!measured && this.early(exp)) return { ...row, verdict: t('Too early to tell', 'Nog te vroeg'), tone: 'good' };
+    if (!measured) return { ...row, verdict: t('Unknown', 'Onbekend'), tone: 'watch', about: t('Nobody has handed in payments yet, so the profit is unknown. Without them the project can’t show whether it pays.', 'Niemand heeft nog betalingen aangeleverd, dus de winst is onbekend. Zonder die cijfers kan het project niet laten zien of het loont.'), ...(sources.some(x => x.kind === 'payments') ? {} : { ask: [this.owner, t('Hands in the payments', 'Levert de betalingen aan'), t('This week', 'Deze week')] }) };
+    const over = all != null && spent > all * days + 0.005 ? t(`The ad account spent ${s.money(spent)}, and ${s.money(all * days)} was agreed.`, `Het advertentieaccount gaf ${s.money(spent)} uit, en ${s.money(all * days)} was afgesproken.`)
+      : extra != null && extra > own * days + 0.005 ? t(`The ads for this test cost ${s.money(extra)}, and ${s.money(own * days)} was agreed.`, `De advertenties voor deze test kostten ${s.money(extra)}, en ${s.money(own * days)} was afgesproken.`) : '';
+    if (over) return { ...row, verdict: t('Over the limit', 'Boven de grens'), tone: 'bad', core: t('More was spent than agreed', 'Er is meer uitgegeven dan afgesproken'), about: over, ask: [this.owner, t('Lowers the limit in the ad account', 'Verlaagt de grens in het advertentieaccount'), t('Today', 'Vandaag')] };
+    if ((exp ? own : all) && !ads.length) return { ...row, verdict: t('Income known, spending not', 'Inkomsten bekend, uitgaven niet'), tone: 'watch', about: t('No ad account is connected, so nobody sees what is really spent.', 'Er is geen advertentieaccount gekoppeld, dus niemand ziet wat er echt wordt uitgegeven.') };
+    return { ...row, verdict: t('Within the limit', 'Binnen de grens'), tone: 'good' };
+  }
+
+  /** The limits of a running test, over all versions together. */
+  qualityRow(exp) {
+    const { t, s, h } = this;
+    const loaded = h.experiments.load(exp.id);
+    const row = { name: t('Quality', 'Kwaliteit'), plan: exp.guardrails.map(g => s.metric(g.metric)).join('\n') || t('No limit for this test', 'Geen grens voor deze test') };
+    if (!exp.guardrails.length) return { ...row, now: '–', verdict: '–', tone: 'good' };
+    const seen = exp.guardrails.map(g => {
+      const each = exp.variants.map(v => h.experiments.guardRate(loaded, v.id, g)), n = sum(each.map(x => x.n)), x = sum(each.map(y => y.x));
+      const rate = n ? x / n : null, ok = rate == null ? null : { '<=': rate <= g.metric.value, '<': rate < g.metric.value, '>=': rate >= g.metric.value, '>': rate > g.metric.value, '=': rate === g.metric.value }[g.metric.op];
+      return { g, n, rate, state: !each.every(y => y.measured) || rate == null ? 'unknown' : ok ? 'holds' : n < GUARDRAIL.min ? 'few' : 'over' };
+    });
+    const now = seen.map(x => (x.state === 'unknown' ? t('Not measured yet', 'Nog niet gemeten') : t(`${s.num(x.rate * 100)} of every 100`, `${s.num(x.rate * 100)} van elke 100`))).join('\n');
+    const over = seen.filter(x => x.state === 'over'), dark = seen.filter(x => x.state === 'unknown'), few = seen.filter(x => x.state === 'few');
+    if (over.length) return { ...row, now, verdict: t('Over the limit', 'Boven de grens'), tone: 'bad', core: t('A limit of the plan is broken, over all versions together', 'Een grens van het plan is overschreden, over alle versies samen'), about: t(`Over all versions together the numbers go over a limit (${over.map(x => lower(s.metric(x.g.metric))).join('; ')}). The system stops the test as soon as it is clear that a new version causes it.`, `Over alle versies samen gaan de cijfers over een grens heen (${over.map(x => lower(s.metric(x.g.metric))).join('; ')}). Het systeem stopt de test zodra duidelijk is dat een nieuwe versie het veroorzaakt.`), ask: [this.owner, t('Looks at whether customers are being hurt by it, and stops the test if they are', 'Kijkt of klanten er last van hebben, en stopt de test als dat zo is'), t('Today', 'Vandaag')] };
+    if (dark.length && this.early(exp)) return { ...row, now, verdict: t('Too early to tell', 'Nog te vroeg'), tone: 'good' };
+    if (dark.length) return { ...row, now, verdict: t('Not known yet', 'Nog onbekend'), tone: 'watch', about: t(`Nobody has counted yet whether the versions stay within the plan (${dark.map(x => lower(s.metric(x.g.metric))).join('; ')}).`, `Nog niemand heeft geteld of de versies binnen het plan blijven (${dark.map(x => lower(s.metric(x.g.metric))).join('; ')}).`) };
+    return { ...row, now, verdict: few.length ? t('Too few people to tell', 'Te weinig mensen om het te zeggen') : t('Within the limit', 'Binnen de grens'), tone: 'good' };
+  }
+
+  /** The plan next to the numbers, where no test runs. */
+  planRow() {
+    const { t, s } = this;
+    const all = this.h.pitstop.numbers(), bad = all.filter(x => ['broken', 'worse'].includes(x.state)), known = all.filter(x => x.state !== 'unknown');
+    const row = { name: t('Quality', 'Kwaliteit'), plan: t(`${s.some(all.length, '# requirement, limit or goal|# requirements, limits and goals', '')}`, `${s.some(all.length, '', '# eis, grens of doel|# eisen, grenzen en doelen')}`), now: t(`${s.num(known.length)} known, ${s.num(bad.length)} not good`, `${s.num(known.length)} bekend, ${s.num(bad.length)} niet goed`) };
+    return bad.length ? { ...row, verdict: t('Not everything holds', 'Niet alles klopt'), tone: 'bad', core: t('Not everything in the plan holds', 'Niet alles in het plan klopt'), about: t(`This doesn’t hold: ${s.and(bad.map(x => quoted(x.text)))}.`, `Dit klopt niet: ${s.and(bad.map(x => quoted(x.text)))}.`), ask: [this.owner, t('Decides with the team what to do about it', 'Beslist met het team wat eraan te doen is'), t('This week', 'Deze week')] }
+      : { ...row, verdict: t('Nothing goes wrong', 'Er gaat niets mis'), tone: 'good' };
+  }
+
+  numbersRow(exp) {
+    const { t, s, h } = this;
+    const needed = exp ? new Set(h.experiments.metricsNeeded(exp)) : null;
+    const sources = h.data.sources().filter(x => x.status === 'active' && (!needed || x.kind === 'payments' || x.provides.some(m => needed.has(m))));
+    const row = { name: t('Information', 'Informatie'), plan: t(`New numbers at least every ${s.num(FRESH_DAYS)} days`, `Minstens elke ${s.num(FRESH_DAYS)} dagen nieuwe cijfers`) };
+    if (!sources.length) return { ...row, now: t('No source yet', 'Nog geen bron'), verdict: t('Missing', 'Ontbreekt'), tone: 'bad', core: t('No real numbers come in yet', 'Er komen nog geen echte cijfers binnen'), about: t('No source of real numbers is connected yet. Nothing can be decided without one.', 'Er is nog geen bron van echte cijfers gekoppeld. Zonder bron is er niets te beslissen.'), ask: [this.owner, t('Hands in the first numbers', 'Levert de eerste cijfers aan'), t('This week', 'Deze week')] };
+    const late = sources.filter(x => !x.fresh && (x.lastImport || !this.early(exp))), names = [...new Set(late.map(x => this.sourceName(x)))], many = names.length > 1 || late.some(x => ['payments', 'analytics', 'costs'].includes(x.kind));
+    const now = sources.map(x => `${cap(this.sourceName(x))}: ${x.lastImport ? s.date(x.lastImport) : t('nothing yet', 'nog niets')}`).join('\n');
+    return late.length ? { ...row, now, verdict: t('Too old', 'Te oud'), tone: 'bad', core: t('Not all numbers are up to date', 'Niet alle cijfers zijn bijgewerkt'), about: t(`${cap(s.and(names))} ${many ? 'are' : 'is'} behind. Nothing is decided on old numbers.`, `${cap(s.and(names))} ${many ? 'lopen' : 'loopt'} achter. Op oude cijfers wordt niets beslist.`), ask: [this.owner, t(`Brings ${s.and(names)} up to date`, `Werkt ${s.and(names)} bij`), t('Today', 'Vandaag')] }
+      : { ...row, now, verdict: sources.every(x => x.fresh) ? t('Up to date', 'Bijgewerkt') : t('Too early to tell', 'Nog te vroeg'), tone: 'good' };
+  }
+
+  tasksRow(exp) {
+    const { t, s, h } = this;
+    const open = h.tasks.list({ status: 'open' }).filter(x => !exp || x.experiment === exp.id), waits = h.approvals.list({ status: 'pending' }).length;
+    const row = { name: t('Organisation', 'Organisatie'), plan: exp ? t('Every task for this test done', 'Elke taak voor deze test gedaan') : t('Every task done', 'Elke taak gedaan'), now: open.length ? open.map(x => t(`Open: ${x.title}`, `Open: ${x.title}`)).join('\n') : t('Everything done', 'Alles gedaan') };
+    if (waits) row.ask = [this.owner, s.some(waits, 'Answers the question that waits for a yes or no|Answers the # questions that wait for a yes or no', 'Beantwoordt de vraag die op een ja of nee wacht|Beantwoordt de # vragen die op een ja of nee wachten'), t('This week', 'Deze week')];
+    return open.length ? { ...row, verdict: t('Something is open', 'Er staat nog iets open'), tone: 'watch', about: s.some(open.length, 'One task is still open. It doesn’t stop the work, but has to be reported as done.|# tasks are still open. They don’t stop the work, but have to be reported as done.', 'Eén taak staat nog open. Dat houdt het werk niet tegen, maar de taak moet wel worden afgemeld.|# taken staan nog open. Dat houdt het werk niet tegen, maar ze moeten wel worden afgemeld.') } : { ...row, verdict: t('Done', 'Gedaan'), tone: 'good' };
+  }
+
+  /* ---- how the plan stands ---- */
+
+  /** One item of the plan next to the numbers: { label, now }. */
+  stand(r) {
+    const { t, s } = this;
+    const label = {
+      holds: t('Holds', 'Klopt'), better: t('Getting better', 'Gaat vooruit'), guarded: t('Guarded', 'Wordt bewaakt'), broken: t('Doesn’t hold', 'Klopt niet'), worse: t('Getting worse', 'Gaat achteruit'),
+      close: t('Over the limit, but too few people to be sure', 'Boven de grens, maar te weinig mensen om het zeker te weten'), same: t('No clear change', 'Geen duidelijke verandering'), first: t('Measured', 'Gemeten'), unknown: t('Not known yet', 'Nog onbekend'),
+    }[r.state];
+    const m = r.metric ? parseMetric(r.metric, r.section) : null, what = m ? s.name(m.name) : '', per = m && r.n != null ? s.name(m.per || 'exposures') : '';
+    const rate = v => s.num(Math.round(v * 1000) / 10), worth = v => (r.money ? s.money(v) : `${s.num(v)} ${what}`);
+    const now = r.check ? t(`Checked on ${s.date(r.check.at)}: ${r.check.evidence}`, `Gecontroleerd op ${s.date(r.check.at)}: ${r.check.evidence}`)
+      : r.state === 'guarded' ? (r.by === 'budget' ? t('The team can’t go over it', 'Het team kan er niet overheen') : t('Nothing that is built differently can start', 'Wat anders gebouwd is, kan niet beginnen'))
+        : r.state === 'unknown' ? {
+          unmeasured: t(`Nobody counts ${s.name(r.missing || '')} yet`, `Niemand telt nog ${s.name(r.missing || '')}`), empty: t(`No ${s.name(r.missing || '')} counted yet`, `Nog geen ${s.name(r.missing || '')} geteld`), old: r.last ? t(`The last numbers are from ${s.date(r.last)}`, `De laatste cijfers zijn van ${s.date(r.last)}`) : '',
+          by_hand: t('The numbers can’t show this: someone has to look', 'De cijfers kunnen dit niet laten zien: iemand moet kijken'), unchecked: t('Nobody has checked it yet', 'Niemand heeft het nog gecontroleerd'), no_number: t('Nothing counts this', 'Niets telt dit'),
+        }[r.why]
+          : r.n != null ? `${t(`${rate(r.value)} ${what} for every 100 ${per}`, `${rate(r.value)} ${what} op elke 100 ${per}`)}${r.was != null ? t(`, against ${rate(r.was)} in the four weeks before`, `, tegen ${rate(r.was)} in de vier weken ervoor`) : ''}${r.few ? t(` (only ${s.num(r.n)} ${per} so far)`, ` (nog maar ${s.num(r.n)} ${per})`) : ''}`
+            : r.day ? t(`${worth(r.value)} on the most expensive day, ${s.date(r.day)}`, `${worth(r.value)} op de duurste dag, ${s.date(r.day)}`)
+              : `${t(`${worth(r.value)} in four weeks`, `${worth(r.value)} in vier weken`)}${r.was != null ? t(`, against ${worth(r.was)} in the four before`, `, tegen ${worth(r.was)} in de vier ervoor`) : ''}`;
+    return { label, now: cap(now || '') };
+  }
+
+  /** How many of the things a plan asks hold, don't hold, or can't be told: one sentence. */
+  tally(good, bad, rest) {
+    const { t, s } = this;
+    const all = good + bad + rest;
+    return t(`Of the ${s.some(all, 'one thing|# things', '')} the plan asks, ${s.and([good ? s.some(good, '# holds|# hold', '') : '', bad ? s.some(bad, '# doesn’t|# don’t', '') : '', rest ? `${s.num(rest)} can’t be told yet` : ''].filter(Boolean))}`,
+      `Van ${s.some(all, '', 'het ene punt|de # punten')} in het plan ${s.and([good ? s.some(good, '', 'klopt er #|kloppen er #') : '', bad ? s.some(bad, '', 'klopt er # niet|kloppen er # niet') : '', rest ? s.some(rest, '', 'is er # nog niet te beoordelen|zijn er # nog niet te beoordelen') : ''].filter(Boolean))}`);
+  }
+
+  /** All the money that came in and went out between two moments. */
+  whole(from, to) {
+    const rows = this.h.store.money(from, iso(Date.parse(to) + DAY)), came = sum(rows.filter(r => r.total > 0).map(r => r.total)), went = sum(rows.filter(r => r.total < 0).map(r => r.total));
+    return { measured: this.h.data.sources().some(x => x.kind === 'payments' && x.lastImport), in: came, out: went, profit: came + went };
+  }
+
+  /** Money in, money out and what is left of it. when: "in the last 28 days". */
+  profit(m, when) {
+    const { t, s } = this;
+    if (!m.measured) return t('Nobody measured the money, so the profit is unknown', 'Niemand heeft het geld gemeten, dus de winst is onbekend');
+    const left = m.profit < 0 ? t(`a loss of ${s.money(-m.profit)}`, `${s.money(-m.profit)} verlies`) : t(`${s.money(m.profit)} profit`, `${s.money(m.profit)} winst`);
+    return t(`${cap(when)} ${s.money(m.in)} came in and ${s.money(Math.abs(m.out))} went out: ${left}`, `${cap(when)} kwam er ${s.money(m.in)} binnen en ging er ${s.money(Math.abs(m.out))} uit: ${left}`);
+  }
+
+  /** The facts of a pit stop, a sentence each. */
+  moneyText(f) {
+    const { t, s } = this, m = f.money;
+    return say(this.profit(m, t(`in the last ${s.num(f.days)} days`, `in de laatste ${s.num(f.days)} dagen`)), m.measured && m.was != null ? t(`The ${s.num(f.days)} days before that: ${s.money(m.was)}`, `De ${s.num(f.days)} dagen daarvoor: ${s.money(m.was)}`) : '');
+  }
+
+  /** How many tests ended, and how many of them with a winner: one sentence. */
+  ended(all, won) {
+    const { t, s } = this;
+    if (!all) return t('No test has ended yet', 'Er is nog geen test afgelopen');
+    const some = won && won < all ? `${s.num(won)} ` : '';
+    return t(`${s.some(all, 'One test has|# tests have', '')} ended, ${some}${won ? 'with a winner' : 'without a winner'}`, `${s.some(all, '', 'Er is één test|Er zijn # tests')} afgelopen, ${some}${won ? 'met een winnaar' : 'zonder winnaar'}`);
+  }
+
+  testsText(f) {
+    const { t } = this, x = f.tests;
+    if (!x.ended) return this.ended(0);
+    return say(this.ended(x.ended, x.won),
+      t(`The last one, ${quoted(x.last.title)}: ${x.last.winner ? `${quoted(x.last.winner)} won` : 'nothing won'}`, `De laatste, ${quoted(x.last.title)}: ${x.last.winner ? `${quoted(x.last.winner)} won` : 'er won niets'}`));
+  }
+
+  teamText(f) {
+    const { t, s } = this, x = f.team;
+    return say(s.some(x.agents, '# AI agent|# AI agents', '# AI-agent|# AI-agents'),
+      x.called ? t(
+        x.called === 1 ? `Its only forecast so far was ${x.right ? 'right' : 'wrong'}` : `${x.right ? s.num(x.right) : 'None'} of its ${s.num(x.called)} forecasts so far ${x.right > 1 ? 'were' : 'was'} right`,
+        x.called === 1 ? `Zijn enige voorspelling tot nu toe was ${x.right ? 'goed' : 'fout'}` : `${x.right ? s.num(x.right) : 'Geen'} van zijn ${s.num(x.called)} voorspellingen tot nu toe ${x.right > 1 ? 'waren' : 'was'} goed`,
+      ) : t('None of its forecasts has been checked yet', 'Nog geen van zijn voorspellingen is nagekeken'),
+      !x.asked ? '' : x.agreed === x.asked ? s.some(x.asked, 'The owner said yes to the one thing it asked for|The owner said yes to all # things it asked for', 'De opdrachtgever zei ja op de enige vraag die het stelde|De opdrachtgever zei ja op alle # vragen die het stelde')
+        : t(`The owner said yes to ${s.num(x.agreed)} of the ${s.some(x.asked, '# thing|# things', '')} it asked for`, `De opdrachtgever zei ${x.agreed ? 'ja' : 'geen enkele keer ja'} op ${x.agreed ? `${s.num(x.agreed)} van ` : ''}de ${s.some(x.asked, '', '# vraag|# vragen')} die het stelde`),
+      x.open ? s.some(x.open, '# task is open|# tasks are open', 'Er staat # taak open|Er staan # taken open') : '');
+  }
+
+  /** One change to the plan in words. */
+  change({ op, section, id, item = {}, field, value }, doc) {
+    const { t, s } = this;
+    const old = section && (doc[section] || []).find(x => x.id === id);
+    const number = m => (m ? ` (${s.metric(m, section)})` : '');
+    if (op === 'add') return t(`Add: ${quoted(item.text)}${number(item.metric)}`, `Erbij: ${quoted(item.text)}${number(item.metric)}`);
+    if (op === 'remove') return t(`Take out: ${quoted(old ? old.text : id)}`, `Eruit: ${quoted(old ? old.text : id)}`);
+    if (op === 'set') return t(`Other words for ${{ title: 'the name', request: 'what the owner asks', problem: 'the problem', deliver: 'what is delivered', howToCheck: 'the checks' }[field] || 'the plan'}${typeof value === 'string' ? `: ${quoted(value)}` : ''}`, `Andere woorden voor ${{ title: 'de naam', request: 'wat de opdrachtgever vraagt', problem: 'het probleem', deliver: 'wat er geleverd wordt', howToCheck: 'de controle' }[field] || 'het plan'}${typeof value === 'string' ? `: ${quoted(value)}` : ''}`);
+    if (item.text && old && item.text !== old.text) return t(`${quoted(old.text)} becomes ${quoted(item.text)}${number(item.metric)}`, `${quoted(old.text)} wordt ${quoted(item.text)}${number(item.metric)}`);
+    if (item.metric) return t(`Another number for ${quoted(old ? old.text : id)}: ${s.metric(item.metric, section)}`, `Een ander getal bij ${quoted(old ? old.text : id)}: ${s.metric(item.metric, section)}`);
+    if (item.known) return t(`${quoted(old ? old.text : id)} is known now: ${item.source || ''}`, `${quoted(old ? old.text : id)} is nu bekend: ${item.source || ''}`).replace(/: $/, '');
+    return t(`Work out ${quoted(old ? old.text : id)} better`, `${quoted(old ? old.text : id)} beter uitwerken`);
+  }
+
+}

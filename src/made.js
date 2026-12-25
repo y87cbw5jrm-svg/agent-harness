@@ -264,7 +264,7 @@ export class Made {
       const saved = this.h.pve.applyAll(OWNER, root.id, picked.map(c => c.change), `${m.id}: ${plural(picked.length, 'change')} taken over at the pit stop`);
       Object.assign(done, { changes: picked.map(c => c.i), version: saved.version });
     }
-    if (what === 'stop' && !this.h.stopped()) this.h.stop(OWNER, note || `Decided at the pit stop (${m.id}).`);
+    if (what === 'stop') this.h.end(OWNER, note || `Decided at the pit stop (${m.id}).`, done.note);
     this.h.log(by, 'made.decided', m.id, { step: m.step, name: m.name, what, advice: m.review.advice, ...(done.version ? { version: done.version } : {}) });
     return this.putInUse(this.update(m, { decision: done }), by);
   }

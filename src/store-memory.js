@@ -119,18 +119,29 @@ export class MemoryStore {
     }
     this.depth = 1;
     this.undo = [];
+    this.soon = null;
+    let result;
     try {
-      const result = fn();
+      result = fn();
       this.undo = null;
-      return result;
     } catch (error) {
       const undo = this.undo || [];
       this.undo = null;
+      this.soon = null;
       for (let i = undo.length - 1; i >= 0; i--) undo[i]();
       throw error;
     } finally {
       this.depth = 0;
     }
+    if (this.soon) this.soon();
+    return result;
+  }
+
+  /** Runs fn once the open transaction has been saved, or right away outside one. It is dropped when the
+      transaction is taken back, and a later fn takes its place. */
+  later(fn) {
+    if (this.depth === 0) fn();
+    else this.soon = fn;
   }
 
   /** Runs fn inside the open transaction. If it throws, only its own changes are taken back, and the

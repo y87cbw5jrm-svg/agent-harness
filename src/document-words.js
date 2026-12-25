@@ -1,0 +1,126 @@
+/* Words the project documents use more than once, each in English and in Dutch: what a document is called and
+   which question it answers, what every step of the workflow is and delivers, and the names of its parts. */
+import { LIBRARY } from './workflow.js';
+
+/** The six phases of a project, the way Grit orders them in Projectmanagement. */
+export const PHASES = [
+  { n: 1, en: 'Initiative', nl: 'Initiatief' },
+  { n: 2, en: 'Definition', nl: 'Definitie' },
+  { n: 3, en: 'Design', nl: 'Ontwerp' },
+  { n: 4, en: 'Preparation', nl: 'Voorbereiding' },
+  { n: 5, en: 'Realisation', nl: 'Realisatie' },
+  { n: 6, en: 'Aftercare', nl: 'Nazorg' },
+];
+
+/** The documents, in the order of the project. en and nl: what it is called, and which question it answers.
+    when: the milestone it belongs to. */
+export const KINDS = {
+  proposal: { phase: 1, en: ['Project proposal', 'Is this idea worth working out into a plan?'], nl: ['Projectvoorstel', 'Is dit idee het waard om uit te werken tot een plan van aanpak?'],
+    when: 'when the idea is clear enough to judge', whenNl: 'zodra het idee duidelijk genoeg is om te beoordelen' },
+  plan: { phase: 2, en: ['Project plan', 'What does this project deliver, how, and within which limits?'], nl: ['Plan van aanpak', 'Wat levert dit project op, hoe, en binnen welke grenzen?'],
+    when: 'when the owner agrees to the plan, and again when it changes', whenNl: 'zodra de opdrachtgever akkoord gaat, en opnieuw als het plan verandert' },
+  design: { phase: 3, en: ['Design report', 'What do customers get to see, and why this?'], nl: ['Ontwerprapport', 'Wat krijgen klanten te zien, en waarom dit?'],
+    when: 'when the team has picked a design', whenNl: 'zodra het team een ontwerp heeft gekozen' },
+  launch: { phase: 4, en: ['Launch plan', 'Can the test start, and who does what, and when?'], nl: ['Draaiboek', 'Kan de test beginnen, en wie doet wat wanneer?'],
+    when: 'when a test is ready to start', whenNl: 'zodra een test klaar is om te beginnen' },
+  progress: { phase: 5, en: ['Progress report', 'Does it go as planned, and does the owner have to do something?'], nl: ['Voortgangsrapport', 'Loopt het volgens plan, en moet de opdrachtgever iets doen?'],
+    when: 'every week while a test runs', whenNl: 'elke week zolang een test loopt' },
+  test: { phase: 5, en: ['Test report', 'Does the new version do better than the current one?'], nl: ['Testrapport', 'Doet de nieuwe versie het beter dan de huidige?'],
+    when: 'when a test has ended', whenNl: 'zodra een test is afgelopen' },
+  evaluation: { phase: 5, en: ['Evaluation', 'Does the project go on, change or stop?'], nl: ['Evaluatie', 'Gaat het project door, verandert het of stopt het?'],
+    when: 'at every pit stop', whenNl: 'bij elke pitstop' },
+  final: { phase: 6, en: ['Final report', 'What did the project deliver, and what did it cost?'], nl: ['Eindverslag', 'Wat heeft het project opgeleverd, en wat heeft het gekost?'],
+    when: 'when the owner ends the project', whenNl: 'zodra de opdrachtgever het project beëindigt' },
+};
+
+/** The words around a document: on its first page, above its tables and at the foot of a page. */
+export const LABELS = {
+  en: { project: 'Project', date: 'Date', version: 'Version', for: 'For', question: 'Question', contents: 'Contents', table: 'Table', appendix: 'Appendix', who: 'Who', what: 'What', when: 'When', page: 'Page', of: 'of' },
+  nl: { project: 'Project', date: 'Datum', version: 'Versie', for: 'Voor', question: 'Vraag', contents: 'Inhoud', table: 'Tabel', appendix: 'Bijlage', who: 'Wie', what: 'Wat', when: 'Wanneer', page: 'Pagina', of: 'van' },
+};
+
+/** When a document is made. Without a test in the workflow, the weekly report is about the work itself. */
+export const whenMade = (kind, lang, tests) => (kind === 'progress' && !tests ? (lang === 'nl' ? 'elke week, zodra het werk in gebruik is' : 'every week, once the work is in use') : lang === 'nl' ? KINDS[kind].whenNl : KINDS[kind].when);
+
+/* The steps that come with the harness, told to anyone and not only to the owner: the name, what happens in
+   it, and what it delivers. */
+const STEPS = {
+  leverage: {
+    en: ['The leverage map', 'Finds a change people need that runs on what is there already, with a first test that costs nothing. The owner tries it once before the team builds on it.', 'An idea with a test that costs nothing'],
+    nl: ['De hefboomkaart', 'Zoekt een verandering die mensen nodig hebben en die draait op wat er al is, met een eerste test die niets kost. De opdrachtgever probeert die één keer uit voordat het team erop voortbouwt.', 'Een idee met een test die niets kost'],
+  },
+  customers: {
+    en: ['The customers', 'Finds out who they are, what they want to get done and what holds them back.', 'A description of the customers, with what is known and what is still a guess'],
+    nl: ['De klanten', 'Zoekt uit wie ze zijn, wat ze gedaan willen krijgen en wat hen tegenhoudt.', 'Een beschrijving van de klanten, met wat bekend is en wat nog een aanname is'],
+  },
+  understand: {
+    en: ['Understanding the problem', 'Finds out what is really going on before anything is tried, and which explanations are worth testing.', 'An analysis, with the explanations in the order to test them'],
+    nl: ['Het probleem begrijpen', 'Zoekt uit wat er echt aan de hand is voordat er iets geprobeerd wordt, en welke verklaringen een test waard zijn.', 'Een analyse, met de verklaringen in de volgorde waarin ze getest worden'],
+  },
+  offer: {
+    en: ['The offer', 'Writes down what people get, what it costs and why they would say yes.', 'The offer, the way a customer reads it'],
+    nl: ['Het aanbod', 'Schrijft op wat mensen krijgen, wat het kost en waarom ze ja zouden zeggen.', 'Het aanbod, zoals een klant het leest'],
+  },
+  funnel: {
+    en: ['The marketing and sales funnel', 'Draws the way from never having heard of the business to buying and coming back, with a number to watch at every stage.', 'A description of every stage, with the weakest one named'],
+    nl: ['De weg naar een verkoop', 'Beschrijft de weg van nog nooit van het bedrijf gehoord hebben tot kopen en terugkomen, met bij elke stap een getal om te volgen.', 'Een beschrijving van elke stap, met de zwakste aangewezen'],
+  },
+  pages: {
+    en: ['The page', 'Writes the page the business needs most now, ready to put online.', 'The text of the page'],
+    nl: ['De pagina', 'Schrijft de pagina die het bedrijf nu het hardst nodig heeft, klaar om online te zetten.', 'De tekst van de pagina'],
+  },
+  content: {
+    en: ['The content plan', 'Writes what to post that week, so that people find the business without ads.', 'The posts for the week, ready to use'],
+    nl: ['Het contentplan', 'Schrijft wat er die week geplaatst wordt, zodat mensen het bedrijf zonder advertenties vinden.', 'De berichten voor de week, klaar voor gebruik'],
+  },
+  ads: {
+    en: ['The advertising plan', 'Says where to advertise, for how much a day, and when to stop.', 'The ads, the amount a day and the number at which they stop'],
+    nl: ['Het advertentieplan', 'Zegt waar er geadverteerd wordt, voor hoeveel per dag en wanneer het stopt.', 'De advertenties, het bedrag per dag en het getal waarbij ze stoppen'],
+  },
+  service: {
+    en: ['Customer service', 'Writes the answers to what customers ask, and what happens when something goes wrong.', 'The answers to what customers ask most'],
+    nl: ['De klantenservice', 'Schrijft de antwoorden op wat klanten vragen, en wat er gebeurt als er iets misgaat.', 'De antwoorden op wat klanten het vaakst vragen'],
+  },
+  test: {
+    en: ['Testing with real people', 'Shows versions to real people. The real numbers of the business decide which one wins.', 'A design report, a launch plan and a test report'],
+    nl: ['Testen met echte mensen', 'Laat versies aan echte mensen zien. De echte cijfers van het bedrijf bepalen welke wint.', 'Een ontwerprapport, een draaiboek en een testrapport'],
+  },
+  lookback: {
+    en: ['Looking back', 'Says what worked in the last test, what didn’t, and what the team does differently.', 'The lessons of the last test'],
+    nl: ['Terugkijken', 'Zegt wat er werkte in de laatste test, wat niet, en wat het team voortaan anders doet.', 'De lessen van de laatste test'],
+  },
+  pitstop: {
+    en: ['The pit stop', 'Holds everything against the plan: what holds, what doesn’t, and what is still a guess. The team advises to go on, change the plan or stop.', 'An evaluation with advice'],
+    nl: ['De pitstop', 'Legt alles naast het plan: wat klopt, wat niet, en wat nog een aanname is. Het team adviseert doorgaan, het plan wijzigen of stoppen.', 'Een evaluatie met een advies'],
+  },
+  growth: {
+    en: ['Watching for growth', 'Notices when more people come by themselves, finds out why, and puts more money towards it.', 'An explanation of the growth, and money set aside for it'],
+    nl: ['Letten op groei', 'Merkt het als er vanzelf meer mensen komen, zoekt uit hoe dat komt en geeft er meer geld aan.', 'Een verklaring van de groei, en geld dat ervoor opzijgezet is'],
+  },
+};
+
+/** A step in the reader's language: { name, what, gives }. One of the owner's own says what the owner wrote. */
+export function stepWords(step, lang) {
+  if (Object.hasOwn(STEPS, step.id)) { const [name, what, gives] = STEPS[step.id][lang]; return { name, what, gives }; }
+  return { name: step.name, what: step.what || step.task || '', gives: (step.parts || []).length > 1 ? step.parts.join(', ') : step.name };
+}
+
+/* The parts of what the team makes have English names in the record. */
+const PARTS = {
+  leverage: ['Wat er nu gebeurt', 'Wat er mogelijk wordt', 'Wie het nodig heeft, en waar die vastloopt', 'Wat het werk al doet, voor niets', 'De eerste test, zonder kosten', 'Wiens toestemming of spullen het nodig heeft', 'Wie zou betalen om het te herhalen, en op welke voorwaarden'],
+  customers: ['Wie ze zijn', 'Wat ze gedaan willen krijgen', 'Wat hen tegenhoudt', 'Waar ze te vinden zijn', 'De woorden die ze gebruiken', 'Wat nog een aanname is, en hoe dat uit te zoeken is'],
+  offer: ['Wat je krijgt', 'Voor wie het is', 'Wat het kost', 'Waarom dit', 'Als het niets voor je is'],
+  funnel: ['Hoe mensen het bedrijf vinden', 'Wat ze als eerste zien', 'De eerste kleine stap', 'Hoe ze beslissen om te kopen', 'Na de aankoop', 'Hoe ze terugkomen en het verder vertellen', 'De zwakste stap, en wat daar te testen is'],
+  pages: ['Kop', 'Eerste regels', 'Hoe het werkt', 'Wat het kost', 'Vragen die mensen stellen', 'De knop'],
+  content: ['Waar deze week over gaat', 'De berichten, klaar voor gebruik', 'Waar en wanneer', 'Waaraan te zien is dat het werkt'],
+  ads: ['Waar, en voor wie', 'De advertenties', 'Hoeveel per dag', 'Wat een nieuwe klant mag kosten', 'Wanneer het stopt'],
+  service: ['Wat ze het vaakst vragen, met antwoorden', 'Klachten', 'Terugbetalen en opzeggen', 'Wanneer een mens het overneemt'],
+  lookback: ['Wat we verwachtten', 'Wat de cijfers zeggen', 'Waar we ernaast zaten', 'Wat we nu anders doen', 'Wat we hierna proberen'],
+  pitstop: ['Hoe het bedrijf ervoor staat', 'Wat we maakten, naast het plan', 'Hoe het team werkt', 'Wat we adviseren, en waarom'],
+};
+
+/** The name of a part of what was made in a step, in the reader's language. */
+export function partName(step, name, lang) {
+  const names = lang === 'nl' && PARTS[step], i = names ? (LIBRARY.find(s => s.id === step).parts || []).indexOf(name) : -1;
+  return i >= 0 ? names[i] : name;
+}

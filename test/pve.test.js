@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { parseMetric, formatMetric, isRate, meets, classifyChange, applyChange, withChanges, weights, thinSpots, fromMarkdown, toMarkdown, normalizeDoc } from '../src/pve.js';
+import { parseMetric, formatMetric, isRate, meets, classifyChange, applyChange, withChanges, weights, thinSpots, fromMarkdown, toMarkdown, normalizeDoc, asks, boundariesOf, risksOf, withNotes } from '../src/pve.js';
 import { OWNER } from '../src/harness.js';
 import { workspace, meet, BUSINESS_MD, EXAMPLE_MD, ROOT } from './helpers.js';
 
@@ -156,6 +156,37 @@ test('ids are never reused, and every version is kept', () => {
   assert.deepEqual(doc.requirements.map(r => r.id), ['R1', 'R2', 'R4']);
   assert.deepEqual(h.pve.history('business').map(v => v.version), [1, 2, 3]);
   assert.throws(() => h.store.db.prepare('DELETE FROM versions').run(), /append-only/);
+});
+
+test('a PvE can be read the way it was in any version', () => {
+  const { h } = workspace(), first = structuredClone(h.pve.get('business')), then = structuredClone(withWishes(h));
+  assert.deepEqual(h.pve.at('business', 1), first);
+  assert.deepEqual(h.pve.at('business', then.version), then);
+  assert.equal(h.pve.at('business', then.version + 1), null, 'there is no newer one yet');
+  assert.throws(() => h.pve.at('shop', 1), /shop/);
+
+  /* What it asks for is the same when only more is known about a wish. */
+  const now = h.pve.foundOut(OWNER, 'business', 'W2', { known: 'seen', source: 'Eight of ten families shop once' });
+  assert.deepEqual([now.version, now.wishes[1].known], [then.version + 1, 'seen']);
+  assert.equal(asks(now), asks(then));
+  assert.notEqual(asks(now), asks(first));
+});
+
+test('what isn’t part of a plan and what can go wrong are notes, so a PvE from elsewhere has them too', () => {
+  const doc = normalizeDoc({ id: 'x', title: 'X', notes: [
+    { heading: 'Afbakening', body: '- Bezorgen aan huis.\n* Advies van een arts.' }, { heading: 'Planning', body: 'Voor de zomer.' },
+    { heading: "Risico's", body: '1. Niemand doet mee — Begin met tien gezinnen.\n2) Het duurt te lang.' },
+  ] });
+  assert.deepEqual(boundariesOf(doc), ['Bezorgen aan huis.', 'Advies van een arts.']);
+  assert.deepEqual(risksOf(doc), [{ risk: 'Niemand doet mee', measure: 'Begin met tien gezinnen.' }, { risk: 'Het duurt te lang.', measure: '' }]);
+
+  const own = { boundaries: ['Delivering groceries.'], risks: [{ risk: 'Nobody joins.', measure: 'Ask ten families first.' }, { risk: 'It takes too long.', measure: '' }] };
+  const next = normalizeDoc({ ...doc, notes: withNotes(doc.notes, own) });
+  assert.deepEqual({ boundaries: boundariesOf(next), risks: risksOf(next) }, own, 'they come back as they went in');
+  assert.deepEqual(next.notes.map(n => n.heading), ['Planning', 'Not part of it', 'What can go wrong'], 'and take the place of what was there');
+  assert.deepEqual(boundariesOf(fromMarkdown(toMarkdown(next)).doc), own.boundaries, 'also through a file');
+  assert.deepEqual(withNotes(next.notes, {}).map(n => n.heading), ['Planning'], 'taken out');
+  assert.deepEqual([boundariesOf({}), risksOf({})], [[], []]);
 });
 
 test('the trace finds gaps', () => {

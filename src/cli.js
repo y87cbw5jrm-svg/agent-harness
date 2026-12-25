@@ -11,6 +11,9 @@ import { formatKit } from './ui.js';
 import { WORK, EVIDENCE_KINDS } from './meeting.js';
 import { WAYS, SOURCES, CHANGES, PROCESSES, PAID, SEARCH, USEFUL_TEST, EXAMPLE, EVERY, low, ruleText, trialText } from './leverage.js';
 import { HOW as OUTSIDE, PORT, HOST, PATH, LOCAL } from './outside.js';
+import { KINDS } from './documents.js';
+import { DocumentFolder, asFile, write } from './document-folder.js';
+import { FORMATS, toMarkdown } from './document-files.js';
 import { money, plural, and, TEAM } from './util.js';
 
 const HELP = `harness: agents run the business, the owner's programme of requirements (PvE) decides what counts.
@@ -61,8 +64,19 @@ The pit stop: after every test the team holds everything against the PvE and adv
   harness workflow add pitstop                 or a workflow that has it: harness workflow use wishes-first
   harness made decide <id> go_on | change | stop [--note "…"]
                                                change takes over the team's changes to the PvE, or with --only 1,3 some
-                                               of them; stop pauses everything
+                                               of them; stop closes the project
   harness made decide <id> own                 you changed the PvE yourself (harness pve export, and then import)
+
+The project documents: each is made by itself, at the milestone it belongs to
+  harness docs                                 the six phases, with the documents there are and when the others come
+  harness docs <id|kind>                       read one, like doc-3 or plan: the newest of its kind
+  harness docs save <id|kind|all> [--as docx|html|md] [--out <file or folder>]
+                                               as a Word file, a page to read or print, or Markdown
+  harness docs folder [<dir>|none] [--as …]    keep them all in a folder, each as soon as it is made. A file you
+                                               changed is never overwritten
+  harness docs off <kind> | on <kind>          whether you want one: ${Object.keys(KINDS).join(', ')}
+  harness docs language en|nl                  what they are written in from now on
+  harness docs close [--note "…"]              end the project: everything stops, and the final report is made
 
 The leverage map: start from what is there already, at zero cost
   harness leverage [redirect|coordinate|inform]   the map: what does the work already, changes to get good at with a
@@ -148,6 +162,8 @@ function statusText(s, h) {
     lines.push(`  ${a.agent.padEnd(10)} ${String(a.model).padEnd(10)} ${r.resolved} scored, sealed skill ${skill(r.skill)}${whence(a.outside, a.seenAt)}`);
   }
   lines.push('', `Workflow: ${s.workflow.name}`, ...s.workflow.steps.map(x => `  ${x.name.padEnd(28)} ${x.state === 'waiting' && x.made && x.made.review ? 'you decide' : STEP_STATE[x.state]}${x.made ? `, ${x.made.id}` : ''}`), `  Next: ${s.workflow.next}`);
+  lines.push('', `Documents: ${s.documents.made ? `${s.documents.made} made${s.documents.closed ? ', and the project is closed' : ''}. See harness docs` : 'the first is made when there is a PvE'}`);
+  for (const d of s.documents.fresh.slice(-5)) lines.push(`  ${d.id.padEnd(8)} ${d.name}, new: “${d.title}”`);
   lines.push('', `PvEs: ${s.pves.map(p => `${p.id} v${p.version}${p.parent ? ` (below ${p.parent})` : ''}`).join(', ') || 'none yet'}`);
   if (s.pves.length) lines.push(`UI kit: ${s.ui.kits.join('; ') || 'none yet. Pages get one before anyone designs them: see harness ui'}`);
   lines.push(`Gaps: ${s.gaps.noWork} with no work, ${s.gaps.noCheck} without a check, ${s.gaps.untraced} untraced, ${s.gaps.failing} failing${noOrigin(s.gaps)}`);
@@ -161,6 +177,24 @@ function statusText(s, h) {
   }
   lines.push(`Open findings: ${s.openFindings.length}`);
   for (const f of s.openFindings.slice(0, 5)) lines.push(`  ${f.id} ${f.kind}: ${f.summary}`);
+  return lines.join('\n');
+}
+
+/** The documents, phase by phase: what is there, and when the rest comes. */
+function docsText(h, folder) {
+  const { lang } = h.documents.settings(), all = h.documents.phases('en'), closed = h.documents.closed(), at = folder.get(), { error } = folder.state();
+  const lines = [];
+  for (const x of all) {
+    lines.push(`${x.n} ${x.name}`);
+    for (const k of x.kinds) {
+      for (const d of k.docs) lines.push(`  ${d.id.padEnd(8)} ${d.day}  ${d.name}${d.version > 1 ? ` v${d.version}` : ''}: ${d.title}${d.about ? ` (${d.about})` : ''}${d.seen ? '' : '  · new'}`);
+      if (!k.docs.length) lines.push(`  ${'–'.padEnd(8)} ${''.padEnd(10)}  ${k.name}: ${k.off ? `you don’t want this one (harness docs on ${k.kind})` : k.when}`);
+    }
+  }
+  lines.push('', `Read one: harness docs <id>. They are written in ${lang === 'nl' ? 'Dutch' : 'English'}.`,
+    at ? `Each is kept in ${path.join(at.dir, '/')} too, as ${FORMATS[at.as].name}.${error ? ` The last one couldn’t be saved: ${error}` : ''}` : 'To keep them in a folder too: harness docs folder documents');
+  if (closed) lines.push(`You closed the project on ${closed.at.slice(0, 10)}. harness resume lets it go on.`);
+  for (const f of h.documents.failed) lines.push(`Not made: ${f.kind || 'the documents'}. ${f.error}`);
   return lines.join('\n');
 }
 
@@ -498,7 +532,7 @@ export async function run(argv) {
       catalog: { type: 'boolean' },
       before: { type: 'string' }, after: { type: 'string' }, minutes: { type: 'string' },
       at: { type: 'string' }, task: { type: 'string' }, parts: { type: 'string' }, repeat: { type: 'string' }, ask: { type: 'string' }, seen: { type: 'string' },
-      only: { type: 'string' },
+      only: { type: 'string' }, as: { type: 'string' },
       port: { type: 'string' }, host: { type: 'string' }, origin: { type: 'string', multiple: true }, address: { type: 'string' },
       help: { type: 'boolean', short: 'h' },
     },
@@ -517,7 +551,8 @@ export async function run(argv) {
     const h = new Harness({ path: file });
     try {
       const ws = h.init(OWNER, { name: o.name });
-      say(`Created ${file} for "${ws.name}".\nNext: harness agent add <id> --model <label>, then harness pve import <file.md> --id business`);
+      new DocumentFolder(h, file).set({ dir: 'documents', as: 'docx' });
+      say(`Created ${file} for "${ws.name}".\nThe project documents go in the folder documents, each as soon as it is made. Somewhere else, or not: harness docs folder <dir>|none\nNext: harness agent add <id> --model <label>, then harness pve import <file.md> --id business`);
     } finally { h.close(); }
     return 0;
   }
@@ -542,6 +577,7 @@ export async function run(argv) {
 
   const h = new Harness({ path: file });
   try {
+    const folder = new DocumentFolder(h, file);
     const [a, b, c] = rest;
     switch (cmd) {
       case 'status': {
@@ -646,6 +682,56 @@ export async function run(argv) {
         show(o.json ? w.view(OWNER) : workflowText(w.view(OWNER)), o.json);
         break;
       }
+      case 'docs': case 'documents': {
+        const D = h.documents, usage = 'harness docs | docs <id|kind> | save <id|kind|all> | folder <dir>|none | on|off <kind> | language en|nl | close';
+        const bad = () => { throw new HarnessError('invalid', usage); };
+        /* What was named: an id, or a kind and then the newest of it. */
+        const one = x => {
+          if (!x) bad();
+          if (!Object.hasOwn(KINDS, x)) return D.get(x).id;
+          const d = D.latest(x);
+          if (!d) throw new HarnessError('not_found', `There is no ${KINDS[x].en[0].toLowerCase()} yet. It is made ${D.phases('en').flatMap(p => p.kinds).find(k => k.kind === x)?.when || KINDS[x].when}.`);
+          return d.id;
+        };
+        const as = o.as || (o.out && Object.keys(FORMATS).find(f => o.out.toLowerCase().endsWith(`.${f}`))) || (folder.get() || {}).as || 'docx';
+        if (!Object.hasOwn(FORMATS, as)) throw new HarnessError('invalid', `--as is ${Object.keys(FORMATS).join(', ')}.`);
+        h.tick();
+        if (!a) show(o.json ? { phases: D.phases('en'), closed: D.closed(), folder: folder.get(), failed: D.failed } : docsText(h, folder), o.json);
+        else if (a === 'save') {
+          const ids = b === 'all' ? D.list().filter(d => !d.open).map(d => d.id) : [one(b)];
+          if (!ids.length) throw new HarnessError('not_found', 'There are no documents yet. The first is made when there is a PvE.');
+          /* A name with an ending is a file. Anything else is a folder. */
+          const single = o.out && path.extname(o.out).toLowerCase() === `.${as}`;
+          if (single && ids.length > 1) throw new HarnessError('invalid', 'All documents don’t fit in one file. Give a folder: --out documents');
+          for (const id of ids) {
+            const { name, data } = asFile(h, id, as);
+            if (single) fs.writeFileSync(o.out, data);
+            say(`Wrote ${single ? o.out : path.join(o.out || '.', write(path.resolve(o.out || '.'), name, data))}`);
+            D.seen(OWNER, id);
+          }
+        } else if (a === 'folder') {
+          if (b) folder.set(b === 'none' ? null : { dir: b, as });
+          const now = folder.get(), { error, files } = folder.state(), n = now ? Object.values(files).filter(f => f.dir === now.dir && f.as === now.as).length : 0;
+          say(!now ? 'The documents aren’t kept in a folder. They are all in the workspace: harness docs' : `The documents are kept in ${path.join(now.dir, '/')} as ${FORMATS[now.as].name}: ${n} so far.${error ? ` The last one couldn’t be saved: ${error}` : ''}`);
+        } else if (a === 'on' || a === 'off') {
+          if (!b) bad();
+          D.turn(OWNER, b, a === 'on');
+          say(a === 'on' ? `${KINDS[b].en[0]}: you get this one again.` : `${KINDS[b].en[0]}: not made any more. What is there stays.`);
+        } else if (a === 'language') {
+          const before = D.latest('plan');
+          D.set(OWNER, { lang: b });
+          const plan = D.latest('plan');
+          say(`The documents are written in ${b === 'nl' ? 'Dutch' : 'English'} from now on.${plan && before && plan.lang !== before.lang ? ` The project plan has been made again: ${plan.id}.` : ''}`);
+        } else if (a === 'close') {
+          const d = D.close(OWNER, { note: o.note }), at = folder.where(d.id);
+          show(o.json ? D.about(d) : `The project is closed, and everything has stopped. The final report: ${d.id}, “${d.title}”${at ? `, in ${at}` : ''}.\nharness resume lets it go on.`, o.json);
+        } else {
+          const id = one(a), doc = D.read(id);
+          D.seen(OWNER, id);
+          if (o.json) show(doc, true); else process.stdout.write(toMarkdown(doc));
+        }
+        break;
+      }
       case 'made': {
         const one = id => { if (!id) throw new HarnessError('invalid', 'harness made <id> | use <id> | tried <id> --before 40 --after 31 | skip <id> | decide <id> go_on|change|own|stop | back <id> --note "…" | drop <id> | export <id> --out file.md | write <step> <file.md>'); return id; };
         if (a === 'list' || !a) {
@@ -659,7 +745,7 @@ export async function run(argv) {
           const only = o.only == null ? undefined : String(o.only).split(',').map(x => Number(x) - 1);
           const m = h.made.decide(OWNER, one(b), { what: c === 'own' ? 'change' : c, own: c === 'own', changes: only, note: o.note });
           const d = m.decision, n = m.review.changes.length;
-          show(o.json ? m : `${madeLine(m)}${d.what === 'change' ? `. The PvE is now version ${d.version}${d.own || d.changes.length === n ? '' : `, with ${d.changes.length} of the ${n} changes`}.` : d.what === 'stop' ? '. Everything is paused until you run harness resume.' : '.'}`, o.json);
+          show(o.json ? m : `${madeLine(m)}${d.what === 'change' ? `. The PvE is now version ${d.version}${d.own || d.changes.length === n ? '' : `, with ${d.changes.length} of the ${n} changes`}.` : d.what === 'stop' ? `. The project is closed, and everything has stopped.${h.documents.latest('final') ? ' harness docs final gives the final report.' : ''} harness resume lets it go on.` : '.'}`, o.json);
         } else if (['use', 'tried', 'skip', 'back', 'drop', 'write'].includes(a)) {
           /* What was measured, as numbers: anything else is refused, and so is a missing one. */
           const n = x => { if (o[x] == null) return undefined; if (!String(o[x]).trim() || !Number.isFinite(Number(o[x]))) throw new HarnessError('invalid', `--${x} is a number.`); return Number(o[x]); };

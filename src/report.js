@@ -175,6 +175,15 @@ export function renderReport(h) {
 
   const can = [level.limits.dailySpend ? `spend up to ${money(level.limits.dailySpend, level.limits.currency)} a day` : null,
     level.limits.launchAlone ? 'launch tests' : null, level.limits.changePvesBelowBusinessAlone ? 'add to and tighten PvEs below the business one' : null].filter(Boolean);
+  parts.push(`<section><h2>Project documents</h2><div class="card scroll"><table><thead><tr><th>Phase</th><th>Document</th><th>About</th><th>Date</th></tr></thead><tbody>
+    ${h.documents.phases('en').flatMap(p => p.kinds.map(k => {
+    const newest = k.docs.slice(-3).reverse(), older = k.docs.length - newest.length;
+    return `<tr><td>${p.n} ${esc(p.name)}</td><td${newest.length ? '' : ' class="mut"'}><b>${esc(k.name)}</b>${older ? `<div class="sub">and ${older} before ${newest.length > 1 ? 'these' : 'this'}</div>` : ''}</td>${newest.length
+      ? `<td>${newest.map(d => `<div>${esc(d.title)}${d.version > 1 ? `, version ${d.version}` : ''} <span class="id">${esc(d.id)}</span>${d.about ? `<div class="sub">${esc(d.about)}</div>` : ''}</div>`).join('')}</td><td class="n">${newest.map(d => `<div>${esc(d.day)}</div>${d.about ? '<div class="sub">&nbsp;</div>' : ''}`).join('')}</td>`
+      : `<td class="mut" colspan="2">${k.off ? 'You don’t want this one' : `Comes ${esc(k.when)}`}</td>`}</tr>`;
+  })).join('')}</tbody></table>
+    <p class="sub" style="margin-top:12px">The harness makes each one by itself at its milestone. Read one with <code>harness docs &lt;id&gt;</code>, or save it as a Word file: <code>harness docs save &lt;id&gt;</code>.</p></div></section>`);
+
   parts.push(`<section><h2>The team</h2><div class="card">
     <p>${badge(`${level.level} · ${level.name}`, ['grey', 'blue', 'green', 'green'][level.level] || 'green')}${level.cappedByOwner ? badge(`capped by you; earned ${level.earned}`, 'amber') : ''}<b>${can.length ? `Alone, the team may ${esc(and(can))}.` : 'Everything the team does waits for you.'}</b></p>
     <p class="sub">No agent owns a piece of work: the team decides everything in meetings and earns its level from its answers. ${team.resolved} scored · Brier ${num(team.brier)} · skill ${num(team.skill, 2)} · proven ${level.provenSkill == null || !Number.isFinite(level.provenSkill) ? '–' : num(level.provenSkill, 2)} · round 2 beat round 1 in ${team.round2BeatRound1} of ${team.resolved}.</p>

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Agent harness</title>
-<meta name="claude:search" content="An app that runs a small business with a team of AI agents, from an idea you describe or one you find on a leverage map, with a first test that costs €0. You answer Claude's short questions and agree on a plan (a programme of requirements), then plug the team's steps together like building blocks. You can add your own agents, from other apps too. The team decides in meetings what to make and try, your real numbers decide its A/B tests, and at a pit stop you go on, change the plan or stop. Each business is a flow on a white canvas: cards joined by red lines, with the agents as little faces.">
+<meta name="claude:search" content="An app that runs a small business with a team of AI agents, from an idea you describe or one you find on a leverage map. You answer Claude's short questions and agree on a plan (a programme of requirements), then plug the team's steps together like building blocks. The team decides in meetings what to make and try, your real numbers decide its A/B tests, and at a pit stop you go on, change the plan or stop. You can add your own agents. At every milestone the project document that belongs there comes by itself, to read or save as Word. Each business is a flow of cards on a white canvas.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400..700&display=swap" rel="stylesheet">
@@ -113,6 +113,29 @@ button.plug{width:44px;padding:0;border:0;background:none!important;justify-cont
 .choose{margin:14px 0;padding:18px 16px;border:1.5px solid #0000;border-radius:20px;background:linear-gradient(var(--card),var(--card)) padding-box,var(--grad) border-box;scroll-margin:84px}.choose>h3,#share>h3,.set h3{margin-top:0}.choose h4{margin:18px 0 4px;font-size:14px;color:var(--mut)}
 .shelf li{border-top:1px solid var(--line)}.shelf li:first-child{border-top:0}.shelf li>button:first-child{width:100%;border:0;border-radius:12px;background:none;padding:11px 0;gap:13px;align-items:flex-start;font-weight:400}.shelf .about{flex:1}.shelf .about span{color:var(--mut);margin-top:3px;line-height:1.4}.shelf button>.i{align-self:center}.shelf .link{margin-left:53px}
 .again{display:flex;gap:9px;align-items:center;justify-content:center;margin:0;color:var(--mut)}
+
+/* the project documents: the six phases as stations on one line, and a document as a sheet to read */
+.shelf .about b+span{margin-top:2px}.shelf .about .pill{margin:0 4px 0 0;color:#0b0b0f}.shelf .small{font-size:14px}
+#docs{scroll-padding-top:84px}#docs #toast{bottom:92px}#docs .two{padding-top:20px;padding-bottom:60px;gap:28px}#docs .main>p{margin:0 2px 6px;max-width:44em}
+.phases .join{min-height:26px}.phases .join.later::before{width:0;background:none;border-left:2px dashed var(--rim)}
+.phases .head{align-items:center}.phases .shelf{margin-top:6px}.phases .block>.row,.phases .block>p{margin-top:8px}.phases label{font-weight:600}
+.due{display:flex;gap:13px;align-items:flex-start;padding:11px 0;color:var(--mut)}.due .tile{background:none;border:1.5px dashed var(--rim)}
+.kinds{margin-top:18px}.kinds .check{margin:0;padding:10px 0;border-top:1px solid var(--line)}
+.docs-of{gap:0 8px;margin-top:8px}.docs-of .link{margin:0 14px 0 0}
+.reader{padding-block:clamp(0px,2.4vw,28px) 40px}.reader+.ed-foot .wrap{max-width:calc(780px + 2*var(--pad));margin-top:0}.reader>.card{max-width:780px;margin:18px auto 0}.newer{max-width:780px;margin:0 auto 10px;padding:0 2px}
+.doc{max-width:780px;margin:0 auto;padding:clamp(24px,5vw,56px);background:var(--card);border:1px solid var(--line);border-radius:20px;line-height:1.58}
+.doc .kind{display:none}.doc h3{font-size:clamp(28px,4vw,38px);font-weight:500;line-height:1.08;letter-spacing:-.04em;margin:0}.doc .about{font-size:18px;color:var(--mut);margin:10px 0 0}
+.doc .name{padding-bottom:18px;border-bottom:2px solid var(--wire)}.doc :is(p,ul,ol,dl,figure,blockquote){margin:0 0 14px}.doc .front.long .name{padding-top:clamp(0px,4vw,40px)}
+.doc h4{font-size:23px;font-weight:500;letter-spacing:-.03em;line-height:1.2;margin:42px 0 10px}.doc h5{font-size:17px;margin:26px 0 6px;font-weight:600;letter-spacing:-.015em}.doc h6{font-size:16px;font-weight:600;margin:16px 0 0}.doc .no{margin-right:.35em;font-variant-numeric:tabular-nums}
+.doc ul{list-style:disc;padding-left:1.25em}.doc ol{list-style:decimal;padding-left:1.4em}.doc li{margin:0 0 6px}.doc li::marker{color:var(--soft)}
+.doc dl{display:block}.doc dl div{display:grid;grid-template-columns:minmax(110px,24%) minmax(0,1fr);gap:2px 16px;padding:9px 0;border-bottom:1px solid var(--line)}.doc dt{font-size:inherit;font-weight:600;color:inherit}
+.doc dl.decision{background:var(--fill);border-radius:14px;padding:6px 16px}.doc dl.decision div:last-child{border-bottom:0}.doc dl.sign div{align-items:end;min-height:54px}.doc dl.sign dd{height:100%;border-bottom:1px solid var(--edge)}.doc dl.sign div{border-bottom:0}
+.doc .contents ol{list-style:none;padding:0}.doc .contents li{margin:0;border-top:1px solid var(--line)}.doc .contents li:first-child{border-top:0}.doc .contents a{display:block;padding:10px 0;color:inherit;text-decoration:none}.doc .contents .no{display:inline-block;min-width:1.5em;margin:0 .35em 0 0;color:var(--mut)}
+.doc blockquote{padding:0 0 0 16px;border:0;border-left:2px solid var(--wire);border-radius:0;background:none;font-size:inherit;font-weight:inherit;line-height:inherit;letter-spacing:inherit}.doc blockquote p{margin:0}.doc .note{padding:11px 14px;background:var(--fill);border-radius:12px}.doc .front .note{margin-top:14px}.doc .made{margin-left:0;padding-left:14px;border-left:2px solid var(--rim);margin-bottom:0;padding-bottom:12px}
+.doc figcaption{margin-bottom:6px}.doc table{width:100%;border-collapse:collapse;font-size:15px;line-height:1.45}.doc :is(th,td){padding:9px 14px 9px 0;text-align:left;vertical-align:top;border-bottom:1px solid var(--line)}.doc th{font-weight:600;border-bottom-color:var(--edge)}.doc :is(th,td):last-child{padding-right:0}
+@media(hover:hover){.doc .contents a:hover{text-decoration:underline;text-underline-offset:4px}}
+@media(max-width:640px){.reader{padding-inline:0;padding-top:0}.reader>:is(.card,.newer){margin-inline:var(--pad)}.doc{border-inline:0;border-top:0;border-radius:0;padding:22px var(--pad) 30px}
+.doc thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.doc tr{display:block;padding:9px 0;border-bottom:1px solid var(--line)}.doc td{display:block;border:0;padding:2px 0}.doc td:first-child{font-weight:600}.doc td+td::before{content:attr(data-l) ": ";color:var(--mut)}.doc dl div{grid-template-columns:minmax(0,1fr)}.doc .front dl div{grid-template-columns:76px minmax(0,1fr);padding:7px 0}.doc .contents{margin-top:8px;border-bottom:1px solid var(--line)}.doc .contents summary{font-size:17px}.doc .contents ol{margin:0 0 8px}.doc dl.sign div{grid-template-columns:minmax(0,1fr) minmax(0,1.4fr)}}
 
 /* the leverage map: what is there already, one of three ways to use it, and the change it makes */
 #map{scroll-padding:84px 0 110px}#map #toast{bottom:92px}
@@ -311,6 +334,7 @@ dialog{border:1px solid var(--line);border-radius:20px;background:var(--card);co
 <p id="status" class="sr" aria-live="polite"></p>
 <dialog id="editor" class="full canvas" aria-labelledby="editor-title"><div id="editor-body" tabindex="-1"></div></dialog>
 <dialog id="map" class="full canvas" aria-labelledby="map-title"><div id="map-body" tabindex="-1"></div></dialog>
+<dialog id="docs" class="full canvas" aria-labelledby="docs-title"><div id="docs-body" tabindex="-1"></div></dialog>
 <dialog id="copy-box" aria-labelledby="copy-title"><h2 id="copy-title">Copy this text</h2><p>This page couldn’t copy it for you. Select all of it and copy it.</p><label class="sr" for="copy-text">Text to copy</label><textarea id="copy-text" rows="12" readonly></textarea><div class="row"><button type="button" class="primary" data-act="copy-close">Close</button></div></dialog>
 <script>/*APP*/</script>
 <!-- The icons are Lucide's (https://lucide.dev), some of which come from Feather.

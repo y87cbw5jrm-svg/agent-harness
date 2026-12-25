@@ -12,6 +12,8 @@ import { STRENGTH } from './understand.js';
 import { WAYS, SOURCES, EVERY, MAX_MINUTES, mapText } from './leverage.js';
 import { SECTIONS, WISHES, FIELDS, IMPORTANCE, KNOWN } from './pve.js';
 import { ADVICE_ON, MAX_CHANGES } from './pitstop.js';
+import { toMarkdown } from './document-files.js';
+import { DocumentFolder } from './document-folder.js';
 
 /* What an agent reads before anything else. Claude Code shows it only the first 4,096 characters, so the
    most important comes first, and what one kind of work needs is in the description of its tool. */
@@ -392,6 +394,11 @@ export function createServer(h, agentId) {
   tool('sources', 'Data sources',
     'The owner’s data sources: what each provides and when it last imported. Only their data counts; agents can’t add any.',
     {}, () => h.data.sources(), read);
+  tool('documents', 'The project documents',
+    'The documents of the project in its six phases: the proposal, the project plan, design reports, launch plans, progress and test reports, evaluations, and the final report. The harness makes each one by itself when its milestone is reached, out of what is on record, so nobody writes them or asks for them. With a document: that one in full.',
+    { document: z.string().optional().describe('Its id, like doc-3') },
+    ({ document }) => (document ? toMarkdown(h.documents.read(document)) : { phases: h.documents.phases('en').map(p => ({ phase: `${p.n} ${p.name}`, documents: p.kinds.flatMap(k => (k.docs.length ? k.docs.map(d => ({ id: d.id, name: d.name, version: d.version, title: d.title, ...(d.about ? { about: d.about } : {}), day: d.day })) : [{ name: k.name, when: k.off ? 'never: the owner doesn’t want it' : k.when }])) })) }), read);
+
   tool('growth', 'Organic growth',
     'Organic growth the harness flagged from the owner’s data: the evidence, where it comes from, the research it needs (an analysis that answers its finding), and the money set aside for it. Without an id, also the channels and which count as organic; only the owner decides that.',
     { growth: z.string().optional() },
@@ -420,6 +427,7 @@ export function createServer(h, agentId) {
 
 export async function runStdio({ path, agent }) {
   const h = new Harness({ path });
+  new DocumentFolder(h, path);
   const server = createServer(h, agent);
   await server.connect(new StdioServerTransport());
   const close = () => { try { h.close(); } catch { /* already closed */ } process.exit(0); };

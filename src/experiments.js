@@ -267,6 +267,7 @@ export class Experiments {
     exp.variants = d.variants;
     exp.hypothesis = d.hypothesis;
     exp.revision = (exp.revision || 1) + 1;
+    exp.revisedAt = this.h.now();
     delete exp.blocked;
     delete exp.rejected;
     this.save(exp);

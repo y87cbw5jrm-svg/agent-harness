@@ -6,6 +6,7 @@ import { MemoryStore } from '../src/store-memory.js';
 import { startBusiness, interviewTurn, agree, run, shownToAll, nextStep, todo } from '../app/agents.js';
 import { planView, thinView, detailsView, standsNow, sizeText, freedomText, stepView, growthViews, todoView, flowView, story, whereText, thinkingView, testView, meetingView, stepsNow, habit, madeView } from '../app/words.js';
 import { fakeClaude } from './fake-claude.js';
+import { textsOf } from './document-rules.js';
 
 export function clock(start = '2027-03-01T09:00:00Z') {
   let t = Date.parse(start);
@@ -73,7 +74,9 @@ export function readable(h, when) {
     todo: todo(h).map(x => todoView(h, x)), flow: [flowView(h), ...(nextStep(h).kind === 'wait' ? [flowView(h, { asks: true })] : [flowView(h, { step: nextStep(h) })])], story: story(h), where: [whereText(h), whereText(h, { lasting: true })], thinking: thinkingView(h),
     tests: h.store.all('experiment').map(e => testView(h, e.id)), meetings: h.meeting.all().map(r => meetingView(h, r.id)),
     steps: stepsNow(h).map(s => [s.name, s.label, habit(s)]), made: h.store.all('made').map(m => madeView(h, m.id)),
+    documents: h.documents.list().map(d => textsOf(h.documents.read(d.id))),
   };
+  assert.deepEqual(h.documents.failed, [], `${when}: a document that couldn’t be made`);
   for (const e of all.story) assert.ok(e.at && !Number.isNaN(Date.parse(e.at)), `${when}: “${e.text}” has no time`);
   for (const [part, value] of Object.entries(all)) for (const t of texts(value)) assert.doesNotMatch(t, CODE, `${when}, ${part}: ${t}`);
   return all;

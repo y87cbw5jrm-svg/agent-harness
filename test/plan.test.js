@@ -43,6 +43,26 @@ test('the plan says what customers want, how anyone knows, and who asks for each
   assert.match(planCopy(h), /## The problem it solves\nParents who both work[^\n]*\n\n## What customers want\n- I don’t want to think about dinner at six\.\n {2}Matters most\. Still a guess\.\n- I want to stop whenever I like\. \(Parents who tried a planner before\)\n {2}They said so: Three parents at school\.\n\n## Must always be true/);
 });
 
+test('what isn’t part of the plan and what can go wrong come out of the talk, and stay until the owner changes them', async () => {
+  const { h } = await working();
+  const v = planView(h);
+  assert.deepEqual(v.not, ['Delivering groceries.', 'Advice for people on a diet from a doctor.']);
+  assert.deepEqual(v.risks, [{ risk: 'Families stop after the first week, because planning feels like work.', measure: 'The first plan is ready within five minutes.' }, { risk: 'Too few people try it to learn anything.', measure: 'Start with parents at two schools nearby.' }]);
+  assert.match(planCopy(h), /\n## What isn’t part of it\n- Delivering groceries\.\n[^#]*\n## What can go wrong\n- Families stop after the first week, because planning feels like work\.\n {2}The first plan is ready within five minutes\.\n/);
+
+  /* Claude changes the plan: once without a word about them, and once with others, written down loosely. */
+  const says = change => { const ask = fakeClaude({ budget: 200 }); return async (...a) => { const r = await ask(...a); if (r.pve) change(r.pve); return r; }; };
+  const talk = async (ask, text) => { reopen(h); await interviewTurn(h, ask, text); agree(h); return planView(h); };
+  const same = await talk(says(d => { delete d.boundaries; delete d.risks; }), 'We can spend a little more on ads.');
+  assert.deepEqual([root(h).version, same.not, same.risks], [2, v.not, v.risks]);
+  const next = await talk(says(d => { d.boundaries = ['Recipes for restaurants.', '']; d.risks = ['A big shop copies it.', { text: 'It costs too much.', measure: '' }]; }), 'We do deliver groceries.');
+  assert.deepEqual([next.not, next.risks], [['Recipes for restaurants.'], [{ risk: 'A big shop copies it.', measure: '' }, { risk: 'It costs too much.', measure: '' }]]);
+  const none = await talk(says(d => { d.boundaries = []; d.risks = []; }), 'Leave those out.');
+  assert.deepEqual([none.not, none.risks], [[], []]);
+  assert.doesNotMatch(planCopy(h), /isn’t part of it|can go wrong/);
+  readable(h, 'a plan without them');
+});
+
 test('a plan a model writes down loosely keeps what it says, and nothing it can’t know', async () => {
   const { h, ask } = await working({ loose: true });
   const p = root(h);
@@ -90,6 +110,18 @@ test('what the owner finds out about a wish goes into the plan, and a wish that 
   assert.equal(last(h)[0], 'You found out that customers don’t want this: “I want to stop whenever I like”');
   assert.deepEqual(planView(h).must[0].asked, 'You ask for it.', 'what customers no longer ask for, the owner still does');
   readable(h, 'what was found out');
+});
+
+test('what the team made is out of date when the plan asks for something else, not when more is known', async () => {
+  const { h, ask } = await working({ steps: ['offer', 'test'] });
+  await run(h, ask);
+  const [m] = h.made.list({ step: 'offer' }), stale = () => madeView(h, m.id).stale;
+  h.made.use(OWNER, m.id);
+  assert.equal(stale(), false);
+  h.pve.foundOut(OWNER, 'business', 'W1', { known: 'heard', source: 'Four of the five parents I asked' });
+  assert.deepEqual([root(h).version, stale()], [2, false], 'the plan has a new version, and asks for the same');
+  h.pve.propose(OWNER, { pve: 'business', change: { op: 'add', section: 'requirements', item: { text: 'Every question gets an answer within a day.', check: 'Look at ten questions.' } } });
+  assert.equal(stale(), true);
 });
 
 test('what no number shows is as good as the owner’s last check', async () => {
@@ -165,8 +197,9 @@ test('going on and stopping read as what they are, and after a stop the owner ca
   assert.deepEqual([v.stop.plan.tone, v.stop.plan.big, v.stop.stands[0].label, v.stop.stands[0].now], ['bad', '1 of 4 doesn’t hold', 'It doesn’t hold', '8.8 refunds for every 100 paying customers.']);
   assert.equal(v.stop.business.small, 'In four weeks. Nothing won the last test.', 'a version that breaks a limit doesn’t win');
   off.h.made.decide(OWNER, off.stop.id, { what: 'stop' });
-  assert.equal(whereText(off.h), 'Everything is paused');
+  assert.equal(whereText(off.h), 'The project is closed', 'stopping at a pit stop is the end of the project');
   assert.equal(last(off.h)[0], 'You decided at the pit stop to stop');
+  assert.equal(off.h.documents.latest('final').title, '€1,164 profit in 20 days', 'with the final report');
   readable(off.h, 'a pit stop, and stopped');
 });
 

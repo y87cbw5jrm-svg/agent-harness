@@ -83,7 +83,7 @@ test('only the owner changes the workflow', () => {
   for (const fn of ['plug', 'unplug', 'move', 'set', 'use']) refused(() => h.workflow[fn]('ana', 'test', 1), /Only the owner changes the workflow/, 'forbidden');
   assert.equal(h.store.events({ limit: 100 }).filter(e => e.type === 'workflow.changed').length, 0);
   h.workflow.plug(OWNER, 'offer');
-  const e = h.store.events({ limit: 1 })[0];
+  const e = h.store.events({ limit: 100 }).filter(x => x.type === 'workflow.changed').pop();
   assert.deepEqual([e.actor, e.type, e.subject, e.data], [OWNER, 'workflow.changed', 'offer', { what: 'plugged', name: 'The offer' }]);
 });
 

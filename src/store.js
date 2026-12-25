@@ -152,16 +152,27 @@ export class Store {
     }
     this.db.exec('BEGIN IMMEDIATE');
     this.depth = 1;
+    this.soon = null;
+    let result;
     try {
-      const result = fn();
+      result = fn();
       this.db.exec('COMMIT');
-      return result;
     } catch (error) {
+      this.soon = null;
       try { this.db.exec('ROLLBACK'); } catch { /* the original error matters more */ }
       throw error;
     } finally {
       this.depth = 0;
     }
+    if (this.soon) this.soon();
+    return result;
+  }
+
+  /** Runs fn once the open transaction has been saved, or right away outside one. It is dropped when the
+      transaction is taken back, and a later fn takes its place. */
+  later(fn) {
+    if (this.depth === 0) fn();
+    else this.soon = fn;
   }
 
   /** Runs fn inside the open transaction. If it throws, only its own changes are taken back, and the

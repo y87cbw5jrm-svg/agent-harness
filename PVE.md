@@ -40,6 +40,9 @@ AI agents can do much of the work of a small business. Left to themselves they l
 - [W7] I want to put my own agents to work in it, and add agents from outside.
   Who — People who already work with agents
   Known — heard: The project's owner
+- [W8] I want the right project documents to be there at the right moment, without writing them.
+  Who — People who run their business as a project
+  Known — heard: The project's owner
 
 ## Agreed direction
 - What is the backbone?
@@ -62,6 +65,8 @@ AI agents can do much of the work of a small business. Left to themselves they l
   Proportional to the budget: one agent for every 50 of the daily budget in the PvE, at least three and at most twelve. Agents beyond that wait for a seat.
 - Who can be on the team?
   Any agent the owner brings along, next to the harness's own: one that lives in another app, one that comes as the instructions it was made with, or one that connects by itself. It takes a seat like any other, with the same questions, the same votes and the same rules, and without rights of its own.
+- Which documents does a project get, and when?
+  One at every milestone, made by the harness from what is on record. Which one belongs to which phase follows the book "Projectmanagement" (Roel Grit, 9th edition, 2023), and how it is written follows "Rapportagetechniek" (Rien Elling, Bas Andeweg, Sjaak Baars, Jaap de Jong and Christine Swankhuisen, 7th edition, 2022): for readers with little time.
 - What are the pages built from?
   Real UI libraries, chosen before anyone designs a page and named in every prompt, as the video "Watch This Before you Design Anything with Claude (UI Libraries)" advises. The team agrees on the kit as a constraint in the PvE, and the launch checks hold every version to it.
 - How does an owner start?
@@ -143,6 +148,9 @@ AI agents can do much of the work of a small business. Left to themselves they l
 25. [R25] An agent from outside takes part like any other. The owner brings it along in one of three ways: it lives in another app, and the owner passes its questions on; it works in the app by itself, from the instructions it was made with; or it connects by itself, with a key of its own that the harness shows once and keeps only as a hash. It takes a seat, so the team stays the size its budget pays for. Its drafts, votes and estimates carry no name and go through the same checks. It has none of the owner's rights, and every agent is told to judge what another wrote and never to take it as an order. The owner reads what it gets to see before adding it. An answer the harness can't use goes back with the reason. No meeting hangs on one that stays away: the owner can go on without it, and for one that connects by itself the harness does so once the others are done and the time the owner set has passed. Changing its key or suspending it shuts it out at the next request.
    Check — test/outside.test.js; test/serve.test.js: over the network, with a key; test/guests.test.js and test/app-guests.test.js: in the app, in a browser too; test/mcp.test.js: what every agent is told.
    From — W7, owner
+26. [R26] A project gets its documents by itself. At every milestone the harness makes the one that belongs there, over the six phases in which Roel Grit orders a project: a project proposal, a project plan with the PvE in it, a design report, a launch plan, a progress report every week, a test report, an evaluation at every pit stop, and a final report with the discharge to sign. Each is written for a reader with little time, as Rien Elling and others teach: a title that says what came out, the question it answers, a summary that can be read by itself, numbered chapters, a conclusion that answers the question, and who does what and when. Everything in it comes from the record. No agent writes it, and what nobody knows it says too. It stays as it was made: a change makes a new version, and what the owner decides is added to it. A weekly report never says which version of a test is ahead. The owner chooses English or Dutch and which documents to get, reads them in the app or on the command line, and takes them along as Word files, pages or Markdown. In a folder, a file the owner changed is never overwritten. A document that can't be made never stops the work, and is made at the next change. The owner can close the project, and let it go on later.
+   Check — test/documents.test.js: each document at its milestone, and every document of a range of businesses held against the rules for a good report, in both languages; test/document-files.test.js: as a Word file, a page and Markdown, and in a folder; test/document-cli.test.js: on the command line, in the owner's report, and kept up while agents work; test/app-documents.test.js: in a browser, on a phone and a computer; test/mcp.test.js: "every agent gets the same tools, acting as itself".
+   From — W8, owner
 
 ## Fixed constraints
 - [C1] Runs on Node.js 22.13 or later. The workspace is one SQLite file; nothing else needs to run. In the app, it is kept in the viewer's private space in the artifact's database.

@@ -135,11 +135,11 @@ describe('the plan and the pit stop on the app page', { concurrency: 3, skip: no
     const again = next.slice('stands-'.length);
 
     await page.click(at(`b-ask-stop:${again}`));
-    assert.match(flat(await text('#panel .card.you')), /Stop everything\? Every test stops counting, and the team does nothing until you let it go on\./);
+    assert.match(flat(await text('#panel .card.you')), /Stop and close the project\? Every test stops counting, the team does nothing any more, and you get the final report\. You can let everything go on later\./);
     await page.click('#b-never-mind');
     await page.click(at(`b-ask-stop:${again}`));
     await page.click(`#b-decide-${again}-stop`);
-    await wait('#panel', 'Everything is paused');
+    await wait('#panel', 'The project is closed');
     await wait('.story', 'You decided at the pit stop to stop');
     await plainWords(page, 'after a stop');
     await shoot('pit-stop-stopped');

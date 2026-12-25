@@ -14,7 +14,7 @@ owner's data sources (payments, analytics, ads), never from the agents. Profit i
 out in those sources. A version that makes less profit per customer than the current one can't win, and
 a test without measured profit ends undecided: nobody wins, and nobody's forecast is scored.
 
-It combines four methods:
+It combines five methods:
 
 | Method | In the harness |
 | --- | --- |
@@ -22,6 +22,7 @@ It combines four methods:
 | ***Ontwerpen van technische innovaties*** | How a PvE comes about and stays true, after the book by Inge Oskam and others. It starts from the problem and from what customers want, in their own words, and works towards the details. A wish is a guess until someone said it or numbers show it. After every test a pit stop holds the PvE against the numbers, and the owner decides: go on, change it or stop. See [The PvE, from problem to details](#the-pve-from-problem-to-details). |
 | **Wicked Problems** | Understand before acting. An analysis needs a three-level cause map, all nine lenses, at least two competing explanations that each predict something the others don't, and a test order. The explanations, in that order, become the next experiments. One of the lenses is the minority rule: a few who won't bend can decide for everyone else, as when one strict eater picks the restaurant for the table. The report and the app show the owner what the team found through it. |
 | **Meeting** | How the team decides every piece of work. Each agent drafts its own version in private, or passes. The drafts open together without names and everyone votes; the draft with the most votes and one drawn at random go on the agenda. Each agent seals the chance that each works, they talk about the gap, seal again, and the team goes ahead with the one it gives the better chance. Every forecast gets a Brier score when reality answers it. See [Meetings](#meetings). |
+| ***Projectmanagement*** and ***Rapportagetechniek*** | A project goes through six phases, and at every milestone the harness makes the document that belongs there, from the project proposal to the final report. Which ones follows the book by Roel Grit. How they are written, for readers with little time, follows the one by Rien Elling and others. See [Project documents](#project-documents). |
 
 Around these sit the parts a business needs:
 
@@ -91,7 +92,8 @@ comes the leverage map: an idea whose first test would cost €20 is refused, on
 dropped because it saves too little time, and the next one holds. Last comes a pit stop: a customer wish that
 was a guess all season gets its source and its answer, and the owner takes over two of the team's three
 changes to the PvE. The demo says who drafted what; the meetings never do. It ends with the season's profit,
-each agent's own record and the owner's report, `harness-demo/report.html`.
+each agent's own record, the owner's report, `harness-demo/report.html`, and the 60 project documents that
+were made on the way, as Word files in `harness-demo/documents`.
 
 The demo agents are scripts, not language models, and its customers and money are simulated: by the
 harness's own rule, none of it is progress. Real agents connect over MCP and make the same calls.
@@ -151,14 +153,18 @@ yours, blue the team's, pink real people, green a good result and red a problem.
      Or bring in a file. The tests decide on these numbers, and profit counts.
    - Show everyone the version that won, or the old one when none did. The agents' next test starts from it.
    - Say whether the team tries again, when it met on a decision twice without going ahead.
+7. **You get the documents of the project**, each at its milestone, in English or in Dutch: the proposal before
+   you agree, the plan when you do, a design report, a launch plan, a report every week, a test report, an
+   evaluation, and a final report when you close the project. Read them on the page, save one as a Word file or
+   all of them together, or copy the text. See [Project documents](#project-documents).
 
 | Tab | |
 | --- | --- |
-| Today | The flow, what waits for you, the most urgent first, and what happened |
+| Today | The flow, what waits for you, the most urgent first, new documents, and what happened |
 | Tests | The running test and the ones that ended: the versions, how far each is, the result |
 | Numbers | A day to fill in, files, and the profit per week |
 | Team | Who is on the team, the agents you brought along, the steps they take, what they made, their meetings, what the team may do alone, and the full log |
-| Plan | The plan, with how it stands next to your numbers and what is still a guess, to change or copy; what is settled in detail; pausing everything; deleting the business |
+| Plan | The plan, with how it stands next to your numbers and what is still a guess, to change or copy; what is settled in detail; the project documents, and closing the project; pausing everything; deleting the business |
 
 What you type is saved as rows from two sources, `typed-counts` and `typed-money`, under the same rules as
 any import: changing a day adds the difference.
@@ -189,10 +195,11 @@ harness import payments.csv --source payments
 harness status
 ```
 
-`harness init` creates `harness.db` in the current folder. Use `--db <file>` or `HARNESS_DB` to point at
-another one. [examples/business.pve.md](examples/business.pve.md) shows the PvE format, including the
-problem, the customers' wishes, and metrics: `refunds/paid <= 5%` is a limit, `paid/trial: increase` is a
-goal, and `daily_spend <= 150` is the business budget.
+`harness init` creates `harness.db` in the current folder, and keeps the [project documents](#project-documents)
+in `documents` next to it. Use `--db <file>` or `HARNESS_DB` to point at another workspace.
+[examples/business.pve.md](examples/business.pve.md) shows the PvE format, including the problem, the customers'
+wishes, and metrics: `refunds/paid <= 5%` is a limit, `paid/trial: increase` is a goal, and `daily_spend <= 150`
+is the business budget.
 
 ## The PvE, from problem to details
 
@@ -236,7 +243,7 @@ In the file it looks like this:
   and the advice. To change the PvE, the changes are written out, each with its reason. The team picks one draft
   in a [meeting](#meetings).
 - **You decide.** Take over all of the changes, or some; go on without them; change the PvE in your own words;
-  or stop, which pauses everything. Doing what the team advised scores its forecast as right. With
+  or stop, which closes the project. Doing what the team advised scores its forecast as right. With
   `harness workflow set pitstop --ask no` the team goes on by itself when that is its advice, but it never
   changes the PvE or stops without you.
 
@@ -360,6 +367,63 @@ harness made skip made-1                      # or go on without the test
 ```
 
 In the app, the map is on the first screen, for anyone without an idea.
+
+## Project documents
+
+At every milestone the harness makes the document that belongs there. Which document belongs to which phase
+follows Roel Grit, *Projectmanagement* (9th edition, Noordhoff, 2023, ISBN 978-90-01-07816-4). How each one is
+written follows Rien Elling, Bas Andeweg, Sjaak Baars, Jaap de Jong and Christine Swankhuisen,
+*Rapportagetechniek* (7th edition, Noordhoff, 2022, ISBN 978-90-01-07856-0): for readers with little time.
+
+| Phase | Document | Made when | The question it answers |
+| --- | --- | --- | --- |
+| 1 Initiative | `proposal` Project proposal *(projectvoorstel)* | The idea is clear enough to judge | Is this idea worth working out into a plan? |
+| 2 Definition | `plan` Project plan *(plan van aanpak)*, with the PvE as an appendix | You agree to the plan, and again when it changes | What does this project deliver, how, and within which limits? |
+| 3 Design | `design` Design report *(ontwerprapport)* | The team has picked a design | What do customers get to see, and why this? |
+| 4 Preparation | `launch` Launch plan *(draaiboek)* | A test is ready to start | Can the test start, and who does what, and when? |
+| 5 Realisation | `progress` Progress report *(voortgangsrapport)* | Every week while a test runs, or while work without a test goes on | Does it go as planned, and do you have to do something? |
+| | `test` Test report *(testrapport)* | A test has ended | Does the new version do better than the current one? |
+| | `evaluation` Evaluation *(evaluatie)* | At every pit stop | Does the project go on, change or stop? |
+| 6 Aftercare | `final` Final report, with the discharge to sign *(eindverslag met decharge)* | You close the project | What did the project deliver, and what did it cost? |
+
+- **Nobody writes them.** They come out of what is on record: the PvE, the meetings, your numbers and what you
+  decided. No agent is asked, so they cost nothing and hold nothing that didn't happen. What nobody knows, they
+  say too.
+- **The project, after Grit.** Six phases, with moments at which the client decides to go on, to change course or
+  to stop. Here those are the plan, the start of a test until the team may start one alone, and every pit stop.
+  The project plan says why there is a project, what comes out of it and what doesn't, which steps lead there, how
+  good it has to be, who does what, when, what it costs and brings, and what can go wrong. The weekly report goes
+  through the five things a project is steered on: time, money, quality, information and organisation.
+- **The writing, after Elling and others.** The title says what came out. The first page names the reader and the
+  question. The summary can be read by itself. The introduction says why the report is there, what it asks and how
+  it goes on; the chapters have a number and a heading that says something; the conclusion answers the question,
+  and every recommendation says who does what, and when.
+- **They stay as they were made.** A plan or a design that changes gets a new version next to the old one. What
+  you decide about a document is added to it, like a signature. One that is made long after its milestone, for a
+  business from before there were documents, says so.
+- **A weekly report never says which version is ahead**: whoever looks before enough people have been counted sees
+  winners that aren't there.
+- **You choose.** In English or in Dutch, and only the ones you want. As a Word file, as a page to read or print,
+  or as Markdown. `harness init` keeps them in the folder `documents`, each as soon as it is made. A file you
+  changed is never overwritten, and one you deleted doesn't come back.
+- **Closing the project is up to you**: with `harness docs close`, or by stopping at a [pit
+  stop](#the-pve-from-problem-to-details). Everything stops, and the final report holds the result against the
+  plan, with the time, the money, what was learned and what is left to do. `harness resume` lets it go on.
+
+```sh
+harness docs                                  # the six phases, with what there is and when the rest comes
+harness docs plan                             # read the newest project plan
+harness docs save all --as html --out out     # or: docx, md
+harness docs folder reports --as docx         # keep them all in a folder of your choice
+harness docs off progress                     # and: on progress
+harness docs language nl
+harness docs close --note "It pays for itself now."
+```
+
+This is the method of both books in the harness's own words, with nothing copied from them. It rests on what
+anyone can read about them: their tables of contents, and summaries by students and teachers. What Grit asks of a
+progress report, an evaluation and a final report wasn't among that, so those three follow what is usual in Dutch
+project work.
 
 ## The team's size
 
@@ -612,6 +676,7 @@ workflow, the team's level and what the team may do alone. Its tools:
 | A/B tests | `experiment_design`, `experiment_revise`, `experiment_launch`, `experiment_assign`, `experiment_get`, `launch_check` |
 | Real-world data, read only | `money`, `sources` |
 | Organic growth, read only | `growth` |
+| The project documents, read only | `documents` |
 | Spending | `spend_request` (with `growth`, from a growth's fund) |
 
 An agent that isn't always there can do its part of a meeting in three visits instead of five: its draft; its
@@ -683,6 +748,8 @@ harness made [<id>]                     what the team made in them; and: made us
 harness leverage [<way>]                the leverage map: ideas that start at zero cost
 harness made tried <id> --before 40 --after 31   what you measured when you tried an idea; or: made skip <id>
 harness made decide <id> go_on|change|own|stop   at a pit stop; with change, --only 1,3 takes over some of the changes
+harness docs [<id>|<kind>]              the project documents: see Project documents; and: docs save|folder|on|off|language
+harness docs close [--note "…"]         end the project: everything stops, and the final report is made
 harness ui [<pve>] [--catalog]          the UI kit pages are built from, and the advice
 harness approvals                       the queue
 harness approve <id> [--note "…"]       or: harness reject <id> --note "…"
@@ -803,6 +870,9 @@ model is involved, so the numbers measure the harness's rules. In short, from
 - **The PvE is held against four weeks at a time.** That is long enough for a small business to have some
   numbers, and short enough to see a change. A season or a holiday can look like progress or like a problem,
   and with few people counted most goals read *no clear difference*.
+- **The documents say what is on record, and no more.** They are put together by rules, not by someone who knows
+  your business, so they don't judge whether a text or an idea is any good. What you, the team or a customer wrote
+  stays in the language it was written in, also in a document in the other one.
 - **Nothing measures whether a text is good.** The harness checks that what a step made has every part, serves
   the PvE and holds no made-up urgency. Whether it is any good is for your yes and, once people see it, for
   the numbers.
@@ -848,6 +918,8 @@ model is involved, so the numbers measure the harness's rules. In short, from
   so you are the messenger. A question is long, about 6,000 to 8,500 characters in the tests, because it holds all
   that the agent needs: it sees nothing else. This is tested with stand-ins for those apps, not yet with each app
   itself. The rest of the team waits for the answer, or goes on without the agent when you say so.
+- **Saving a document is up to Claude.** The page asks Claude to save the file, and Claude may ask you first. Where
+  it can't, like for someone else who opens the page, only copying the text is left.
 - **Not in the app yet:** agents that connect by themselves, the owner's growth funds and spending requests,
   policy settings, and the owner's report. The command line has them all.
 
@@ -862,6 +934,10 @@ src/workflow.js       the workflow: the library of steps, the owner's order, wha
 src/made.js           what the team makes in a step, and the owner's answer to it
 src/pitstop.js        the pit stop: the PvE next to the numbers, what is settled, the team's advice
 src/leverage.js       the leverage map, the test sheet of an idea, and what a trial says
+src/documents.js      the project documents: which one is due at which milestone, versions, what is new
+src/document-*.js     what each says and in which words, as a Word file, a page or Markdown, and in a folder
+src/paper.js          how a report is put together: its parts, its numbers and its references
+src/plain.js          limits, goals, amounts and dates in everyday words, in English and in Dutch
 src/understand.js     Wicked Problems analyses and findings
 src/lenses.js         the nine lenses and their questions
 src/data.js           real-world data: sources, imports, money
@@ -885,6 +961,7 @@ app/outside.js        the app: agents from outside, the question to pass on and 
 app/words.js          the app: everything the owner reads, in the plan's own words
 app/numbers.js        the app: the numbers the owner types in or brings in from a file
 app/views.js          the app: what each part of the page shows
+app/documents.js      the app: the project documents, taking them along, and closing the project
 app/map.js            the app: the leverage map, the ideas on it, and an idea's test sheet
 app/html.js           the app: templates that escape what they show, and the parts all views share
 app/main.js           the app: what happens when the owner taps something

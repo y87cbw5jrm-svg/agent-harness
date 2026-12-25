@@ -2,8 +2,10 @@
    what the artifact gives the page: the fake Claude answers the page's real prompts, and the database
    lives in the test, so it survives a reload. What the tests may steer, in the page's window:
    __delay (ms between the parts of an answer), __failNext (the next question fails: busy), __deny (the
-   viewer doesn't allow Claude), __noCopy (the browser refuses to copy), __asked (questions so far),
-   __most (the most at once) and __copied. On the opened page's db: down = true makes every write fail,
+   viewer doesn't allow Claude), __noCopy (the browser refuses to copy; 'rich': only a text with its layout),
+   __noSave (the code with which saving a file fails), __asked (questions so far), __most (the most at once),
+   __copied, __copiedHtml (the same with its layout) and __saved (the files the viewer saved: { filename,
+   data }, with the data in base64). On the opened page's db: down = true makes every write fail,
    slow = 25 makes each take 25 ms, and hot = the text of window.__snapshot() is what the page gets back
    when it loads as a new version. */
 import assert from 'node:assert/strict';
@@ -21,7 +23,7 @@ let chromium = null;
 try { ({ chromium } = createRequire(import.meta.url)('playwright')); } catch { /* not installed */ }
 export const noBrowser = !chromium && 'Playwright isn’t installed';
 
-/* What the artifact gives the page: claude.use('sample' | 'db' | 'user') and claude.hot. Like the real
+/* What the artifact gives the page: claude.use('sample' | 'db' | 'user' | 'downloads') and claude.hot. Like the real
    one, sample works on two questions at once, lets four wait and refuses the rest. */
 const MOCK = `(() => {
   const answer = window.__fakeClaude(window.__faults || { lensMissing: true });
@@ -78,12 +80,29 @@ const MOCK = `(() => {
     },
   });
   const user = { id: async () => 'viewer-1', isOwner: async () => true, canEdit: async () => true, can: async () => true };
+  /* Like the real one it only takes a file while the viewer's tap still counts. */
+  window.__saved = [];
+  const downloads = { save: async ({ filename, data }) => {
+    if (!navigator.userActivation.isActive) throw error('bad_request', 'Not in a tap.');
+    if (window.__noSave) throw error(window.__noSave, 'Not saved.');
+    const bytes = typeof data === 'string' ? new TextEncoder().encode(data) : new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+    let text = ''; for (const b of bytes) text += String.fromCharCode(b);
+    window.__saved.push({ filename, data: btoa(text) });
+    return { status: 'saved' };
+  } };
   const has = name => !(window.__without || []).includes(name);
   window.claude = {
-    use: async name => (!has(name) ? null : name === 'sample' ? sample : name === 'db' ? { doc, collection } : name === 'user' ? user : null),
+    use: async name => (!has(name) ? null : name === 'sample' ? sample : name === 'db' ? { doc, collection } : name === 'user' ? user : name === 'downloads' ? downloads : null),
     hot: { snapshot: fn => { window.__snapshot = fn; }, ready: async fn => { const before = await window.__hot(); fn(before ? JSON.parse(before) : undefined); } },
   };
-  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async t => { if (window.__noCopy) throw new Error('Not allowed.'); window.__copied = t; } } });
+  const allowed = rich => { if (window.__noCopy === true || (rich && window.__noCopy)) throw new Error('Not allowed.'); };
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+    writeText: async t => { allowed(); window.__copied = t; },
+    write: async ([item]) => {
+      allowed(true);
+      window.__copied = await (await item.getType('text/plain')).text(); window.__copiedHtml = await (await item.getType('text/html')).text();
+    },
+  } });
 })();`;
 
 /** Opens the built page. faults are the fake Claude's; without: capabilities the viewer doesn't give. */

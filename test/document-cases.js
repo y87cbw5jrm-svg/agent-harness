@@ -1,0 +1,110 @@
+/* Every kind of moment a project document can be about. Each case makes a business that is at that moment, with
+   its documents in English (en) or Dutch (nl), and returns it. */
+import { atPitStop, working, started, clock } from './business.js';
+import { workspace, readyTest, designTest, feed, makes, DAY } from './helpers.js';
+import { OWNER } from '../src/harness.js';
+
+/* ---- a business from the app ---- */
+
+/* In the app the documents are in the language the owner speaks. */
+const speaks = lang => ({ language: lang === 'nl' ? 'Dutch' : 'English' });
+const inApp = async lang => { const now = clock(), { h, ask } = await working(speaks(lang), now); return { h, ask, now }; };
+/** What came in for its first test. share: how many trials pay, per version. n: how many came. */
+export function came(h, share, n) {
+  const at = h.now(), paid = v => Math.round(n[v] * share[v]);
+  const row = version => (metric, value, more) => ({ at, metric, value, experiment: 'exp-1', version, ...more });
+  h.data.ingest(OWNER, 'payments', ['A', 'B'].flatMap(v => Array.from({ length: paid(v) }, (_, k) => row(v)('payment', 6, { currency: 'EUR', unit: `${v}${k}-${at}` }))));
+  h.data.ingest(OWNER, 'analytics', ['A', 'B'].flatMap(v => [['trial', n[v]], ['paid', paid(v)], ['refunds', Math.round(paid(v) * (share.refunds ?? 0.02))]].map(([metric, value]) => row(v)(metric, value))));
+}
+const running = async (lang, days, share, n) => { const x = await inApp(lang); await started(x.h, x.ask); x.now.add(days * DAY); if (share) came(x.h, share, n); x.h.tick(); return x; };
+const stopAt = async lang => { const x = await atPitStop(speaks(lang)); x.now.add(DAY); return x; };
+
+/* ---- a business on the command line ---- */
+
+const onLine = (lang, more) => { const x = workspace(more); x.h.documents.set(OWNER, { lang }); return x; };
+/** A test that ran without the owner's yes, and what it measured. */
+const ran = (lang, rates, { spec = {}, ...more } = {}) => {
+  const x = onLine(lang);
+  x.h.setPolicy(OWNER, { launchLevel: 0 });
+  const e = readyTest(x.h, 'ana', spec);
+  x.h.experiments.launch('ana', e.id, {});
+  if (rates) feed(x.h, e.id, rates, { clock: x.clock, ...more });
+  return { ...x, e };
+};
+const paid = (a, b) => ({ A: { paid: a }, B: { paid: b } });
+
+export const CASES = {
+  week: async lang => (await running(lang, 7, { A: 0.08, B: 0.14 }, { A: 350, B: 350 })).h,
+  slow: async lang => (await running(lang, 8, { A: 0.08, B: 0.14 }, { A: 300, B: 310 })).h,
+  refunds: async lang => { const { h, now } = await running(lang, 8, { A: 0.08, B: 0.14, refunds: 0.2 }, { A: 90, B: 80 }); now.add(6 * DAY + 1000); h.tick(); return h; },
+  dark: async lang => (await running(lang, 7)).h,
+  pit: async lang => (await stopAt(lang)).h,
+  stopped: async lang => { const { h, stop } = await stopAt(lang); h.made.decide(OWNER, stop.id, { what: 'stop', note: 'I found a job.' }); return h; },
+  closed: async lang => { const { h, stop, now } = await stopAt(lang); h.made.decide(OWNER, stop.id, { what: 'go_on' }); now.add(40 * DAY); h.documents.close(OWNER, { note: 'It works, and it runs by itself now.' }); return h; },
+  win: lang => ran(lang, paid(0.04, 0.07)).h,
+  none: lang => ran(lang, paid(0.04, 0.041)).h,
+  worse: lang => ran(lang, paid(0.07, 0.04)).h,
+  limit: lang => ran(lang, { A: { paid: 0.05, refunds: 0.02 }, B: { paid: 0.08, refunds: 0.2 } }).h,
+  few: lang => { const { h, clock: c, e } = ran(lang, paid(0.04, 0.06), { days: 3 }); c.advance(e.design.maxDays + 2); h.tick(); return h; },
+  wrong: lang => {
+    const { h, clock: c, e } = ran(lang);
+    c.advance(1);
+    h.data.ingest(OWNER, 'analytics', [{ id: 'bogus', at: h.now(), metric: 'paid', value: 9999, experiment: e.id, version: 'A' }]);
+    feed(h, e.id, paid(0.04, 0.06), { clock: c });
+    return h;
+  },
+  ended: lang => { const { h, e } = ran(lang, paid(0.04, 0.06), { days: 3 }); h.experiments.abort(OWNER, e.id, 'We move to another shop next week.'); return h; },
+  three: lang => ran(lang, { A: { paid: 0.04 }, B: { paid: 0.07 }, C: { paid: 0.05 } }, { spec: {
+    variants: [{ name: 'Current trial', copy: 'Start your free trial.' }, { name: 'Guided first week', copy: 'Plan your first week in five minutes.' }, { name: 'Recipe box', copy: 'Start with ten recipes your children eat.' }], dailyTraffic: 700,
+  } }).h,
+  wait: lang => { const { h, clock: c } = ran(lang, null, { spec: { wait: 14 } }); c.advance(7); h.tick(); return h; },
+  asks: lang => { const { h } = onLine(lang), e = readyTest(h); h.experiments.launch('ana', e.id, { dailySpend: 25 }); return h; },
+  no: lang => { const h = CASES.asks(lang); h.approvals.decide(OWNER, h.approvals.list({ status: 'pending' })[0].id, 'reject', 'Wait until after the holidays.'); return h; },
+  own: lang => { const { h } = onLine(lang), e = designTest(h); h.experiments.launch(OWNER, e.id, { dailySpend: 40 }); return h; },
+  spend: lang => {
+    const { h, clock: c } = onLine(lang), e = designTest(h);
+    h.data.addSource(OWNER, { id: 'ads', kind: 'ads', provides: ['ad_spend'] });
+    h.experiments.launch(OWNER, e.id, { dailySpend: 10 });
+    feed(h, e.id, paid(0.04, 0.06), { clock: c, days: 7 });
+    h.data.ingest(OWNER, 'ads', [{ at: h.now(), metric: 'ad_spend', value: -140, currency: 'EUR' }]);
+    return h;
+  },
+  /* a workflow without a test: texts for customers, and then the work itself */
+  text: lang => {
+    const { h, clock: c } = onLine(lang);
+    h.workflow.use(OWNER, 'content');
+    for (const step of ['customers', 'content']) {
+      makes(h, step);
+      const a = h.approvals.list({ status: 'pending' })[0];
+      if (a) h.approvals.decide(OWNER, a.id, 'approve');
+      c.advance(1);
+    }
+    c.advance(8);
+    h.tick();
+    return h;
+  },
+  /* the plan changes: another limit, a day later another requirement and another step, and then the language */
+  plan: lang => {
+    const { h, clock: c } = onLine(lang), change = fn => { const d = structuredClone(h.pve.root()); fn(d); h.pve.put(OWNER, d, {}); };
+    change(d => { d.title = 'Weekly meal planner'; Object.assign(d.constraints[0], { metric: 'daily_spend <= 40', text: 'Advertising costs at most €40 a day.' }); });
+    c.advance(1);
+    change(d => { d.requirements = [...d.requirements.filter(x => x.id !== 'R2'), { id: '', text: 'Works on every phone sold since 2020.', check: 'Try it on three old phones.' }]; });
+    h.workflow.plug(OWNER, 'pitstop');
+    c.advance(1);
+    h.documents.set(OWNER, { lang: lang === 'nl' ? 'en' : 'nl' });
+    return h;
+  },
+  /* a business from before there were documents: they are all made at once, afterwards */
+  before: lang => before(() => ran(lang, paid(0.04, 0.07)).h),
+};
+
+/** Makes a business without a document, as versions before this one did, and then opens it in this one. */
+export function before(make) {
+  const flush = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(workspace().h.documents), 'flush');
+  const docs = Object.getPrototypeOf(workspace().h.documents);
+  docs.flush = () => {};
+  let h;
+  try { h = make(); } finally { Object.defineProperty(docs, 'flush', flush); }
+  h.tick();
+  return h;
+}

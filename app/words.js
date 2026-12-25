@@ -4,16 +4,18 @@
    results, meetings, what waits for the owner, what happened, and why something was refused. It only reads: nothing here changes the business. */
 import { OWNER } from '../src/harness.js';
 import { money, plural, and } from '../src/util.js';
-import { parseMetric, thinSpots, toMarkdown, wishesOf } from '../src/pve.js';
+import { parseMetric, thinSpots, asks, wishesOf } from '../src/pve.js';
 import { parseKit } from '../src/ui.js';
+import { speaker, common, cap, localDay, noon, addDays } from '../src/plain.js';
 import { ENDED } from '../src/experiments.js';
 import { LEVERAGE, WAYS, PARTS, sourceOf, costText, judge, laterText, ruleText } from '../src/leverage.js';
 import { PIT_STOP } from '../src/pitstop.js';
 import { ACTIVE, appState, checkDraft, looseDoc, nextStep, todo, turns, keeps } from './agents.js';
 import { called, placeOf, recordOf, roomFor } from './outside.js';
 
+export { cap, localDay, addDays };
+
 const DAY = 86400000;
-export const cap = s => (s ? s[0].toUpperCase() + s.slice(1) : '');
 const low = s => (/^(?:[A-Z][a-z]|A )/.test(s) ? s[0].toLowerCase() + s.slice(1) : s);
 const stop = s => { const t = String(s || '').trim(); return !t || /[.!?…]["”’)]?$/.test(t) ? t : `${t}.`; };
 const num = n => Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 });
@@ -34,15 +36,6 @@ export function currencyOf(h) {
 
 /* ---------- days ---------- */
 
-/** The calendar day of a moment, where the owner is: 2026-12-22. */
-export function localDay(iso) {
-  const d = new Date(iso);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
-
-const noon = day => new Date(`${day}T12:00:00`);
-export const addDays = (day, n) => { const d = noon(day); d.setDate(d.getDate() + n); return localDay(d); };
-
 /** A day in words, next to today: today, yesterday, or Mon 21 Dec. */
 export function dayText(day, today) {
   if (day === today) return 'today';
@@ -60,56 +53,14 @@ export function whenText(iso, now) {
 
 /* ---------- numbers, limits and goals ---------- */
 
-const COMMON = {
-  visits: 'visits', visitors: 'visitors', exposures: 'people who saw it', trial: 'trials', signup: 'sign-ups', signups: 'sign-ups',
-  paid: 'paying customers', order: 'orders', payment: 'payments', purchase: 'purchases', refund: 'money paid back', refunds: 'refunds',
-  complaints: 'complaints', spend: 'spending', ad_spend: 'spending on ads', cost: 'costs', fee: 'fees', new_people: 'new people',
-};
-const MONEY = /(^|_)(spend|spending|cost|costs|budget|price|revenue|profit|income|turnover|fees?|sales_value)$/;
-const EVERY = { daily: 'day', weekly: 'week', monthly: 'month' };
-const OPS = { '<=': 'at most', '<': 'less than', '>=': 'at least', '>': 'more than', '=': 'exactly' };
+/** The words for numbers: the ones agreed in the interview come first. */
+const say = h => speaker({ currency: currencyOf(h), names: appState(h).words || {} });
 
-/** What a metric counts, as the owner would say it: the words agreed in the interview come first. */
-export function nameOf(h, metric) {
-  const own = appState(h).words || {};
-  return own[metric] || COMMON[metric] || String(metric).replace(/_/g, ' ');
-}
-
-/** A rate as people count: 5% is 5 of every 100, 0.5% is 1 of every 200. */
-function outOf(rate) {
-  for (const n of [100, 200, 400, 1000, 10000]) {
-    const x = rate * n;
-    if (x >= 1 - 1e-9 && Math.abs(x - Math.round(x)) < 1e-6) return [Math.round(x), n];
-  }
-  return [+(rate * 100).toFixed(2), 100];
-}
-
-function limitText(h, m) {
-  const op = OPS[m.op] || m.op;
-  if (m.per) {
-    const [x, n] = outOf(m.value);
-    return `${cap(nameOf(h, m.name))}: ${op} ${num(x)} for every ${num(n)} ${nameOf(h, m.per)}`;
-  }
-  const own = (appState(h).words || {})[m.name];
-  const every = /^(daily|weekly|monthly)_(.+)$/.exec(m.name);
-  const value = m.percent ? `${num(m.value * 100)}%` : MONEY.test(m.name) ? amount(m.value, currencyOf(h)) : num(m.value);
-  return `${cap(own || nameOf(h, every ? every[2] : m.name))}: ${op} ${value}${every && !own ? ` a ${EVERY[every[1]]}` : ''}`;
-}
-
-function goalText(h, m) {
-  const more = m.goal === 'increase' ? 'More' : MONEY.test(m.name) ? 'Less' : 'Fewer';
-  return `${more} ${nameOf(h, m.name)}${m.per ? ` for every 100 ${nameOf(h, m.per)}` : ''}`;
-}
+/** What a metric counts, as the owner would say it. */
+export const nameOf = (h, metric) => say(h).name(metric);
 
 /** A limit or a goal in words. Takes the harness's metric, or the way a draft writes it. */
-export function metricText(h, metric, section = 'requirements') {
-  if (!metric) return '';
-  let m = metric;
-  if (typeof metric === 'string') {
-    try { m = parseMetric(metric, section); } catch { return metric; }
-  }
-  return m.goal ? goalText(h, m) : limitText(h, m);
-}
+export const metricText = (h, metric, section) => say(h).metric(metric, section);
 
 /* ---------- the plan ---------- */
 
@@ -149,7 +100,7 @@ export function planView(h) {
     wishes: d.wishes.map(w => ({ id: w.id, text: w.text, who: w.who, matters: MATTERS[w.importance], known: w.known, label: KNOWN_BY[w.known][0], tone: KNOWN_BY[w.known][1], source: w.source })),
     offer: [['What you offer', d.deliver.deliverable], ['Who it is for', d.deliver.audience], ['What it does for them', d.deliver.outcome]].filter(x => x[1]),
     must: d.requirements.map(item('requirements')), limits: d.constraints.map(item('constraints')), better: d.preferences.map(item('preferences')),
-    decided: d.direction, check: d.howToCheck,
+    decided: d.direction, check: d.howToCheck, not: d.boundaries, risks: d.risks,
   };
 }
 
@@ -233,6 +184,8 @@ export function planCopy(h) {
     ...(p.wishes.length ? ['', '## What customers want', ...p.wishes.map(w => `- ${w.text}${w.who ? ` (${w.who})` : ''}\n  ${[w.matters, `${w.label}${w.source ? `: ${w.source}` : ''}`].filter(Boolean).map(stop).join(' ')}`)] : []),
     ...lines('Must always be true', p.must), ...lines('Fixed limits', p.limits), ...lines('What the team improves', p.better),
     ...(p.decided.length ? ['', '## What you decided', ...p.decided.map(x => `- ${x.label} ${x.value}`)] : []),
+    ...(p.not.length ? ['', '## What isn’t part of it', ...p.not.map(x => `- ${x}`)] : []),
+    ...(p.risks.length ? ['', '## What can go wrong', ...p.risks.map(x => `- ${x.risk}${x.measure ? `\n  ${x.measure}` : ''}`)] : []),
     ...(settledNow.length ? ['', '## Settled by now', ...settledNow.map(x => `- ${x.title}${x.text ? `: ${x.text}` : ''}`)] : []),
     ...(p.check ? ['', '## How to check the work', p.check] : []),
   ].join('\n');
@@ -304,7 +257,6 @@ function planChanged(h, version) {
   const root = h.pve.root();
   if (!root || version === root.version) return false;
   const then = h.pve.at(root.id, version);
-  const asks = d => toMarkdown({ ...d, version: 0, wishes: wishesOf(d).map(w => ({ ...w, known: 'guess', source: '' })) });
   return !then || asks(then) !== asks(root);
 }
 
@@ -449,7 +401,7 @@ const REASONS = [
   [/^Version ([A-D]) breaks (.+?) \((.+?)\): ([\d.]+%) measured/, (h, m) => `Version ${m[1]} broke a limit in your plan. ${metricText(h, m[3])}; it was ${m[4]}.`],
   [/^The planned sample wasn’t reached within (\d+) days \((.+)\)/, (h, m) => `Too few people came in within ${m[1]} days (${m[2]}).`],
   [/^Up-to-date data from .+? didn’t come in/, () => 'The newest numbers weren’t filled in on time.'],
-  [/^The data doesn’t add up: (.+?)\. Check/, (h, m) => `The numbers don’t add up: ${m[1].replace(/\b([a-z_]+)\b(?= but| units|$|;)/g, x => (COMMON[x] ? nameOf(h, x) : x))}.`],
+  [/^The data doesn’t add up: (.+?)\. Check/, (h, m) => `The numbers don’t add up: ${m[1].replace(/\b([a-z_]+)\b(?= but| units|$|;)/g, x => (common(x) ? nameOf(h, x) : x))}.`],
   [/^No money from units in this test/, () => 'No money was filled in for this test, so its effect on profit is unknown.'],
   [/^No active source measured (.+?) during the test/, (h, m) => `Nobody filled in ${listed(h, m[1])} during the test.`],
   [/^Version ([A-D]) beat the control on .+?, but (.+?) wasn’t measured/, (h, m) => `Version ${m[1]} did better, but a limit in your plan couldn’t be checked.`],
@@ -541,7 +493,7 @@ export function testView(h, id) {
       id: x.id, role: i ? 'The new idea' : 'To compare with', name: x.name, description: tidy(h, x.description), copy: x.copy,
       price: x.price != null ? amount(x.price, x.currency || cur) : '', built: x.ui && x.ui.libraries && x.ui.libraries.length ? `Built with ${and(x.ui.libraries)}${x.ui.effects ? `, with ${plural(x.ui.effects, 'effect')}` : ''}` : '',
     })),
-    goal: goalText(h, exp.objective.metric), limits: exp.guardrails.map(g => limitText(h, g.metric)),
+    goal: metricText(h, exp.objective.metric), limits: exp.guardrails.map(g => metricText(h, g.metric)),
     size: `It needs ${num(exp.design.perVariant)} ${units} for each version: about ${plural(exp.design.days, 'day')} if ${num(exp.design.dailyTraffic)} come in a day.${wait ? ` People count ${plural(wait, 'day')} after they start, because only then it’s clear what they do. So it takes about ${num(days)} days in all.` : ''}`,
     wait: wait ? { days: wait, from: exp.startedAt ? countsFrom(exp) : null } : null,
     guess: `The team guesses that you have ${num(v.design.baseline)} ${what} for every 100 ${units} now. The test can show a change of ${num(v.design.smallestChange)} or more.`,
@@ -804,7 +756,8 @@ export function todoView(h, x) {
       title: `Show everyone version ${x.version}${x.won ? '' : ' again'}`,
       text: `“${exp.title}” ${x.won ? 'is finished' : 'is over'}. ${resultText(h, exp)} ${x.won ? `From now on everyone gets “${x.name}”` : `Everyone gets “${x.name}” again`}, and the test can be taken out.`, points: [],
     };
-    case 'stopped': return { title: 'Everything is paused', text: 'No test runs, and the team does nothing until you start again.', points: [] };
+    case 'stopped': return h.documents.closed() ? { title: 'The project is closed', text: `No test runs, and the team does nothing any more.${h.documents.latest('final') ? ' What the project brought, and what is left to do, is in the final report.' : ''}`, points: [] }
+      : { title: 'Everything is paused', text: 'No test runs, and the team does nothing until you start again.', points: [] };
     case 'paused': return { title: `“${exp.title}” is paused`, text: 'It counts nobody until you let it go on.', points: [] };
     case 'data': {
       const need = [...x.metrics.map(m => nameOf(h, m)), ...(x.payments ? ['the money that comes in'] : [])];
@@ -827,7 +780,7 @@ export const againText = (h, next) => `${cap(thing(h, next.step))} is due again 
     true for days (lasting). */
 export function whereText(h, { lasting = false } = {}) {
   if (!appState(h).agreedAt) return h.pve.root() ? 'Changing the plan' : 'Making the plan';
-  if (h.stopped()) return 'Everything is paused';
+  if (h.stopped()) return h.documents.closed() ? 'The project is closed' : 'Everything is paused';
   const next = nextStep(h);
   if (next.kind !== 'wait') return 'The team can go on';
   const x = todo(h).find(t => t.kind !== 'task');
@@ -885,7 +838,8 @@ export function flowView(h, { step = null, asks = false } = {}) {
   const far = TEST.includes(at) ? TEST.indexOf(at) : active ? (['running', 'paused'].includes(active.status) ? 2 : 1) : behind ? TEST.length : -1;
   const t = exp && testView(h, exp.id);
 
-  const [turn, tone] = h.stopped() || (at === 'people' && exp.status === 'paused') ? ['Paused', '']
+  const closed = h.documents.closed();
+  const [turn, tone] = closed ? ['Closed', ''] : h.stopped() || (at === 'people' && exp.status === 'paused') ? ['Paused', '']
     : step ? ['Team at work', 'team'] : does ? ['Ready to go on', 'you']
       : first.kind && (first.kind !== 'running' || asks) ? ['Your turn', 'you'] : at === 'people' ? ['Running', 'live'] : ['Done for now', ''];
   const about = does ? stepView(h, does).title : work ? workTitle(h, work.kind, work.subject) : '';
@@ -924,7 +878,7 @@ export function flowView(h, { step = null, asks = false } = {}) {
   if (!stations.some(s => s.state === 'now')) Object.assign(stations[1], { state: 'now', now: about || stations[1].now });
 
   return stations.map(s => {
-    const [tag, title] = s.state === 'now' ? [turn, s.now] : s.state === 'on' ? [s.on[0], s.now] : s[s.state];
+    const [tag, title] = s.state === 'now' ? [turn, closed ? 'This is how far it got' : s.now] : s.state === 'on' ? [s.on[0], s.now] : s[s.state];
     return {
       id: s.id, pic: s.id === 'more' ? 'plus' : stepPic(s.id), by: s.by, state: s.state, tag, tone: s.state === 'now' ? tone : s.state === 'on' ? s.on[1] : '', title,
       to: s.state === 'done' || (s.state === 'on' && s.id === 'people') ? s.to.filter(Boolean) : null,
@@ -932,12 +886,12 @@ export function flowView(h, { step = null, asks = false } = {}) {
   });
 }
 
-/** Whose turn it is, for the list of businesses: you, live (a test runs), paused or ''. Like everything in
+/** Whose turn it is, for the list of businesses: you, live (a test runs), paused, closed or ''. Like everything in
     that list it has to stay true while the business is closed, so it leaves out what one day changes. */
 export function turnOf(h) {
   if (!appState(h).agreedAt) return 'you';
   const now = flowView(h).find(s => s.state === 'now');
-  return now.tag === 'Paused' ? 'paused' : now.tone;
+  return { Paused: 'paused', Closed: 'closed' }[now.tag] ?? now.tone;
 }
 
 /* ---------- what the team thinks is going on ---------- */
@@ -1028,11 +982,14 @@ const EVENTS = {
   'growth.faded': (h, e) => ({ text: `The extra people who came ${channelText(h.growth.get(e.subject).channel)} are gone again` }),
   'harness.stopped': () => ({ text: 'You paused everything' }),
   'harness.resumed': () => ({ text: 'You let everything go on' }),
+  'project.closed': (h, e) => ({ text: 'You closed the project', detail: e.data.note ? `“${e.data.note}”` : '', to: ['docs', (h.documents.latest('final') || {}).id] }),
+  /* The other documents come with something that is told here already. */
+  'document.made': (h, e) => { const d = e.data.kind === 'progress' && !e.data.again && h.documents.get(e.subject); return d && !d.late ? { text: 'A progress report is ready', detail: `${stop(d.title)}${d.about && d.about !== d.project ? ` ${stop(d.about)}` : ''}`, to: ['docs', d.id] } : null; },
 };
 /* One act of the owner can log several events: this says nothing new when one of those came with it. */
 const TOGETHER = {
   'experiment.launched': ['approval.approved'], 'approval.approved': ['made.decided'], 'approval.rejected': ['experiment.stopped', 'made.decided'], 'experiment.paused': ['harness.stopped'],
-  'harness.stopped': ['made.decided'], 'pve.changed': ['made.decided', 'wish.found'],
+  'harness.stopped': ['made.decided', 'project.closed'], 'pve.changed': ['made.decided', 'wish.found'],
 };
 
 /** What happened, newest first: [{ at, text, detail, tone, to: [tab, id] }]. */

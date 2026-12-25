@@ -6,10 +6,12 @@
 import { Harness, OWNER } from '../src/harness.js';
 import { MemoryStore } from '../src/store-memory.js';
 import { readShared } from '../src/workflow.js';
+import { fileName, toArchive, toBody, toMarkdown, toWord } from '../src/document-files.js';
 import {
   appState, startBusiness, findIdeas, interviewTurn, agree, reopen, keepPlan, questionsAfter, run, nextStep, retryLaunch, retryWork, lookAgain, dropTest, goOn, shownToAll,
-  turns, questionFor, askOnceMore, handIn,
+  turns, questionFor, askOnceMore, handIn, speaksLike, writeIn,
 } from './agents.js';
+import { docsView, newDocs } from './documents.js';
 import { addOutside, bringBack, called, changeOutside, inMeeting, placeOf, takeOff } from './outside.js';
 import { crew, icon, me, sprite } from './art.js';
 import { plain, planCopy, brief, afterBrief, story, turnOf, whereText, whenText, testView, onDay, localDay, madeList } from './words.js';
@@ -34,11 +36,11 @@ const arranging = (more = {}) => ({ open: false, go: false, add: null, mode: '',
 /* The state of the screen. The business itself is in h. */
 const ui = {
   connected: false, claude: false, granted: false, denied: false, phone: narrow.matches, tab: 'today', opened: {}, more: {}, asking: '', problem: '', busy: null,
-  day: null, odd: [], error: {}, note: {}, person: {}, file: null, ahead: 0, found: null, passed: '', refused: null, steps: arranging(), map: newMap(),
+  day: null, odd: [], error: {}, note: {}, person: {}, file: null, ahead: 0, found: null, passed: '', refused: null, steps: arranging(), map: newMap(), docs: newDocs(), saves: false,
 };
 let picked = null; /* the idea from the leverage map that the words on the start page are about */
 let typed = {}; /* what is typed in fields the page draws, by field id, so that drawing again keeps it */
-let sample = null, saver = null, h = null, bid = null;
+let sample = null, downloads = null, saver = null, h = null, bid = null;
 let conflict = false, dirty = false, saving = null;
 let businesses = [], listState = 'connecting';
 let retryText = '', turnsShown = 0, starting = false;
@@ -157,7 +159,7 @@ async function save(target) {
 const KEEP = 'agent-harness-here';
 const MINE = 'agent-harness-has-business';
 const HALF_DAY = 12 * 3600 * 1000;
-const typedNow = () => ({ idea: $('idea').value, picked, map: mapNow(), bid, tab: ui.tab, day: ui.day, passed: ui.passed, say: h ? $('say').value : '', typed: h ? typed : {} });
+const typedNow = () => ({ idea: $('idea').value, picked, map: mapNow(), bid, tab: ui.tab, day: ui.day, passed: ui.passed, doc: ui.docs.open ? ui.docs.id || 'all' : '', say: h ? $('say').value : '', typed: h ? typed : {} });
 
 function keepTyped() {
   try {
@@ -196,6 +198,7 @@ function draw(id, view) {
 function show(view) {
   putAway();
   if ($('map').open) $('map').close();
+  if ($('docs').open) { ui.docs = newDocs(); $('docs').close(); }
   $('home').hidden = view !== 'home';
   $('biz').hidden = view !== 'biz';
   $('back').hidden = view !== 'biz';
@@ -236,6 +239,7 @@ function render() {
   const talking = !app.agreedAt;
   const running = !!ui.busy && ui.busy.kind === 'run';
   if (ui.steps.open) draw('editor-body', editorView(h, ui));
+  if (ui.docs.open) draw('docs-body', docsView(h, ui));
   $('biz-name').textContent = h.workspace()?.name || 'A business';
   $('where').textContent = running ? 'The team is working' : whereText(h);
   $('where').hidden = !talking && ui.tab === 'today'; /* there the flow shows it */
@@ -463,6 +467,71 @@ function pick(idea) {
   draw('to-map', mapWay(!!idea));
 }
 
+/* ---------- the project documents ---------- */
+
+/** Opens the documents over the page: one to read, or all of them, where the owner was. */
+function openDocs(id = '') {
+  const box = $('docs'), was = ui.docs.id;
+  if (!ui.docs.open) ui.docs = { ...newDocs(), open: true, from: document.activeElement?.id || '' };
+  else if (!was) ui.docs.top = box.scrollTop;
+  ui.docs.id = id;
+  if (id && !h.documents.about(h.documents.get(id)).seen) { h.documents.seen(OWNER, id); persist(); }
+  if (!box.open) box.showModal();
+  render();
+  box.scrollTop = id ? 0 : ui.docs.top;
+  ((!id && $(`b-doc-all-${was}`)) || $('docs-title')).focus({ preventScroll: true });
+  keepTyped();
+}
+
+function docsClosed() {
+  if (!ui.docs.open) return;
+  const { from } = ui.docs;
+  ui.docs = newDocs();
+  if (ui.asking === 'close') ui.asking = '';
+  toast('');
+  if (!h) return;
+  render();
+  ($(from) || $('panel')).focus({ preventScroll: true });
+  keepTyped();
+}
+
+/** The owner closes the project, or thinks about it: the question is where the final report comes. */
+function askToClose() {
+  ui.asking = 'close';
+  openDocs();
+  $('close-ask').scrollIntoView({ block: 'center' });
+  $('close-ask').focus({ preventScroll: true });
+}
+
+/* Where this view can't save files, now or ever, the button for it goes. */
+const NO_FILES = ['unavailable', 'not_granted', 'capability_disabled', 'capability_removed'];
+const FILE = {
+  rate_limited: 'That was too quick. Wait a moment, then save it again.', too_large: 'This is too big to save in one go. Save the documents one by one.',
+  host_unavailable: 'Files can’t be saved here. Open this page in your browser or on a computer, or copy the text.',
+};
+/** Gives the owner a file, right in their tap. When they decide not to save it after all, that is that. */
+async function saveFile(filename, data) {
+  toast('');
+  try {
+    await downloads.save({ filename, data });
+    toast('Saved.');
+  } catch (e) {
+    if (e?.code === 'declined') return;
+    if (NO_FILES.includes(e?.code)) { ui.saves = false; render(); }
+    toast(FILE[e?.code] || 'Saving didn’t work. You can copy the text instead.', true);
+  }
+}
+
+/** Copies a document with its headings and tables, for a mail or a text of one's own, and as plain text for
+    whatever takes nothing else. */
+async function copyDoc(id) {
+  const doc = h.documents.read(id), text = toMarkdown(doc);
+  try {
+    await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([toBody(doc)], { type: 'text/html' }), 'text/plain': new Blob([text], { type: 'text/plain' }) })]);
+    toast('Copied.');
+  } catch { await copy(text); }
+}
+
 /* ---------- arranging the steps ---------- */
 
 /** Opens the steps over the page. Until they are put away, the team starts nothing because of them: half of
@@ -687,12 +756,14 @@ function enter(store, id, was = {}) {
   if ($('notice-do').dataset.act) notice('');
   show('biz');
   if (saver) address(id);
+  return from;
 }
 
 /** Time passes while the page is closed or in the background: a test may have run out of days. */
 function catchUp() {
   if (!h || ui.busy) return;
   const before = h.store.eventCount();
+  speaksLike(h);
   h.tick();
   render();
   if (h.store.eventCount() !== before) persist();
@@ -704,9 +775,10 @@ async function openBusiness(id, was) {
   toast('Opening…');
   try {
     if (!here.has(id) && !saver) throw new Error('This business can’t be opened in this view.');
-    enter(here.get(id) || await saver.load(id), id, was);
+    const { doc } = enter(here.get(id) || await saver.load(id), id, was);
     catchUp();
     if (here.has(id)) persist();
+    if (doc === 'all' || (doc && h.store.get('document', doc))) openDocs(doc === 'all' ? '' : doc);
   } catch (e) {
     toast(message(e), true);
     address(bid || '');
@@ -822,6 +894,21 @@ const ACTIONS = {
   },
   tried: d => tried(d.id, d.sure === 'yes'),
   'skip-made': d => { if (act(() => h.made.skip(OWNER, d.id))) toTop(); },
+  /* the project documents */
+  docs: () => openDocs(),
+  doc: d => openDocs(d.id),
+  'docs-close': () => $('docs').close(),
+  'docs-end': () => askToClose(),
+  'doc-save': d => { const doc = h.documents.read(d.id); return saveFile(fileName(doc), toWord(doc)); },
+  'docs-save': () => { const { name, data } = toArchive(h.documents.all().map(d => h.documents.read(d.id)), h.now()); return saveFile(name, data); },
+  'doc-copy': d => copyDoc(d.id),
+  'close-project': () => {
+    const note = field('close-note');
+    ui.busy?.ctl.abort();
+    if (!act(() => h.documents.close(OWNER, { note }), { start: false })) return;
+    delete typed['close-note'];
+    openDocs(h.documents.latest('final').id);
+  },
   /* the steps */
   steps: () => openSteps(),
   'steps-done': () => $('editor').close(),
@@ -878,7 +965,7 @@ const ACTIONS = {
     ui.asking = d.id;
     render();
     const [what, about, how] = d.id.split(':');
-    $({ change: `change-${about}`, write: `w-${about}-title`, file: 'file-from', wish: `wish-${about}-how`, check: `check-${about}-holds`, outside: how ? `out-${about}-name` : `b-ask-outside:${about}:hand` }[what] || 'b-never-mind')?.focus();
+    $({ close: 'close-ask', change: `change-${about}`, write: `w-${about}-title`, file: 'file-from', wish: `wish-${about}-how`, check: `check-${about}-holds`, outside: how ? `out-${about}-name` : `b-ask-outside:${about}:hand` }[what] || 'b-never-mind')?.focus();
   },
   'never-mind': () => { ui.asking = ''; ui.odd = []; render(); },
   'send-back': d => {
@@ -888,6 +975,7 @@ const ACTIONS = {
   },
   drop: d => act(() => dropTest(h, d.id)),
   'go-on': d => act(() => {
+    if (ui.docs.open) $('docs').close();
     const refused = goOn(h, d.id ? [d.id] : null);
     if (refused.length) throw new Error(refused.map(r => `“${h.experiments.get(r.id).title}” can’t go on. ${r.reasons.map(x => plain(h, x)).join(' ')}`).join(' '));
   }),
@@ -917,7 +1005,7 @@ const ACTIONS = {
   'flow-back': () => $('line').scrollBy({ left: -552, behavior: 'smooth' }),
   'flow-on': () => $('line').scrollBy({ left: 552, behavior: 'smooth' }),
   tab: d => go(d.tab),
-  see: d => go(d.tab, d.id || ''),
+  see: d => (d.tab === 'docs' ? openDocs(d.id) : go(d.tab, d.id || '')),
   more: d => { ui.more[d.id] = !ui.more[d.id]; render(); },
   'copy-close': () => $('copy-box').close(),
   delete: async () => {
@@ -1012,6 +1100,14 @@ document.addEventListener('click', async e => {
   }
 });
 
+/* A document's table of contents leads to its chapters. The address of the page is about the business. */
+document.addEventListener('click', e => {
+  const to = e.target.closest('.doc a[href^="#"]');
+  if (!to) return;
+  e.preventDefault();
+  $(to.getAttribute('href').slice(1))?.scrollIntoView();
+});
+
 /* A tap on a fold's title is the owner's choice and stays; a fold the page draws open or closed is not. */
 document.addEventListener('click', e => {
   const fold = e.target.closest('summary')?.parentElement;
@@ -1036,6 +1132,9 @@ document.addEventListener('change', async e => {
   if (el.dataset.task) {
     const t = h.tasks.get(el.dataset.task);
     act(() => (el.checked ? h.tasks.complete(OWNER, t.id, { checks: t.serves.map(ref => ({ ref, result: 'not_run', checkedBy: 'person' })), note: 'Ticked off by the owner. Not checked yet.' }) : h.tasks.reopen(OWNER, t.id)));
+  } else if (el.dataset.kind) act(() => h.documents.turn(OWNER, el.dataset.kind, el.checked), { start: false });
+  else if (el.id === 'docs-lang') {
+    if (act(() => writeIn(h, el.value), { start: false })) toast(h.pve.root() ? 'New documents come in this language. Your plan is here in it already.' : 'The documents come in this language.');
   } else if (el.id === 'day' && el.value) pickDay(el.value);
   else if (el.id === 'import-file') {
     const f = el.files && el.files[0];
@@ -1102,6 +1201,7 @@ $('say').addEventListener('keydown', e => {
 $('back').addEventListener('click', goHome);
 $('editor').addEventListener('close', stepsDone); /* also with Escape */
 $('map').addEventListener('close', mapClosed);
+$('docs').addEventListener('close', docsClosed);
 narrow.addEventListener('change', () => { ui.phone = narrow.matches; render(); });
 addEventListener('resize', centre);
 addEventListener('hashchange', () => {
@@ -1139,6 +1239,8 @@ const claudeReady = (async () => {
   else if (!sample) notice('Claude isn’t available to this page here, so the team can’t work. Open the page in the Claude app or on claude.ai.');
   render();
 })();
+
+if (inClaude) use('downloads').then(x => { downloads = x; ui.saves = !!x; render(); });
 
 const storeReady = (async () => {
   const [db, user] = inClaude ? await Promise.all([use('db'), use('user')]) : [];

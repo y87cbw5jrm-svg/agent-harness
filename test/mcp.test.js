@@ -32,8 +32,8 @@ test('every agent gets the same tools, acting as itself', async () => {
   const ana = await connect(h, 'ana');
   try {
     const { tools } = await ana.listTools();
-    assert.equal(tools.length, 37);
-    for (const name of ['status', 'workflow', 'leverage_map', 'make_draft', 'made_get', 'pve_get', 'pve_trace', 'pve_check', 'pve_propose', 'ui_kit', 'launch_check', 'meeting_get', 'meeting_draft', 'meeting_vote', 'meeting_estimate', 'meeting_talk', 'meeting_reestimate', 'meeting_open', 'track_record', 'understand_save', 'experiment_design', 'experiment_revise', 'experiment_launch', 'spend_request', 'task_complete', 'money', 'sources', 'growth']) {
+    assert.equal(tools.length, 38);
+    for (const name of ['status', 'documents', 'workflow', 'leverage_map', 'make_draft', 'made_get', 'pve_get', 'pve_trace', 'pve_check', 'pve_propose', 'ui_kit', 'launch_check', 'meeting_get', 'meeting_draft', 'meeting_vote', 'meeting_estimate', 'meeting_talk', 'meeting_reestimate', 'meeting_open', 'track_record', 'understand_save', 'experiment_design', 'experiment_revise', 'experiment_launch', 'spend_request', 'task_complete', 'money', 'sources', 'growth']) {
       assert.ok(tools.some(t => t.name === name), name);
     }
     assert.ok(!tools.some(t => /approve|stop|resolve|close|cancel|cap/.test(t.name)), 'the owner’s decisions are not tools');

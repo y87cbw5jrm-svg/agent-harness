@@ -273,7 +273,7 @@ test('wishes, what the owner found out, and a pit stop on the command line', () 
 
     /* Each way to decide, on a copy of its own. */
     for (const db of ['stop.db', 'go.db', 'own.db', 'all.db']) fs.copyFileSync(file, path.join(dir, db));
-    assert.match(at('stop.db', 'made', 'decide', 'made-1', 'stop', '--note', 'First I ask ten parents.').out, /you decided to stop\. Everything is paused until you run harness resume\.$/m);
+    assert.match(at('stop.db', 'made', 'decide', 'made-1', 'stop', '--note', 'First I ask ten parents.').out, /you decided to stop\. The project is closed, and everything has stopped\. harness docs final gives the final report\. harness resume lets it go on\.$/m);
     assert.match(at('stop.db', 'status').out, /STOPPED since/);
     assert.match(at('go.db', 'made', 'decide', 'made-1', 'go_on').out, /you decided to go on with the plan as it is\.$/m);
     assert.match(at('all.db', 'made', 'use', 'made-1').out, /^made-1 +Pit stop: “.*” {2}you decided to change the plan$/m, 'a plain yes follows the advice');

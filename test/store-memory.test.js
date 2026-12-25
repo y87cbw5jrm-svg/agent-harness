@@ -45,7 +45,7 @@ async function season(store) {
     const summary = await fixedRandom(() => runDemo({ out: dir, store }));
     process.stdout.write = write;
     const dump = store ? store.dump() : (() => { const s = new Store(path.join(dir, 'harness-demo.db')); try { return dumpSqlite(s); } finally { s.close(); } })();
-    return { summary, dump, text: lines.join('').split('\n').filter(l => !/^The (workspace|owner's view):/.test(l)).join('\n'), report: fs.readFileSync(path.join(dir, 'report.html'), 'utf8') };
+    return { summary, dump, text: lines.join('').split('\n').filter(l => !/^The (workspace|owner's view|documents, as Word files):/.test(l)).join('\n'), report: fs.readFileSync(path.join(dir, 'report.html'), 'utf8') };
   } finally {
     process.stdout.write = write;
     fs.rmSync(dir, { recursive: true, force: true });
@@ -99,6 +99,22 @@ test('a failed transaction leaves nothing behind, in memory as in SQLite', () =>
   const memory = run(new MemoryStore());
   const sqlite = run(new Store());
   assert.deepEqual(memory, sqlite);
+});
+
+test('what has to wait until a change is saved waits, and falls away with a change that is undone, in memory as in SQLite', () => {
+  for (const store of [new MemoryStore(), new Store()]) {
+    const done = [], later = x => store.later(() => done.push([x, !!store.get('meta', x)]));
+    const change = (x, fail) => store.tx(() => { later(x); store.put('meta', x, { x }, '2027-01-10T09:00:00.000Z'); if (fail) throw new Error('no'); assert.deepEqual(done.map(d => d[0]).includes(x), false, 'not before it is saved'); });
+    later('outside');
+    change('saved');
+    assert.throws(() => change('undone', true), /no/);
+    store.tx(() => { later('first'); store.tx(() => later('inner')); });
+    store.tx(() => {});
+    assert.deepEqual(done, [['outside', false], ['saved', true], ['inner', false]], 'once, and the last one counts');
+    /* It may change something itself. */
+    store.tx(() => store.later(() => store.tx(() => { store.put('meta', 'after', {}, '2027-01-10T09:00:00.000Z'); later('again'); })));
+    assert.deepEqual([!!store.get('meta', 'after'), done.at(-1)[0]], [true, 'again']);
+  }
 });
 
 test('the memory store keeps the logs append-only and refuses a second record with the same id', () => {

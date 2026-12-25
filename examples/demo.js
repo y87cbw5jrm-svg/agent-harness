@@ -29,6 +29,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Harness, OWNER } from '../src/harness.js';
 import { renderReport } from '../src/report.js';
+import { asFile } from '../src/document-folder.js';
 import { formatMetric } from '../src/pve.js';
 import { checkLaunch } from '../src/rules.js';
 import { judge, costText, low } from '../src/leverage.js';
@@ -853,9 +854,20 @@ export async function runDemo({ out = 'harness-demo', quiet = false, seed = 10, 
   say(`   The season paid for itself, so the owner raises the advertising budget to €200 a day. ${h.seats().why}`);
   say(`   dex, who waited all season, takes the new seat. From the next meeting on, the team is ${and(seats.active)}.`);
 
+  act('After the season · The project documents');
+  const papers = h.documents.list(), sorts = [...new Set(papers.map(d => d.kind))], ofKind = k => papers.filter(d => d.kind === k);
+  say(`   Nobody wrote a document, and yet there are ${papers.length}: ${and(sorts.map(k => plural(ofKind(k).length, ofKind(k)[0].name.toLowerCase())))}. The harness made each at its milestone, from what is on record.`);
+  const best = papers.find(d => d.kind === 'test');
+  say(`   The summary of the first test report: “${h.documents.read(best.id).parts[0].blocks[0].text}”`);
+
+  const paperPath = path.join(out, 'documents');
+  fs.mkdirSync(paperPath, { recursive: true });
+  for (const d of papers) { const { name, data } = asFile(h, d.id, 'docx'); fs.writeFileSync(path.join(paperPath, name), data); }
+
   const reportPath = path.join(out, 'report.html');
   fs.writeFileSync(reportPath, renderReport(h));
   say(`\nThe owner's view: ${reportPath}`);
+  say(`The documents, as Word files: ${paperPath}`);
   if (!store) say(`The workspace: ${dbPath} (try: harness status --db ${dbPath})`);
   const summary = {
     team: { level: tl.level, earned: tl.earned, record: team },
@@ -870,6 +882,7 @@ export async function runDemo({ out = 'harness-demo', quiet = false, seed = 10, 
     made: h.store.all('made').map(x => `${x.id} ${x.step} ${x.status}`),
     pit: { advice: pit.review.advice, decided: decision.what, changes: decision.changes.map(i => i + 1), thin: facts.thin.length, thinAfter: h.pitstop.overview().thin.length },
     meetings,
+    documents: Object.fromEntries(sorts.map(k => [k, ofKind(k).length])),
     events: h.store.eventCount(),
   };
   h.close();

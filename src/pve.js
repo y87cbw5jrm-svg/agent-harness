@@ -218,6 +218,29 @@ export function normalizeDoc(raw, fixed = {}) {
 /** The wishes of a PvE; one written before there were wishes has none. */
 export const wishesOf = doc => doc.wishes || [];
 
+/* Two things a plan says beside its items: what isn't part of it, and what can go wrong. In the document
+   they are notes under a heading of their own, so a PvE from elsewhere brings them along in its own words. */
+const NOTES = {
+  boundaries: ['Not part of it', 'Boundaries', 'Project boundaries', 'Out of scope', 'Afbakening', 'Projectgrenzen', 'Hoort er niet bij'],
+  risks: ['What can go wrong', 'Risks', 'Risico’s'],
+};
+const noteOf = heading => Object.keys(NOTES).find(k => NOTES[k].some(x => x.toLowerCase() === String(heading).replace(/'/g, '’').trim().toLowerCase()));
+const lines = body => body.split('\n').map(l => l.replace(/^\s*(?:[-*•]|\d+[.)])\s+/, '').trim()).filter(Boolean);
+
+/** What isn't part of the plan, as a list of texts. */
+export const boundariesOf = doc => (doc.notes || []).filter(n => noteOf(n.heading) === 'boundaries').flatMap(n => lines(n.body));
+/** What can go wrong, each with what is done about it if the plan says so: [{ risk, measure }]. */
+export const risksOf = doc => (doc.notes || []).filter(n => noteOf(n.heading) === 'risks').flatMap(n => lines(n.body))
+  .map(l => { const [risk, measure] = splitDash(l); return { risk, measure }; });
+/** A PvE's notes with these boundaries and risks in them. The other notes stay. */
+export const withNotes = (notes, { boundaries = [], risks = [] }) => [
+  ...list(notes).filter(n => n && !noteOf(n.heading)),
+  ...(boundaries.length ? [{ heading: NOTES.boundaries[0], body: boundaries.map(x => `- ${x}`).join('\n') }] : []),
+  ...(risks.length ? [{ heading: NOTES.risks[0], body: risks.map(r => `- ${r.risk}${r.measure ? ` — ${r.measure}` : ''}`).join('\n') }] : []),
+];
+/** What a PvE asks for, as text to compare: the same in two versions that only differ in what is known by now. */
+export const asks = doc => toMarkdown({ ...doc, version: 0, wishes: wishesOf(doc).map(w => ({ ...w, known: 'guess', source: '' })) });
+
 export function findItem(doc, itemId) {
   const section = SECTION_OF[String(itemId)[0]];
   if (!section) return null;
@@ -668,8 +691,8 @@ export class Pve {
 
   /** A PvE the way it was in an earlier version, or null. */
   at(id, version) {
-    const v = this.history(id).find(x => x.version === version);
-    return v ? v.doc : null;
+    this.get(id);
+    return this.h.store.version(id, version);
   }
 
   /** The owner's change applies at once. An agent's is its draft in the team's meeting on changing that

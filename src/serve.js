@@ -11,6 +11,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { Harness, HarnessError } from './harness.js';
 import { createServer } from './mcp.js';
 import { PORT, HOST, PATH, LOCAL } from './outside.js';
+import { DocumentFolder } from './document-folder.js';
 
 /** How big one request may be: many times the longest draft. */
 export const MAX_BODY = 1024 * 1024;
@@ -79,6 +80,7 @@ export async function serve(h, { port = PORT, host = HOST, origins = [] } = {}) 
 /** `harness serve`: runs until it is stopped. */
 export async function runServe({ path, port, host, origins, say }) {
   const h = new Harness({ path });
+  new DocumentFolder(h, path);
   let running;
   try { running = await serve(h, { port, host, origins }); } catch (error) { h.close(); throw error; }
   const invited = h.invited();
