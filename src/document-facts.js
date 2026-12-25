@@ -8,6 +8,7 @@ import { FRESH_DAYS } from './data.js';
 import { checkLaunch } from './rules.js';
 import { parseKit } from './ui.js';
 import { PIT_STOP } from './pitstop.js';
+import { low, savesOf } from './leverage.js';
 import { KINDS, PHASES, stepWords, whenMade } from './document-words.js';
 import { cap, addDays, localDay } from './plain.js';
 import { OWNER } from './util.js';
@@ -39,6 +40,34 @@ export class Facts {
     const { t } = this, { deliverable, audience, outcome } = doc.deliver;
     return [[over ? t('What it had to deliver', 'Wat het moest leveren') : t('What is delivered', 'Wat er geleverd wordt'), deliverable], [t('For whom', 'Voor wie'), audience],
       [over ? t('What it had to bring', 'Wat het moest opleveren') : t('What it should bring', 'Wat het moet opleveren'), outcome]];
+  }
+
+  /** What a change is worth to the people who need it, as a row of facts: the opportunity cost it saves
+      (leverage.js). saves: what is known about it, or null. */
+  worth(saves) {
+    if (!saves) return [];
+    const { t, s } = this, { what, use, amount, every, worth, known, source } = saves;
+    const often = { once: t('once', 'één keer'), day: t('a day', 'per dag'), week: t('a week', 'per week'), month: t('a month', 'per maand'), year: t('a year', 'per jaar') }[every];
+    return [[t('Opportunity cost saved', 'Bespaarde opportuniteitskosten'), [
+      t('What people get back: ', 'Wat mensen terugkrijgen: ') + (amount == null ? low(what) : `${s.num(amount)} ${low(what)} ${often}`),
+      worth === 0 ? t('They have no other use for it, so it saves them nothing yet', 'Ze hebben er geen andere bestemming voor, dus het bespaart hun nog niets') : t('The best other thing they would do with it: ', 'Wat ze er het liefst mee zouden doen: ') + low(use),
+      worth ? t(`What that is worth to them: ${s.money(worth)} ${often}`, `Wat dat hun waard is: ${s.money(worth)} ${often}`) : worth === 0 ? '' : t('What that is worth to them isn’t known yet', 'Wat dat hun waard is, is nog niet bekend'),
+      known === 'heard' ? t(`They said so themselves: ${source}`, `Dat zeiden ze zelf: ${source}`) : known === 'seen' ? t(`The numbers show it: ${source}`, `De cijfers laten het zien: ${source}`)
+        : source ? t(`Still a guess, based on: ${source}`, `Nog een aanname, op basis van: ${source}`) : t('Still a guess', 'Nog een aanname'),
+    ].filter(Boolean).join('\n')]];
+  }
+
+  /** The same for the change the team builds on, if it did so already at that moment. */
+  gain(at) {
+    const m = this.h.made.idea();
+    return m && m.usedAt <= at ? this.worth(savesOf(m)) : [];
+  }
+
+  /** What is still to find out about it, or ''. idea: { saves } of the change the team builds on, if any. */
+  unknownWorth(idea) {
+    const { t } = this, saves = idea && idea.saves;
+    return !idea ? '' : saves && saves.worth === 0 ? t('The people who need the change have no other use for what it gives them back.', 'De mensen die de verandering nodig hebben, hebben geen andere bestemming voor wat ze terugkrijgen.')
+      : !saves || saves.known === 'guess' ? t('Nobody knows for sure yet what the change is worth to the people who need it.', 'Niemand weet nog zeker wat de verandering waard is voor de mensen die haar nodig hebben.') : '';
   }
 
   /** The most a plan lets the business spend in a day, or null. */

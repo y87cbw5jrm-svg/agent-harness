@@ -105,6 +105,7 @@ export function meet(h, kind, subject = '', { drafts = {}, pick, p = 50, probs =
 export const sheet = (more = {}) => ({
   way: 'inform', uses: ['knowledge', 'time'], before: 'A list in any order', after: 'A list in the order of the shop', minutes: 40,
   measure: { what: 'minutes in the shop for the same list', better: 'less', least: 10, percent: true },
+  saves: { what: 'minutes in the shop', use: 'Eat with the children', amount: 10, every: 'week', worth: null, known: 'guess', source: 'one trip the owner timed' },
   costs: [{ what: 'A map of every shop', amount: 12, every: 'month' }, { what: 'Someone who keeps the maps right', amount: null, every: 'month' }], ...more,
 });
 

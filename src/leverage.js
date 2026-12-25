@@ -11,9 +11,15 @@
    test. What is measured, and which result means dropping the idea, is fixed before the test. The owner
    then tries it once, fills in two numbers, and those decide (made.js): real numbers, not opinions.
 
+   What a change is worth to people is the opportunity cost it saves: what they get back, for the best other
+   thing they would do with it. An idea says from the start what that is. A number that nobody knows stays
+   unknown, and all of it is a guess until the people who need the change say so, or numbers show it. Only
+   the owner can tell, so only the owner fills that in.
+
    The map is a place to look, not a list to choose from: the best change is one somebody can't stop
    thinking about, for people who need it. */
 import { need, clean, list, money, dayOf } from './util.js';
+import { KNOWN } from './pve.js';
 
 /** The step of the workflow that works from the map. */
 export const LEVERAGE = 'leverage';
@@ -49,33 +55,62 @@ export const SOURCES = [
   { id: 'time', way: 'inform', name: 'Time and repetition', gives: 'Results that add up' },
 ];
 
-/** Changes to get good at, each with a first test at no cost. business: what it could become. */
+/** What a change is worth, and how to count it. Every rule is there because people easily forget it. */
+export const VALUE = {
+  name: 'Opportunity cost saved',
+  what: 'What people get back, for the best other thing they would do with it.',
+  rules: [
+    ['Only the best other use counts.', 'You can use an hour once, so don’t add up everything you could do with it.'],
+    ['What nobody uses is worth nothing yet.', 'Hours that a crane gets back save nobody anything while no work waits for it.'],
+    ['What is paid for already isn’t saved.', 'The crane costs the same, whatever it does.'],
+    ['The change asks something too.', 'Take off the time and effort it costs the people who work with it.'],
+    ['It is a guess until they say so.', 'Only the people who need the change know what they would do with what they get back.'],
+  ],
+  /* What to ask them, best while the owner tries the idea with them. */
+  ask: 'What would you do with what you get back, and what is that worth to you?',
+};
+
+/** Changes to get good at, each with what it gives people back, the best other use they may have for that, and
+    a first test at no cost. business: what it could become. */
 export const CHANGES = [
   { id: 'capacity', way: 'redirect', name: 'Capacity brokerage', before: 'Idle machine', after: 'Booked hours', who: 'Machine shop', uses: ['spare'], business: 'Bringing spare capacity to people with work for it',
+    gives: 'The machine hours that stand idle now', use: 'A job that someone waits for',
     test: 'Match an idle machine slot with one real job. Ask both sides to check the timing and the specifications.', measure: 'Hours both sides would book at an agreed rate.' },
   { id: 'offcuts', way: 'redirect', name: 'By-product matching', before: 'Leftover offcuts', after: 'Usable stock', who: 'Workshop', uses: ['waste'], business: 'Finding someone who needs what somebody else throws away',
+    gives: 'The material that is thrown away now', use: 'Parts that a maker would buy new',
     test: 'Compare a workshop’s spare offcuts with a nearby maker’s list of materials, sizes and quantities.', measure: 'Usable pieces, after checking size, collection and transport.' },
   { id: 'heat', way: 'redirect', name: 'Heat recovery', before: 'Discarded heat', after: 'Hot wash water', who: 'Dairy', uses: ['temperature', 'waste'],
+    gives: 'The fuel that heats the water now', use: 'That money, for what the dairy needs most',
     test: 'Ask a site manager when cooling runs and when hot water is needed. Put both on one timeline.', measure: 'Hours that overlap. Temperature and cost still need checking.' },
   { id: 'drying', way: 'redirect', name: 'Air-dried linen', before: 'Wet laundry', after: 'Dry linen', who: 'Laundry', uses: ['wind', 'sunlight'],
+    gives: 'Dryer hours', use: 'Loads that wait for the dryer now',
     test: 'With a rack you already own, time two similar damp cloths. Give one more airflow and keep the light the same.', measure: 'Minutes to the same dryness. Repeat it with the places swapped.' },
   { id: 'irrigation', way: 'redirect', name: 'Watering by gravity', before: 'Water higher up', after: 'Watered crops', who: 'Grower', uses: ['gravity'],
+    gives: 'The hours it takes to pump or carry water', use: 'Work that makes the harvest better',
     test: 'Sketch a tank and a garden that are there already. Mark the height of the water and of the highest outlet.', measure: 'The difference in height. A drop alone doesn’t promise enough flow.' },
   { id: 'logistics', way: 'coordinate', name: 'Planning together', before: 'Scattered tasks', after: 'Shared schedule', who: 'Dispatcher', uses: ['interest'], business: 'Planning the work of people who drive and carry already',
+    gives: 'The hours drivers wait now', use: 'One more delivery on the same day',
     test: 'Take three delivery windows and two drivers who are free. Draft one schedule and ask both drivers to check it.', measure: 'Conflicts and minutes of waiting, compared with the old plan.' },
   { id: 'trade', way: 'coordinate', name: 'Trade brokerage', before: 'Offers and needs', after: 'Agreed trade', who: 'Buyer and seller', uses: ['interest', 'competition'], business: 'Bringing buyers and sellers to a deal',
+    gives: 'The hours of searching and comparing', use: 'The work they earn their money with',
     test: 'Find one buyer’s request and two competing offers. Compare the full cost and the delivery dates with the buyer.', measure: 'An offer the buyer and the supplier are both willing to accept.' },
   { id: 'introductions', way: 'coordinate', name: 'Introductions', before: 'Two strangers', after: 'An introduction', who: 'Friends of friends', uses: ['attraction', 'network'], business: 'Introductions by people who know you both',
+    gives: 'The evenings spent on people who don’t fit', use: 'An evening with someone who does',
     test: 'Ask a few friends who like the idea to suggest introductions. Keep the group small enough to answer everyone yourself.', measure: 'Pairs who both agree, and want to talk a second time.' },
   { id: 'referral', way: 'coordinate', name: 'Referrals', before: 'A good reputation', after: 'A warm referral', who: 'New client', uses: ['reputation'], business: 'A network of people who vouch for each other',
+    gives: 'The weeks of looking for someone to trust', use: 'The job itself, done weeks sooner',
     test: 'Ask a former client if you may introduce a provider to someone with a specific need. Check first that they fit.', measure: 'Introductions that lead to a useful conversation.' },
   { id: 'brief', way: 'inform', name: 'Research brief', before: 'Scattered facts', after: 'A clear brief', who: 'Founder', uses: ['information', 'curiosity'], business: 'Research for people who have to decide',
+    gives: 'The hours of reading', use: 'Talking to customers',
     test: 'Turn five public sources into a short answer to one founder’s question. Link every claim to its source.', measure: 'Time to find a right answer, with and without the brief.' },
   { id: 'decision', way: 'inform', name: 'Decision support', before: 'Uncertain choice', after: 'A decision rule', who: 'Buyer', uses: ['information'], business: 'Helping people choose with data anyone can get',
+    gives: 'The money a wrong choice costs', use: 'The offer that fits better',
     test: 'Ask a buyer for three criteria before comparing offers. Change the most uncertain assumption and compare again.', measure: 'The point where the preferred offer changes.' },
   { id: 'research', way: 'inform', name: 'Research together', before: 'Individual insights', after: 'Shared findings', who: 'Research team', uses: ['curiosity', 'knowledge'], business: 'A network of curious people who answer hard questions',
+    gives: 'The hours of finding out the same thing twice', use: 'The next question',
     test: 'Ask three volunteers to look into the same question on their own. Check where their answers differ.', measure: 'Checked findings that one person alone would have missed.' },
   { id: 'sequence', way: 'inform', name: 'A better order', before: 'Poor sequencing', after: 'Fewer moves', who: 'Warehouse', uses: ['knowledge', 'time'], business: 'Making work go faster by doing it in another order',
+    gives: 'Crane hours', use: 'Orders that wait for the crane now',
     test: 'Replay ten orders with the old rule and with a new one. Use only what was known when each order came in.', measure: 'All moves and missed deadlines under each rule.' },
 ];
 
@@ -111,6 +146,13 @@ export const PAID = [
 export const EXAMPLE = {
   title: 'Fewer moves for the same crane',
   text: 'In a warehouse, someone moves steel coils of 30 tonnes with a crane. A better order to store them in takes away 20% of the crane’s moves. That is room for more work without another crane, another worker or more fuel, and it can be paid from a share of the savings that were checked.',
+  /* The same change as opportunity cost: what the freed hours are worth, and when they are worth nothing. */
+  ask: 'What is that worth?',
+  value: 'Not what the crane costs: that is paid for already. It is worth the best other thing the crane can do with the hours it gets back. Say that is 6 hours a week, and an hour of moving orders is worth €45.',
+  cases: [
+    { when: 'Orders wait for the crane', worth: 270, what: 'It moves them in those 6 hours.' },
+    { when: 'Nothing waits for the crane', worth: 0, what: 'Nobody uses those 6 hours yet.' },
+  ],
 };
 
 /** The parts of an idea, in the order of the test sheet. */
@@ -134,18 +176,57 @@ export function amountsIn(text) {
   return [...String(text).matchAll(MONEY)].filter(m => /[1-9]/.test(m[1] || m[2] || m[3] || m[4])).map(m => m[0].trim());
 }
 
-/** In the middle of a sentence: "Use" becomes "use", and "AI" stays "AI". */
-export const low = text => (/^[A-Z][A-Z]/.test(text) ? text : text[0].toLowerCase() + text.slice(1));
+/** In the middle of a sentence: "Use" becomes "use", and "AI" and "I" stay as they are. */
+export const low = text => (/^(?:[A-Z][A-Z]|I\b)/.test(text) ? text : text[0].toLowerCase() + text.slice(1));
 
 const numeric = x => (typeof x === 'string' && x.trim() && Number.isFinite(Number(x)) ? Number(x) : x);
 const count = x => x.toLocaleString('en-US', { maximumFractionDigits: 2 });
+const sayMoney = (x, currency) => money(x, currency, Number.isInteger(x) ? 0 : 2);
+
+/* The number and the period have their own place, so "3 hours of searching a week" is 3 a week, of hours of
+   searching. */
+const PERIODS = Object.entries({ day: 'day|dag|tag|jour', week: 'week|woche|semaine', month: 'month|maand|monat|mois', year: 'year|jaar|jahr|an' })
+  .map(([id, words]) => [id, new RegExp(`\\s+(?:an?|per|each|every|elke|pro|par)\\s+(?:${words})$`, 'i')]);
+function takeApart(raw) {
+  const [, first, rest] = /^(\d+(?:[.,]\d{1,2})?)\s+(\S.*)$/.exec(raw) || [];
+  const what = rest || raw, [every, words] = PERIODS.find(([, re]) => re.test(what)) || [];
+  return { what: every ? what.replace(words, '') : what, amount: first ? Number(first.replace(',', '.')) : null, every };
+}
+
+/** The opportunity cost an idea saves, checked. what: what people get back; use: the best other thing they
+    would do with it, one thing; amount: how much they get back, and worth: what that is worth to them in
+    money, both for every day, week, month or year, and null while nobody knows it; source: where that comes
+    from. From an agent it is always a guess, and a number without a source is made up. The owner can say
+    that people told them (known: heard) or that numbers show it (seen), and that it is worth nothing to
+    them, because they have no other use for it (worth: 0). */
+export function checkSaves(raw, { owner = false } = {}) {
+  need(raw && typeof raw === 'object' && !Array.isArray(raw), 'An idea says what opportunity cost it saves, because that is what it is worth to people: saves: { what, use, amount, every, worth, source }. what is what they get back, like "crane hours", and use the best other thing they would do with it.');
+  const text = clean(raw.what, 80), said = takeApart(text), number = x => (x == null || x === '' ? null : numeric(x)), isNumber = x => typeof x === 'number' && Number.isFinite(x);
+  const what = said.what, source = clean(raw.source, 300);
+  const amount = number(raw.amount) ?? said.amount, worth = number(raw.worth);
+  const use = worth === 0 ? '' : clean(raw.use, 200);
+  const every = clean(raw.every, 10).toLowerCase() || said.every || 'week';
+  const known = (owner && clean(raw.known, 10).toLowerCase()) || 'guess';
+  need(what, 'saves.what says what people get back, in a few words, like "crane hours".');
+  need(use || worth === 0, 'saves.use says the best other thing they would do with what they get back: one thing, like "move orders that wait for the crane".');
+  need(amount === null || (isNumber(amount) && amount > 0), 'saves.amount is how much they get back: a number above 0, or null while nobody knows it.');
+  need(worth === null || (isNumber(worth) && worth >= 0), 'saves.worth is what that is worth to them in money: a number, or null while nobody knows it.');
+  need(every in EVERY, `every is one of: ${Object.keys(EVERY).join(', ')}.`);
+  need((said.amount ?? amount) === amount && (said.every || every) === every, `“${text}” in saves.what doesn’t go with amount ${amount} and every ${every}. Leave the number and the period out of what.`);
+  need(KNOWN.includes(known), `How it is known is one of: ${KNOWN.join(', ')}.`);
+  need(known === 'guess' || source, 'Say who told you, or which numbers show it. Without that it is a guess.');
+  need(owner || worth !== 0, 'What people have no other use for saves them nothing. Find who does have a use for it, or leave saves.worth null while nobody knows it.');
+  need(owner || source || (amount === null && worth === null), 'saves.source says where a number comes from: the plan, the owner’s own numbers, or a public source by its name. Leave a number null while nobody knows it, and never make one up.');
+  return { what, use, amount, every, worth, known, source };
+}
 
 /** The test sheet of an idea, checked: which way, what already does the work, what changes, how long the
     first test takes, what is measured and when the idea is dropped, and apart from the test, what it may
-    cost later. parts is the text beside it. An agent's first test names no amount of money at all: that is
-    a rule anyone can check, in every language. */
+    cost later and the opportunity cost it saves. parts is the text beside it. An agent's first test names
+    no amount of money at all: that is a rule anyone can check, in every language. An agent always says what
+    the idea saves; the owner may leave it open. */
 export function checkSheet(raw, parts = [], { owner = false } = {}) {
-  need(raw && typeof raw === 'object' && !Array.isArray(raw), 'An idea from the leverage map comes with its test sheet: { way, uses, before, after, minutes, measure, costs }.');
+  need(raw && typeof raw === 'object' && !Array.isArray(raw), 'An idea from the leverage map comes with its test sheet: { way, uses, before, after, minutes, measure, saves, costs }.');
   const way = clean(raw.way, 20).toLowerCase();
   need(way in WAYS, `way is one of: ${Object.keys(WAYS).join(', ')}.`);
   const uses = [...new Set(list(raw.uses).map(x => { const k = clean(x, 60).toLowerCase(); return (SOURCES.find(s => s.id === k || s.name.toLowerCase() === k) || { id: k }).id; }).filter(Boolean))];
@@ -170,12 +251,18 @@ export function checkSheet(raw, parts = [], { owner = false } = {}) {
     return { what, amount, every };
   }).filter(c => c.amount !== 0);
   need(costs.length <= MAX_COSTS, `At most ${MAX_COSTS} costs: only what matters.`);
+  const s = raw.saves, open = owner && (!s || !['what', 'use', 'amount', 'worth'].some(k => s[k] != null && s[k] !== ''));
+  const saves = open ? null : checkSaves(s, { owner });
   if (!owner) {
     const paid = amountsIn((parts.find(p => p.name === TEST_PART) || {}).text || '');
     need(!paid.length, `The first test costs nothing, so it names no money, and yours says “${paid[0]}”. Think of a test that needs none. What it may cost later goes in costs; what someone would pay goes in “${PARTS[6]}”.`);
   }
-  return { way, uses, before, after, minutes, measure, costs };
+  return { way, uses, before, after, minutes, measure, costs, ...(saves ? { saves } : {}) };
 }
+
+/** What is known now about the opportunity cost an idea saves: what the owner found out, or else what is on
+    its sheet. null: nobody has looked at it yet. */
+export const savesOf = m => m.found || (m.sheet && m.sheet.saves) || null;
 
 /* ---- in words ---- */
 
@@ -183,7 +270,34 @@ export function checkSheet(raw, parts = [], { owner = false } = {}) {
 export const ruleText = m => `${m.better === 'more' ? 'up' : 'down'} by at least ${count(m.least)}${m.percent ? '%' : ''}`;
 
 /** What something costs later, like "€12 a month". */
-export const costText = (c, currency) => (c.amount == null ? 'nobody knows how much yet' : `${money(c.amount, currency, Number.isInteger(c.amount) ? 0 : 2)} ${EVERY[c.every]}`);
+export const costText = (c, currency) => (c.amount == null ? 'nobody knows how much yet' : `${sayMoney(c.amount, currency)} ${EVERY[c.every]}`);
+
+/** What people get back, like "6 crane hours a week". */
+export const backText = s => (s.amount == null ? `${s.what[0].toUpperCase()}${s.what.slice(1)}` : `${count(s.amount)} ${low(s.what)} ${EVERY[s.every]}`);
+
+/** What that is worth to them, like "€270 a week". '' while nobody knows it. */
+export const worthText = (s, currency) => (s.worth == null ? '' : `${sayMoney(s.worth, currency)} ${EVERY[s.every]}`);
+
+/** The same for one of what they get back, like "€45 for each", so that anyone can see whether it makes sense. */
+export const eachText = (s, currency) => (s.worth && s.amount && s.amount !== 1 ? `${sayMoney(Math.round((s.worth / s.amount) * 100) / 100, currency)} for each` : '');
+
+/** What it says when an amount is missing: what the owner can still ask. */
+export const unknownText = s => (s.worth !== null ? '' : `Nobody knows yet ${s.amount === null ? 'how much that is, or what' : 'what'} it is worth to them`);
+
+/** How anyone knows it. you: the owner reads it. */
+export const sourceText = (s, { you = false } = {}) => (s.known === 'heard' ? `They told ${you ? 'you' : 'the owner'} so: ${s.source}`
+  : s.known === 'seen' ? `The numbers show it: ${s.source}` : s.source ? `A guess, based on: ${s.source}` : 'A guess so far');
+
+/** What the opportunity cost is called. Of an idea that was dropped, nobody gets anything back. */
+export const savesTitle = trial => (trial && !trial.skipped && !trial.held ? 'Opportunity cost it would have saved' : VALUE.name);
+
+/** The opportunity cost an idea saves, in a few sentences. */
+export function savesText(s, currency, { you = false } = {}) {
+  if (!s) return 'Nobody has looked at this yet';
+  const parts = s.worth === 0 ? [`${backText(s)}, but they have no other use for it, so it saves them nothing yet`]
+    : [backText(s), `The best other use: ${low(s.use).replace(/\.$/, '')}`, s.worth === null ? unknownText(s) : `That is worth ${[worthText(s, currency), eachText(s, currency)].filter(Boolean).join(', or ')}`];
+  return [...parts, sourceText(s, { you })].join('. ');
+}
 
 /** What the costs on a sheet are called. Until the idea is tried, nobody has to think about them. */
 export const laterText = trial => (!trial ? 'What it may cost later, only if it holds' : trial.skipped || trial.held ? 'What it may cost later' : 'What it would have cost later');
@@ -203,13 +317,14 @@ export function judge(measure, before, after) {
 }
 
 /** What a sheet says beside its text, a line for each thing: [what, text]. you: the owner reads it. */
-export function sheetLines({ sheet, trial }, currency, { you = false } = {}) {
+export function sheetLines({ sheet, trial, found }, currency, { you = false } = {}) {
   if (!sheet) return [];
   const { way, uses, before, after, minutes, measure, costs } = sheet;
   return [
     ['The change', `${before} → ${after}`],
     ['How', `${WAYS[way].name}: ${low(WAYS[way].line)}`],
     ['Runs on', uses.map(id => sourceOf(id).name).join(', ')],
+    [savesTitle(trial), savesText(savesOf({ sheet, found }), currency, { you })],
     ['The first test costs', `${money(0, currency, 0)}, and about ${minutes} minutes of ${you ? 'your' : 'the owner’s'} time`],
     ['Measured', `${measure.what[0].toUpperCase()}${measure.what.slice(1)}. It has to go ${ruleText(measure)}, or the idea is dropped`],
     [laterText(trial), costs.map(c => `${c.what}: ${costText(c, currency)}`).join('; ') || 'nothing we know of'],
@@ -225,7 +340,7 @@ export function trialText({ sheet, trial }, { you = false } = {}) {
 
 /** The map as text, for whoever looks for an idea on it. */
 export function mapText() {
-  const change = c => `${c.before} → ${c.after} (${c.who}): ${c.name}. First test: ${c.test} Measure: ${c.measure}`;
+  const change = c => `${c.before} → ${c.after} (${c.who}): ${c.name}. Gives back: ${low(c.gives)}; the best other use: ${low(c.use)}. First test: ${c.test} Measure: ${c.measure}`;
   return [
     `${SEARCH} Three ways to use leverage that exists already:`,
     ...Object.entries(WAYS).map(([id, w]) => [
@@ -235,6 +350,7 @@ export function mapText() {
       `  In other lines of work: ${PROCESSES.filter(p => p.way === id).map(p => `${p.name}, ${low(p.before)} → ${low(p.after)}: ${p.ask}`).join(' ')}`,
     ].join('\n')),
     `What still costs something: ${PAID.map(p => `${low(p.what)}: ${low(p.costs)}`).join('; ')}.`,
-    `An example: ${EXAMPLE.text}`,
+    `What a change is worth is the opportunity cost it saves: ${low(VALUE.what)} ${VALUE.rules.map(r => r.join(' ')).join(' ')}`,
+    `An example: ${EXAMPLE.text} ${EXAMPLE.ask} ${EXAMPLE.value} ${EXAMPLE.cases.map(c => `${c.when}: ${low(c.what)} That saves ${c.worth ? `€${c.worth} a week` : 'nothing'}.`).join(' ')}`,
   ].join('\n');
 }

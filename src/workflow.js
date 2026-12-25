@@ -41,8 +41,8 @@ const shown = { ask: true, seen: true };
     before a test has ended, wherever it stands. */
 export const LIBRARY = [
   make(LEVERAGE, 5, 'understand', 'The leverage map',
-    'Finds a change people need that runs on what is there already, and a first test that costs nothing. You try it once before the team builds on it.',
-    'Find one change that people need and that this business can make with leverage that exists already: energy, effort, attention, knowledge or capacity that is there anyway and costs nothing to use. Then write the smallest test that shows whether the change helps, which the owner can do once, soon, without spending any money. Somebody has to be able to see or measure the benefit before anybody buys anything. What it may cost later is listed apart from the test.',
+    'Finds a change people need that runs on what is there already, what it is worth to them, and a first test that costs nothing. You try it once before the team builds on it.',
+    'Find one change that people need and that this business can make with leverage that exists already: energy, effort, attention, knowledge or capacity that is there anyway and costs nothing to use. Say what opportunity cost it saves, because that is the value it creates: what these people get back, and the best other thing they would do with it. Then write the smallest test that shows whether the change helps, which the owner can do once, soon, without spending any money. Somebody has to be able to see or measure the benefit before anybody buys anything. What it may cost later is listed apart from the test.',
     PARTS, { ask: true, sheet: true }),
   make('customers', 10, 'understand', 'Your customers',
     'Who they are, what they want to get done, and what holds them back.',
@@ -82,7 +82,7 @@ export const LIBRARY = [
     ['What we expected', 'What the numbers say', 'Where we were wrong', 'What we do differently now', 'What to try next'], { repeat: 'round', needsTest: true }),
   make(PIT_STOP, 95, 'learn', 'Pit stop',
     'The team holds everything against your plan: what holds, what doesn’t, and what is still a guess. It advises you to go on, change the plan or stop. You decide.',
-    'Hold the whole business against the plan before the team goes on. Look at three things. The business: what came in and went out, and what the tests showed. What was made, next to the plan: go through every requirement, goal and customer wish, and say what holds, what doesn’t, which wishes are still a guess and how to find out, and where one requirement works against another. The team: what went well in the meetings, and what got stuck. Then advise the owner to go on, to change the plan, or to stop. The harness worked out the facts from the owner’s numbers: use those and no others.',
+    'Hold the whole business against the plan before the team goes on. Look at three things. The business: what came in and went out, and what the tests showed. What was made, next to the plan: go through every requirement, goal and customer wish, and say what holds, what doesn’t, which wishes are still a guess and how to find out, and where one requirement works against another. If the team builds on a change from the leverage map, say what is known about what it is worth to people, and what is still a guess. The team: what went well in the meetings, and what got stuck. Then advise the owner to go on, to change the plan, or to stop. The harness worked out the facts from the owner’s numbers: use those and no others.',
     PIT_PARTS, { repeat: 'round', ask: true, review: true }),
   { id: 'growth', type: 'growth', rank: 100, group: 'learn', name: 'Watch for growth',
     what: 'Notices when more people come by themselves, finds out why, and puts more money towards it.' },

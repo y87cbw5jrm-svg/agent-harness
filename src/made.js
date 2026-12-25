@@ -10,14 +10,15 @@
    An idea from the leverage map (leverage.js) is tried before it is used. After the owner's yes, the owner
    does its test once, for free, and fills in what was measured. What was agreed beforehand decides: the
    idea holds and the team builds on it, or it is dropped and the team looks for another with what it
-   learned. That outcome scores the team's forecast, so here too only the real world counts.
+   learned. That outcome scores the team's forecast, so here too only the real world counts. What the idea is
+   worth to people, the opportunity cost it saves, is a guess until the owner fills in what they said.
 
    A pit stop (pitstop.js) comes with advice: go on, change the PvE, or stop. The owner doesn't use it but
    decides on it, and what the owner decides is carried out at once: the changes the owner takes over make
    one new version of the PvE, and stop pauses everything. */
-import { need, clean, list, dayOf, plural, OWNER, SYSTEM, TEAM } from './util.js';
+import { need, clean, list, dayOf, plural, sentence, OWNER, SYSTEM, TEAM } from './util.js';
 import { checkCopy } from './rules.js';
-import { checkSheet, judge, sheetLines, trialText } from './leverage.js';
+import { VALUE, checkSheet, checkSaves, judge, savesOf, savesText, sheetLines, trialText } from './leverage.js';
 import { ADVICE_ON } from './pitstop.js';
 import { SECTIONS } from './pve.js';
 
@@ -52,6 +53,11 @@ export class Made {
     return this.list({ status: 'in_use' }).sort((a, b) => place(a) - place(b));
   }
 
+  /** The change the team builds on: an idea from the leverage map that is in use, or null. */
+  idea() {
+    return this.inUse().find(m => m.sheet) || null;
+  }
+
   /** Whether a step has something to make now: { due, why }, { waiting } for the owner's yes or { trying }
       while the owner tries it, and what it made last. Something new is due after every test, or a week after
       the last one came into use, when the step says so, and when an idea didn't hold. early: it needs a test
@@ -82,7 +88,7 @@ export class Made {
     return this.h.store.tx(() => {
       const s = this.stepOf(step);
       const last = this.latest(s.id);
-      const d = this.check({ serves: last ? last.serves : [], ...input, sheet: input.sheet || (last && last.sheet) }, s, { owner: true });
+      const d = this.check({ serves: last ? last.serves : [], ...input, sheet: input.sheet || (last && last.sheet && { ...last.sheet, saves: savesOf(last) }) }, s, { owner: true });
       const open = this.h.meeting.openOn('make', s.id);
       if (open) this.h.meeting.void(SYSTEM, open.id, 'The owner made it, so the team doesn’t have to.', { changed: true });
       if (last && ['waiting', 'trying'].includes(last.status)) this.settle(last, false, 'The owner changed it.', 'replaced');
@@ -175,7 +181,8 @@ export class Made {
     const approval = this.h.approvals.request(TEAM, {
       type: 'made', subject: m.id,
       summary: s.sheet ? `Try “${m.title}” once, at no cost (${s.name})` : s.review ? `${s.name}: the team advises to ${ADVICE_ON[m.review.advice]}. “${m.title}”` : `Use “${m.title}” (${s.name})`,
-      reasons: s.sheet ? [`You try it once before the team builds on it: about ${m.sheet.minutes} minutes of your time, and no money.`]
+      reasons: s.sheet ? [`You try it once before the team builds on it: about ${m.sheet.minutes} minutes of your time, and no money.`,
+        sentence(`${VALUE.name}: ${this.saves(m, { you: true })}`)]
         : s.review ? ['You decide: go on, change the plan or stop.', ...m.review.changes.map((c, i) => `${i + 1}. ${c.text} Why: ${c.why}`)]
           : [`“${s.name}” waits for your yes before the team works from it.`],
     });
@@ -195,10 +202,13 @@ export class Made {
             : last.decision ? `At the last one, ${last.id}, the owner decided to ${ADVICE_ON[last.decision.what]}. Look at what has happened since.`
               : `The last one is ${last.id}: make it better with what is known now.`;
     const facts = s.review ? this.h.pitstop.lines() : null;
+    /* A step that works for customers starts from what the change is worth to them. */
+    const idea = s.sheet || s.review ? null : this.idea();
     return {
       question: s.sheet ? 'Which change does the owner try first, at no cost?' : s.review ? 'What does the team advise the owner at this pit stop: go on, change the plan or stop?' : `What does the team make in “${s.name}”?`,
       context: [
         s.task, `Its parts: ${s.parts.join('; ')}.`, before,
+        idea ? `The team builds on ${idea.id}, the change “${idea.sheet.before} → ${idea.sheet.after}”. ${sentence(`${VALUE.name}: ${this.saves(idea)}`)} Say what people get back from it. A price leaves them clearly better off: it takes a share of what the change is worth to them, and never all of it. A number that is still a guess is no promise, so customers don’t read it.` : '',
         s.review ? 'The owner decides on the advice.' : '',
         s.seen ? 'Customers will read it: no urgency or scarcity, and no shaming.' : '',
         s.ask && !s.review ? `It waits for the owner’s yes before ${s.sheet ? 'the owner tries it' : 'the team works from it'}.` : '',
@@ -293,6 +303,29 @@ export class Made {
       this.h.log(OWNER, 'made.tried', id, { step: m.step, name: m.name, held, before, after });
       return held ? this.putInUse(done, OWNER) : this.update(done, { status: 'failed', endedAt: this.h.now() });
     });
+  }
+
+  /** What the owner found out about the opportunity cost an idea saves: the people who need the change told
+      the owner (known: heard, with who said it as source), or numbers show it (seen, with which numbers).
+      What the owner leaves out stays as it was. none: they have no other use for what they get back, so it
+      saves them nothing yet. What the team wrote before stays on the sheet. */
+  worth(actor, id, { known, none = false, source, ...found } = {}) {
+    this.h.requireOwner(actor, 'Only the owner says what a change is worth to people: they told the owner, or the numbers show it.');
+    return this.h.store.tx(() => {
+      const m = this.get(id), was = savesOf(m);
+      need(m.sheet, `${id} isn’t an idea from the leverage map: there is no opportunity cost to fill in.`, 'conflict');
+      need(['waiting', 'trying', 'in_use'].includes(m.status), `The team doesn’t work with ${id} any more.`, 'conflict');
+      need(['heard', 'seen'].includes(known), 'Say how you know it: heard (they told you) or seen (the numbers show it).');
+      const given = Object.fromEntries(Object.entries(found).filter(([, x]) => x !== undefined));
+      const saves = checkSaves({ ...was, ...(was && was.worth === 0 ? { worth: null } : {}), ...given, ...(none ? { use: '', worth: 0 } : {}), known, source }, { owner: true });
+      this.h.log(OWNER, 'made.worth', id, { step: m.step, name: m.name, saves });
+      return this.update(m, { found: { ...saves, at: this.h.now() } });
+    });
+  }
+
+  /** The opportunity cost an idea saves, in words. */
+  saves(m, { you = false } = {}) {
+    return savesText(savesOf(m), this.h.policy().currency, { you });
   }
 
   /** The owner goes on without the test: the team builds on the idea as it is, and nothing is scored. */

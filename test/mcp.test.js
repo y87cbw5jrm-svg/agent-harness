@@ -267,8 +267,9 @@ test('the leverage map over MCP: an idea whose first test is free, and the team 
     assert.match((await call(ana, 'status')).value.next, /“The leverage map”: draft your version \(make_draft, step "leverage"\)/);
     const map = (await call(ana, 'leverage_map')).text;
     assert.match(map, /^Where is a lot of energy, intelligence, attention or motivation already being spent/);
-    assert.match(map, /Poor sequencing → Fewer moves/);
-    assert.ok(map.length < 8000, `the map is ${map.length} characters`);
+    assert.match(map, /Poor sequencing → Fewer moves \(Warehouse\): A better order\. Gives back: crane hours; the best other use: orders that wait for the crane now\./);
+    assert.match(map, /What a change is worth is the opportunity cost it saves: what people get back, for the best other thing they would do with it\./);
+    assert.ok(map.length < 9500, `the map is ${map.length} characters`);
 
     /* What costs money is refused in words the agent can work with, and so is a draft without a test. */
     const paid = version(h, 'leverage');
@@ -277,6 +278,11 @@ test('the leverage map over MCP: an idea whose first test is free, and the team 
     assert.match((await call(ana, 'make_draft', { step: 'leverage', ...version(h, 'leverage', { sheet: undefined }) })).text, /^invalid: An idea from the leverage map comes with its test sheet/);
     const oil = await call(ana, 'make_draft', { step: 'leverage', ...version(h, 'leverage', { sheet: sheet({ uses: ['oil'] }) }) });
     assert.ok(oil.error && /gravity[\s\S]*sheet\.uses/.test(oil.text), oil.text);
+    /* Every idea says what it saves people, and a number nobody gave is not made up. */
+    const silent = await call(ana, 'make_draft', { step: 'leverage', ...version(h, 'leverage', { sheet: sheet({ saves: undefined }) }) });
+    assert.ok(silent.error && /sheet\.saves/.test(silent.text), silent.text);
+    const { amount, use, what } = sheet().saves;
+    assert.match((await call(ana, 'make_draft', { step: 'leverage', ...version(h, 'leverage', { sheet: sheet({ saves: { what, use, amount } }) }) })).text, /^invalid: saves\.source says where a number comes from: .*never make one up/);
     const round = (await call(ana, 'make_draft', { step: 'leverage', ...version(h, 'leverage') })).value;
     assert.equal(round.question, 'Which change does the owner try first, at no cost?');
     assert.match(round.yours.draft.text, /^The leverage: A list in any order → A list in the order of the shop/);
@@ -289,9 +295,14 @@ test('the leverage map over MCP: an idea whose first test is free, and the team 
     assert.deepEqual((await call(ana, 'made_get')).value, []);
     assert.match((await call(ana, 'make_draft', { step: 'offer', ...version(h, 'offer') })).text, /^conflict: First comes “The leverage map”: the owner tries made-1 once/);
     h.made.tried(OWNER, 'made-1', { before: 40, after: 31, minutes: 65, note: 'The cheese was hard to find.' });
+    h.made.worth(OWNER, 'made-1', { known: 'heard', source: 'Three parents', worth: 5 });
     const read = (await call(ana, 'made_get', { id: 'made-1' })).value;
     assert.deepEqual([read.status, read.sheet.costs.length, read.trial.held, read.trial.note], ['in_use', 2, true, 'The cheese was hard to find.']);
+    assert.deepEqual([read.sheet.saves.known, read.found.known, read.found.source, read.found.worth], ['guess', 'heard', 'Three parents', 5], 'the agents see both: their guess, and what people said');
     assert.match((await call(ana, 'status')).value.next, /“The offer”: draft your version/);
+    /* The next step starts from it. */
+    const offer = (await call(ana, 'make_draft', { step: 'offer', ...version(h, 'offer') })).value;
+    assert.match(offer.context, /Opportunity cost saved: 10 minutes in the shop a week\. .*That is worth €5 a week, or €0\.50 for each\. They told the owner so: Three parents\. .*A price leaves them clearly better off/);
   } finally { await ana.close(); }
 });
 

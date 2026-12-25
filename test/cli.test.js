@@ -149,34 +149,45 @@ test('the leverage map on the command line: read it, say yes to an idea, and try
     const map = run('leverage').out;
     assert.match(map, /^The leverage map\nWhere is a lot of energy, intelligence, attention or motivation already being spent/);
     assert.match(map, /\nRedirect \(redirect\): [\s\S]*\nCoordinate \(coordinate\): [\s\S]*\nInform \(inform\): [\s\S]*\nWhat still costs something:\n/);
-    assert.match(map, /\n {4}Poor sequencing → Fewer moves, for: /);
+    assert.match(map, /\n {4}Poor sequencing → Fewer moves, for: warehouse\n {6}Gives back: crane hours\. The best other use: orders that wait for the crane now\n/);
+    assert.match(map, /\nOpportunity cost saved, or what a change is worth: what people get back, [\s\S]*Only the best other use counts\.[\s\S]*\n {4}Orders wait for the crane: €270 a week\. .*\n {4}Nothing waits for the crane: €0\. /);
     const one = run('leverage', 'inform').out;
     assert.match(one, /^Inform \(inform\): /);
-    assert.doesNotMatch(one, /Redirect|What still costs something/);
+    assert.doesNotMatch(one, /Redirect|What still costs something|Only the best other use counts/);
     assert.match(run('leverage', 'oil').err, /harness leverage \[redirect\|coordinate\|inform\]/);
 
     workspace({ path: file }).h.close();
     assert.match(run('workflow', 'use', 'zero').out, /^Start at zero cost\n {2}1\. {2}leverage {4}The leverage map: now\n/);
     reopen(h => makes(h, 'leverage', { title: 'The list in the order of the shop' }));
-    assert.match(run('status').out, /Waiting for you \(1\):\n {2}approval-1 {2}made {7}Try “The list in the order of the shop” once, at no cost \(The leverage map\) {2}\(team\)\n {6}· You try it once before the team builds on it: about 40 minutes of your time, and no money\.\n/);
+    assert.match(run('status').out, /Waiting for you \(1\):\n {2}approval-1 {2}made {7}Try “The list in the order of the shop” once, at no cost \(The leverage map\) {2}\(team\)\n {6}· You try it once before the team builds on it: about 40 minutes of your time, and no money\.\n {6}· Opportunity cost saved: 10 minutes in the shop a week\. The best other use: eat with the children\. Nobody knows yet what it is worth to them\. A guess, based on: one trip the owner timed\.\n/);
     const idea = run('made', 'made-1').out;
-    assert.match(idea, /\nThe change: A list in any order → A list in the order of the shop\nHow: Inform: improve a decision\nRuns on: Existing knowledge, Time and repetition\nThe first test costs: €0, and about 40 minutes of your time\n/);
+    assert.match(idea, /\nThe change: A list in any order → A list in the order of the shop\nHow: Inform: improve a decision\nRuns on: Existing knowledge, Time and repetition\nOpportunity cost saved: 10 minutes in the shop a week\. .*\nThe first test costs: €0, and about 40 minutes of your time\n/);
     assert.match(idea, /\nWhat it may cost later, only if it holds: A map of every shop: €12 a month; Someone who keeps the maps right: nobody knows how much yet\n/);
 
     /* First the yes, then the test, and then what was measured: two numbers. */
     assert.match(run('made', 'tried', 'made-1', '--before', '40', '--after', '30').err, /Say yes to made-1 first/);
     assert.match(run('approve', 'approval-1').out, /approval-1 approved/);
     assert.match(run('made').out, /^made-1 .*you try it once\n$/);
-    assert.match(run('status').out, /Waiting for you \(1\):\n {2}made-1 {2}try once {3}“The list in the order of the shop”\n {6}· Measure minutes in the shop for the same list, before and after\. It has to go down by at least 10%\.\n {6}· Read it: harness made made-1\. Then: harness made tried made-1 --before <number> --after <number>\n/);
+    assert.match(run('status').out, /Waiting for you \(1\):\n {2}made-1 {2}try once {3}“The list in the order of the shop”\n {6}· Measure minutes in the shop for the same list, before and after\. It has to go down by at least 10%\.\n {6}· Read it: harness made made-1\. Then: harness made tried made-1 --before <number> --after <number>\n {6}· Ask the people who need it: “What would you do with what you get back, and what is that worth to you\?” Then: harness made worth made-1 heard --source "who said it"\n/);
     assert.match(run('status').out, /\n {2}The leverage map +you try it once, made-1\n[\s\S]*\n {2}Next: “The leverage map”: try made-1 once, and fill in what you measured\.\n/);
     for (const [args, message] of [[['--before', '40'], /after the change: a number, 0 or more/], [['--before', 'many', '--after', '3'], /--before is a number/], [['--before', '40', '--after', ' '], /--after is a number/]]) {
       const r = run('made', 'tried', 'made-1', ...args);
       assert.equal(r.code, 1, args.join(' '));
       assert.match(r.err, message);
     }
+    /* What it is worth is for the people who need it to say. The owner asks them, and fills in what they know now. */
+    for (const [args, message] of [[['maybe'], /harness made worth <id> heard\|seen --source .* none --source/], [['heard'], /Say who told you/], [['heard', '--source', 'A parent', '--worth', 'a lot'], /--worth is a number/], [['heard', '--source', 'A parent', '--every', 'hour'], /every is one of: once, day, week, month, year/]]) {
+      const r = run('made', 'worth', 'made-1', ...args);
+      assert.equal(r.code, 1, args.join(' '));
+      assert.match(r.err, message);
+    }
+    assert.equal(run('made', 'worth', 'made-1', 'heard', '--source', 'Three parents | after their trip', '--amount', '12', '--worth', '5').out,
+      'made-1  Opportunity cost saved: 12 minutes in the shop a week. The best other use: eat with the children. That is worth €5 a week, or €0.42 for each. They told you so: Three parents | after their trip.\n');
     run('report', '--out', 'try.html');
     const report = fs.readFileSync(path.join(dir, 'try.html'), 'utf8');
     assert.match(report, /<b>1<\/b><span class="mut">waiting for you<\/span>/);
+    assert.match(report, /<th>Opportunity cost saved<\/th><td>12 minutes in the shop a week\. [^<]*They told you so: Three parents[^<]*<\/td>/);
+    assert.match(report, /Ask the people who need it: “What would you do with what you get back[^<]*” Then: <code>harness made worth made-1 heard --source "…"<\/code>/);
     assert.match(report, /to try once<\/span><b>The list in the order of the shop<\/b>[\s\S]*It has to go down by at least 10%, or the team drops the idea and looks further\.[\s\S]*<th>The first test costs<\/th><td>€0, and about 40 minutes of your time<\/td>[\s\S]*<th>What it may cost later, only if it holds<\/th>/);
     assert.match(report, /<code>harness made tried made-1 --before &lt;number&gt; --after &lt;number&gt;<\/code>/);
     assert.doesNotMatch(report, /undefined|\[object/);
@@ -186,20 +197,31 @@ test('the leverage map on the command line: read it, say yes to an idea, and try
     assert.match(run('made', 'tried', 'made-1', '--before', '40', '--after', '38', '--minutes', '55', '--note', 'I waited at the till.').out, /^made-1 .*tried, and dropped\n.*From 40 to 38: 5% less\. It doesn’t hold, because it had to go down by at least 10%\. It took 55 minutes\. You wrote: I waited at the till\.\n$/);
     assert.match(run('status').out, /\n {2}Next: “The leverage map”: the team looks for another idea, because made-1 didn’t hold\.\n/);
     const md = fs.readFileSync(path.join(dir, 'idea.md'), 'utf8');
-    assert.match(md, /\n## Test sheet\n\n- way: inform\n- runs on: knowledge, time\n- before: A list in any order\n- after: A list in the order of the shop\n- minutes: 40\n- measure: minutes in the shop for the same list\n- it holds from: 10% less\n- later cost: A map of every shop \| 12 \| a month\n- later cost: Someone who keeps the maps right \| unknown \| a month\n$/);
+    assert.match(md, /\n## Test sheet\n\n- way: inform\n- runs on: knowledge, time\n- before: A list in any order\n- after: A list in the order of the shop\n- minutes: 40\n- measure: minutes in the shop for the same list\n- it holds from: 10% less\n- gives back: minutes in the shop \| 12 \| a week\n- best other use: Eat with the children\n- worth to them: 5\n- how you know: heard \| Three parents, after their trip\n- later cost: A map of every shop \| 12 \| a month\n- later cost: Someone who keeps the maps right \| unknown \| a month\n$/);
     fs.writeFileSync(path.join(dir, 'idea.md'), md.replace('- minutes: 40', '- minutes: 25').replace('- it holds from: 10% less', '- it holds from: 4 less').replace(/- later cost: Someone.*\n/, ''));
-    assert.match(run('made', 'write', 'leverage', 'idea.md').out, /^made-2 .*you try it once, written by you\nTry it once: measure minutes in the shop for the same list, before and after\. It has to go down by at least 4\. Then: harness made tried made-2 /);
+    assert.match(run('made', 'write', 'leverage', 'idea.md').out, /^made-2 .*you try it once, written by you\nTry it once: measure minutes in the shop for the same list, before and after\. It has to go down by at least 4\. Then: harness made tried made-2 --before <number> --after <number>\n$/, 'people said what it is worth already, so nobody has to ask them again');
+    assert.deepEqual(reopen(h => h.made.get('made-2').sheet.saves), { what: 'minutes in the shop', use: 'Eat with the children', amount: 12, every: 'week', worth: 5, known: 'heard', source: 'Three parents, after their trip' });
     assert.deepEqual(reopen(h => { const { sheet } = h.made.get('made-2'); return [sheet.minutes, sheet.measure.least, sheet.measure.percent, sheet.costs]; }), [25, 4, false, [{ what: 'A map of every shop', amount: 12, every: 'month' }]]);
     assert.match(run('made', 'tried', 'made-2', '--before', '40', '--after', '30').out, /^made-2 .*in use, written by you\n.*From 40 to 30: 10 less\. It holds, because it had to go down by at least 4\.\n$/);
     assert.match(run('status').out, /\n {2}Next: “The offer”: the team makes it\.\n/);
     fs.writeFileSync(path.join(dir, 'idea.md'), md.replace('- it holds from: 10% less', '- it holds from: a bit'));
     assert.match(run('made', 'write', 'leverage', 'idea.md').err, /smallest change that counts|"more" or "less"/);
+    fs.writeFileSync(path.join(dir, 'idea.md'), md.replace('- gives back: minutes in the shop | 12', '- gives back: minutes in the shop | a lot'));
+    assert.match(run('made', 'write', 'leverage', 'idea.md').err, /saves\.amount is how much they get back/);
 
     /* Or go on without the test: that is said too. */
-    fs.writeFileSync(path.join(dir, 'idea.md'), md);
-    run('made', 'write', 'leverage', 'idea.md');
+    fs.writeFileSync(path.join(dir, 'idea.md'), md.replace(/- gives back[\s\S]*after their trip\n/, ''));
+    assert.match(run('made', 'write', 'leverage', 'idea.md').out, /\nAsk the people who need it: “What would you do/, 'the owner can leave it open, and then it is still to be asked');
     assert.match(run('made', 'skip', 'made-3').out, /^made-3 .*in use, written by you\n$/);
-    assert.match(run('made', 'made-3').out, /\nTried: .*Not tried: you went on without the test/);
+    assert.match(run('made', 'made-3').out, /\nOpportunity cost saved: Nobody has looked at this yet\n[\s\S]*\nTried: .*Not tried: you went on without the test/);
+
+    /* They have no other use for it: then it saves them nothing yet, and it stays so in the file. */
+    assert.equal(run('made', 'worth', 'made-3', 'none', '--gives', '12 minutes in the shop a week', '--source', 'Two parents who shop online').out,
+      'made-3  Opportunity cost saved: 12 minutes in the shop a week, but they have no other use for it, so it saves them nothing yet. They told you so: Two parents who shop online.\n');
+    run('made', 'export', 'made-3', '--out', 'none.md');
+    assert.match(fs.readFileSync(path.join(dir, 'none.md'), 'utf8'), /\n- gives back: minutes in the shop \| 12 \| a week\n- best other use: none\n- worth to them: 0\n- how you know: heard \| Two parents who shop online\n/);
+    run('made', 'write', 'leverage', 'none.md');
+    assert.deepEqual(reopen(h => { const { use, worth, known } = h.made.latest('leverage').sheet.saves; return [use, worth, known]; }), ['', 0, 'heard']);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

@@ -8,7 +8,7 @@ import { parseMetric, thinSpots, asks, wishesOf } from '../src/pve.js';
 import { parseKit } from '../src/ui.js';
 import { speaker, common, cap, localDay, noon, addDays } from '../src/plain.js';
 import { ENDED } from '../src/experiments.js';
-import { LEVERAGE, WAYS, PARTS, sourceOf, costText, judge, laterText, ruleText } from '../src/leverage.js';
+import { LEVERAGE, WAYS, PARTS, sourceOf, costText, judge, laterText, low as lowered, ruleText, backText, eachText, savesOf, savesTitle, unknownText, worthText } from '../src/leverage.js';
 import { PIT_STOP } from '../src/pitstop.js';
 import { ACTIVE, appState, checkDraft, looseDoc, nextStep, todo, turns, keeps } from './agents.js';
 import { called, placeOf, recordOf, roomFor } from './outside.js';
@@ -218,6 +218,13 @@ export function changeView(h, { op, section, id, item = {}, field, value }, doc)
   return { title: `Change ${quoted(bare(old.text || 'this'))}`, was: said(old, keys), now: said({ ...old, ...item }, keys) };
 }
 
+/** What the change the team builds on is worth to people, in one sentence. idea: { saves }, or nothing. */
+function gainText(idea, currency) {
+  const s = idea && idea.saves;
+  return !idea ? '' : !s || s.known === 'guess' ? 'What the change is worth to people is still a guess.' : s.worth === 0 ? 'People have no other use for what the change gives them back.'
+    : s.worth ? `The change is worth ${worthText(s, currency)} to the people who need it.` : '';
+}
+
 /** A pit stop as the owner reads it: how the business, the plan and the team are doing, in a line each and item
     by item, what the team advises, with the changes that go with it, and what was decided. */
 export function stopView(h, m) {
@@ -239,6 +246,7 @@ export function stopView(h, m) {
       small: [
         unknown && unknown < all ? `${unknown} of the ${all} things in it ${unknown > 1 ? 'aren’t' : 'isn’t'} known yet.` : '',
         !guesses ? '' : guesses < wishes ? `${guesses} of the ${wishes} things customers want ${guesses > 1 ? 'are' : 'is'} still a guess.` : 'What customers want is still a guess.',
+        gainText(f.idea, cur),
       ].filter(Boolean).join(' '),
     },
     team: {
@@ -295,13 +303,32 @@ const MADE = {
 /** How long something takes: 45 minutes, or 2.5 hours. */
 export const timeText = minutes => (minutes < 90 ? plural(minutes, 'minute') : `${num(Math.round(minutes / 30) / 2)} hours`);
 
+/* How anyone knows what a change is worth to people. */
+const WORTH_BY = { guess: ['A guess so far', ''], heard: ['They told you', 'good'], seen: ['The numbers show it', 'good'] };
+const OPEN = ['waiting', 'trying', 'in_use'];
+
+/** What an idea is worth to people, as the owner reads it: the opportunity cost it saves. known: what the owner
+    can start from to fill in more. null: nobody looked at it, and it is too late to ask. */
+function savesView(x, currency) {
+  const s = savesOf(x), title = savesTitle(x.trial), guess = x.found && x.sheet.saves;
+  if (!s) return OPEN.includes(x.status) ? { title, label: '', text: 'Nobody has looked at this yet.', known: {} } : null;
+  const none = s.worth === 0, [label, tone] = none ? ['Saves nothing yet', 'bad'] : WORTH_BY[s.known];
+  return {
+    title, label, tone, back: backText(s), use: cap(s.use), worth: none ? '' : worthText(s, currency), each: eachText(s, currency),
+    text: none ? 'They have no other use for it. Look for people who do.' : unknownText(s) && `${unknownText(s)}.`,
+    source: !s.source ? '' : s.known === 'guess' ? `Based on: ${s.source}` : s.source,
+    first: guess && (guess.amount || guess.worth) ? `The first guess: ${lowered(backText(guess))}${guess.worth ? `, worth ${worthText(guess, currency)}` : ''}.` : '', known: s,
+  };
+}
+
 /** The test sheet of an idea from the leverage map, as the owner reads it. What it may cost later stands
     apart from the test, which costs nothing. x: something made, or an idea nobody has started yet. */
-export function sheetView({ sheet, trial }, currency) {
+export function sheetView(x, currency) {
+  const { sheet, trial } = x;
   if (!sheet) return null;
   const { way, uses, before, after, minutes, measure, costs } = sheet;
   return {
-    way, wayName: WAYS[way].name, wayLine: WAYS[way].line, uses: uses.map(id => sourceOf(id).name), before, after,
+    way, wayName: WAYS[way].name, wayLine: WAYS[way].line, uses: uses.map(id => sourceOf(id).name), before, after, saves: savesView(x, currency),
     free: amount(0, currency), time: `about ${timeText(minutes)} of your time`, measure: cap(measure.what), rule: `It holds when that goes ${ruleText(measure)}. Anything less, and you drop the idea.`,
     later: laterText(trial), costs: costs.map(c => ({ what: cap(c.what), text: costText(c, currency) })),
     trial: !trial ? null : trial.skipped ? { skipped: true, text: 'You went on without trying it.' }
@@ -407,6 +434,11 @@ const REASONS = [
   [/^Version ([A-D]) beat the control on .+?, but (.+?) wasn’t measured/, (h, m) => `Version ${m[1]} did better, but a limit in your plan couldn’t be checked.`],
   [/^uses names 1 to 4 sources/, () => 'Tick one to four things that do the work already.'],
   [/^minutes is how long/, () => 'Fill in how many minutes the first test takes: a whole number, at most 480. That is one working day.'],
+  [/^saves\.what /, () => 'Say what people get back, in a few words, like “crane hours”.'],
+  [/^“(.+)” in saves\.what /, (h, m) => `Write “${m[1]}” without the number and how often: those have their own place.`],
+  [/^saves\.use /, () => 'Say what the best other thing is that they would do with it.'],
+  [/^saves\.amount /, () => 'Fill in how much they get back as a number, or leave it empty while nobody knows.'],
+  [/^saves\.worth /, () => 'Fill in what it is worth to them as a number, or leave it empty while nobody knows.'],
   [/^measure\.what /, () => 'Say what you count or measure, before and after.'],
   [/^measure\.least /, () => 'Fill in the smallest change that counts: a number above 0.'],
   [/^The cost of (“.+”) is a number/, (h, m) => `Fill in what ${m[1]} costs as a number, or leave it empty while nobody knows.`],
@@ -566,7 +598,7 @@ function proposalOf(h, kind, d) {
   if (kind === 'analysis') return [d.title || d.question, d.conclusion];
   if (kind === 'experiment') return [d.title, d.variants.slice(1).map(v => `${v.name}: ${v.description || v.copy}`).join(' ')];
   if (kind === 'make' && d.review) return [d.title, `The advice: ${ADVICE[d.review.advice]}. ${start(d.parts[d.parts.length - 1].text, 240)}`];
-  if (kind === 'make') return [d.title, d.sheet ? `${d.sheet.before} → ${d.sheet.after}. ${start(sheetParts(d).test, 240)}` : start(d.parts.map(p => p.text).join(' ').replace(/\s+/g, ' '), 280)];
+  if (kind === 'make') return [d.title, d.sheet ? `${d.sheet.before} → ${d.sheet.after}. ${d.sheet.saves ? `What people get back: ${lowered(backText(d.sheet.saves))}. ` : ''}${start(sheetParts(d).test, 240)}` : start(d.parts.map(p => p.text).join(' ').replace(/\s+/g, ' '), 280)];
   if (kind === 'revision') return [and(d.variants.slice(1).map(v => v.name)), d.variants.slice(1).map(v => (v.copy ? `“${v.copy}”` : v.description)).join(' ')];
   return [d.title || d.purpose || d.description || 'A proposal', d.reason || d.note || ''];
 }
@@ -957,6 +989,10 @@ const EVENTS = {
     text: e.actor === OWNER ? { go_on: 'You decided at the pit stop to go on', change: 'You changed the plan at the pit stop', stop: 'You decided at the pit stop to stop' }[e.data.what] : 'The team went on after a pit stop',
     detail: e.actor === OWNER && e.data.what !== e.data.advice ? `The team advised you to ${ADVICE[e.data.advice]}.` : '', to: ['team', e.subject],
   }),
+  'made.worth': (h, e) => {
+    const s = e.data.saves, currency = h.policy().currency;
+    return { text: `You found out what ${quoted(h.made.get(e.subject).title)} is worth to people`, detail: s.worth === 0 ? 'They have no other use for what they get back, so it saves them nothing yet.' : `${backText(s)}${s.worth ? `, worth ${worthText(s, currency)} to them` : ''}. ${stop(s.source)}`, tone: s.worth === 0 ? 'bad' : 'good', to: ['team', e.subject] };
+  },
   'made.skipped': (h, e) => ({ text: `You went on with ${quoted(h.made.get(e.subject).title)} without trying it`, to: ['team', e.subject] }),
   'made.sent_back': (h, e) => ({ text: `You sent ${thing(h, e.data.step)} back to the team`, detail: `“${e.data.note}”` }),
   'made.dropped': (h, e) => ({ text: `You put ${thing(h, e.data.step)} aside` }),

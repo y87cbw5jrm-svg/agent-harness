@@ -1,10 +1,11 @@
 /* The leverage map: an idea runs on what is there already, its first test costs nothing, what it may cost
-   later stands apart, and what the owner measured once decides whether the team builds on it. */
+   later stands apart, and what the owner measured once decides whether the team builds on it. What it is worth
+   is the opportunity cost it saves: a guess, until the people who need the change have said so. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { OWNER } from '../src/harness.js';
 import { LIBRARY, SETS } from '../src/workflow.js';
-import { WAYS, SOURCES, CHANGES, PROCESSES, PAID, PARTS, LEVERAGE, MAX_MINUTES, amountsIn, checkSheet, judge, mapText, sheetLines } from '../src/leverage.js';
+import { WAYS, SOURCES, CHANGES, PROCESSES, PAID, PARTS, LEVERAGE, MAX_MINUTES, EXAMPLE, VALUE, amountsIn, checkSaves, checkSheet, eachText, judge, low, mapText, savesOf, savesText, sheetLines } from '../src/leverage.js';
 import { workspace, meet, makes, version, sheet, readyTest, designTest, BUSINESS_MD } from './helpers.js';
 
 const refused = (fn, message, code) => assert.throws(fn, e => e.name === 'HarnessError' && message.test(e.message) && (!code || e.code === code), String(message));
@@ -25,14 +26,54 @@ test('the map is whole: every change has a way, real sources and a first test th
   for (const x of [...SOURCES, ...CHANGES, ...PROCESSES]) assert.ok(x.way in WAYS, x.name);
   for (const c of CHANGES) {
     assert.ok(c.uses.length && c.uses.every(id => SOURCES.some(s => s.id === id && s.way === c.way)), c.id);
-    assert.ok(c.name && c.before && c.after && c.who && c.test && c.measure, c.id);
+    assert.ok(c.name && c.before && c.after && c.who && c.gives && c.use && c.test && c.measure, c.id);
     assert.deepEqual(amountsIn(c.test), [], c.id);
   }
   for (const way of Object.keys(WAYS)) assert.ok(CHANGES.some(c => c.way === way) && PROCESSES.some(p => p.way === way), way);
-  /* As text for an agent it says all of it, and stays short enough to read before every draft. */
+  /* As text for an agent it says all of it, with what each change gives back and how to count that, and stays
+     short enough to read before every draft. */
   const text = mapText();
   for (const x of [...SOURCES, ...CHANGES, ...PROCESSES]) assert.ok(text.includes(x.name), x.name);
-  assert.ok(text.length < 8000, String(text.length));
+  for (const c of CHANGES) assert.ok(text.includes(`Gives back: ${low(c.gives)}; the best other use: ${low(c.use)}.`), c.id);
+  for (const [rule, why] of VALUE.rules) assert.ok(text.includes(`${rule} ${why}`), rule);
+  assert.ok(text.length < 9500, String(text.length));
+});
+
+test('the crane is worth what it can do with the hours it gets back, and nothing while no work waits for it', () => {
+  const [hours, each] = [6, 45], [waits, idle] = EXAMPLE.cases;
+  assert.match(EXAMPLE.value, new RegExp(`Say that is ${hours} hours a week, and an hour of moving orders is worth €${each}\\.`));
+  assert.deepEqual([waits.worth, idle.worth], [hours * each, 0]);
+  /* The same as an idea of the team would say it, once the owner has asked. */
+  const saves = checkSaves({ what: 'crane hours', use: 'Move orders that wait for the crane', amount: hours, every: 'week', worth: waits.worth, known: 'seen', source: 'the crane’s log of March' }, { owner: true });
+  assert.equal(savesText(saves, 'EUR', { you: true }), '6 crane hours a week. The best other use: move orders that wait for the crane. That is worth €270 a week, or €45 for each. The numbers show it: the crane’s log of March');
+  const nobody = checkSaves({ ...saves, worth: idle.worth }, { owner: true });
+  assert.equal(nobody.use, '', 'what they have no use for has no best other use');
+  assert.equal(savesText(nobody, 'EUR', { you: true }), '6 crane hours a week, but they have no other use for it, so it saves them nothing yet. The numbers show it: the crane’s log of March');
+});
+
+test('what an idea saves people is checked: one best other use, and no number that somebody made up', () => {
+  const guess = { what: 'crane hours', use: 'Move orders that wait for the crane now' };
+  assert.deepEqual(checkSaves(guess), { ...guess, amount: null, every: 'week', worth: null, known: 'guess', source: '' });
+  /* The number and the period have their own place, also when they were written in one line. */
+  for (const [what, amount, every, left] of [['6 crane hours a week', 6, 'week', 'crane hours'], ['1,5 uur zoeken per dag', 1.5, 'day', 'uur zoeken'], ['3 hours of searching each month', 3, 'month', 'hours of searching'], ['hours of waiting', null, 'week', 'hours of waiting']]) {
+    const s = checkSaves({ ...guess, what, source: 'the log' });
+    assert.deepEqual([s.amount, s.every, s.what], [amount, every, left], what);
+  }
+  const agent = more => () => checkSaves({ ...guess, ...more });
+  for (const [fn, message] of [
+    [() => checkSaves(null), /An idea says what opportunity cost it saves, because that is what it is worth to people/],
+    [agent({ what: '' }), /saves\.what says what people get back/], [agent({ use: '' }), /saves\.use says the best other thing they would do/],
+    [agent({ amount: 6 }), /saves\.source says where a number comes from[\s\S]*never make one up/], [agent({ worth: 270 }), /saves\.source/],
+    [agent({ amount: 0, source: 'the log' }), /saves\.amount is how much/], [agent({ amount: 'a lot', source: 'the log' }), /saves\.amount/], [agent({ worth: -5, source: 'the log' }), /saves\.worth/],
+    [agent({ every: 'hour' }), /every is one of/], [agent({ what: '6 crane hours a week', amount: 8, source: 'the log' }), /doesn’t go with amount 8/],
+    [agent({ worth: 0, source: 'the log' }), /What people have no other use for saves them nothing\. Find who does have a use for it/],
+  ]) refused(fn, message);
+  /* An agent can’t say that people told it so. The owner can, and says who. */
+  assert.equal(checkSaves({ ...guess, amount: 6, known: 'heard', source: 'the plan' }).known, 'guess');
+  refused(() => checkSaves({ ...guess, amount: 6, known: 'heard' }, { owner: true }), /Say who told you, or which numbers show it/);
+  assert.equal(checkSaves({ ...guess, amount: 6, known: 'heard', source: 'Two crane drivers' }, { owner: true }).known, 'heard');
+  /* What one of it is worth is only said when it says something. */
+  assert.deepEqual([[270, 6], [5, 17], [20, 1], [null, 6], [270, null]].map(([worth, amount]) => eachText({ worth, amount }, 'EUR')), ['€45 for each', '€0.29 for each', '', '', '']);
 });
 
 test('money is found in any language, and nothing else is taken for it', () => {
@@ -53,11 +94,14 @@ test('a test sheet is checked: what changes, what does the work, how long it tak
     [{ minutes: 0 }, /minutes/], [{ minutes: MAX_MINUTES + 1 }, /one working day\. Make the test smaller/], [{ minutes: 'a while' }, /minutes/],
     [{ measure: null }, /measure\.what/], [{ measure: { what: 'moves', better: 'fewer', least: 1 } }, /"more" or "less"/],
     [{ measure: { what: 'moves', better: 'less', least: 0 } }, /smallest change that counts/], [{ measure: { what: 'moves', better: 'less', least: 120, percent: true } }, /more than 100%/],
+    [{ saves: null }, /An idea says what opportunity cost it saves/], [{ saves: { ...sheet().saves, use: '' } }, /saves\.use/],
     [{ costs: [{ amount: 5 }] }, /what each cost is for/], [{ costs: [{ what: 'A van', amount: 'a lot' }] }, /null while nobody knows it/], [{ costs: [{ what: 'A van', amount: 5, every: 'hour' }] }, /every is one of/],
   ]) refused(() => checkSheet(sheet(more)), message);
   refused(() => checkSheet(null), /comes with its test sheet/);
   /* A cost of nothing is no cost, and one nobody knows yet is said to be that. */
   assert.deepEqual(checkSheet(sheet({ costs: [{ what: 'A rack you have', amount: 0 }, { what: 'A van' }] })).costs, [{ what: 'A van', amount: null, every: 'once' }]);
+  /* The owner may leave open what it saves, and then nothing is filled in for them. */
+  for (const saves of [undefined, null, {}, { what: '', use: '', amount: null, worth: null, every: 'week', known: 'guess' }]) assert.ok(!('saves' in checkSheet(sheet({ saves }), [], { owner: true })));
 });
 
 test('zero cost is a rule: an agent’s first test names no money, and what it may cost later stands apart', () => {
@@ -181,6 +225,66 @@ test('never tried, never scored: going on without the test, sending it back, put
   assert.equal(h.made.get(m.id).status, 'sent_back');
   assert.equal(forecast(h, m.id).state, 'void');
   assert.equal(h.meeting.teamRecord().resolved, 0);
+});
+
+test('what a change is worth stays a guess until the owner fills in what people said', () => {
+  const { h, id } = trying();
+  const line = you => Object.fromEntries(sheetLines(h.made.get(id), 'EUR', { you }))[VALUE.name];
+  assert.equal(line(false), '10 minutes in the shop a week. The best other use: eat with the children. Nobody knows yet what it is worth to them. A guess, based on: one trip the owner timed');
+  for (const [who, how, message] of [
+    ['ana', { known: 'heard', source: 'A parent' }, /Only the owner says what a change is worth to people/],
+    [OWNER, { source: 'A parent' }, /heard \(they told you\) or seen/], [OWNER, { known: 'guess', source: 'A parent' }, /heard \(they told you\)/],
+    [OWNER, { known: 'heard' }, /Say who told you/], [OWNER, { known: 'heard', source: 'A parent', worth: 'a lot' }, /saves\.worth/],
+  ]) refused(() => h.made.worth(who, id, how), message);
+
+  /* What the owner leaves out stays as it was, and what the team wrote stays on the sheet. */
+  h.made.worth(OWNER, id, { known: 'heard', source: 'Three parents, after their trip', amount: 12, worth: 5 });
+  assert.equal(line(true), '12 minutes in the shop a week. The best other use: eat with the children. That is worth €5 a week, or €0.42 for each. They told you so: Three parents, after their trip');
+  assert.match(line(false), /They told the owner so: Three parents/);
+  assert.deepEqual(h.made.get(id).sheet, sheet());
+  assert.equal(savesOf(h.made.get(id)).amount, 12);
+  assert.deepEqual(h.store.events().filter(e => e.type === 'made.worth').map(e => [e.actor, e.subject, e.data.saves.worth]), [[OWNER, id, 5]]);
+
+  /* They have no other use for it: it saves nothing yet. When somebody does, what it is worth is open again. */
+  h.made.worth(OWNER, id, { known: 'heard', none: true, source: 'Two parents who shop online' });
+  assert.equal(line(true), '12 minutes in the shop a week, but they have no other use for it, so it saves them nothing yet. They told you so: Two parents who shop online');
+  refused(() => h.made.worth(OWNER, id, { known: 'heard', source: 'A parent of three' }), /saves\.use says the best other thing/);
+  h.made.worth(OWNER, id, { known: 'heard', source: 'A parent of three', use: 'Sleep longer' });
+  assert.match(line(true), /The best other use: sleep longer\. Nobody knows yet what it is worth to them\./);
+
+  /* It goes with the idea when it holds, and an idea that was dropped has nothing left to fill in. */
+  h.made.tried(OWNER, id, { before: 40, after: 30 });
+  assert.equal(h.made.idea().id, id);
+  h.made.worth(OWNER, id, { known: 'seen', source: 'The till slips of four weeks', worth: 6 });
+  assert.match(line(true), /That is worth €6 a week, or €0\.50 for each\. The numbers show it: The till slips of four weeks$/);
+  const other = trying();
+  other.h.made.tried(OWNER, other.id, { before: 40, after: 39 });
+  assert.match(Object.fromEntries(sheetLines(other.h.made.get(other.id), 'EUR'))['Opportunity cost it would have saved'], /^10 minutes in the shop a week\./);
+  refused(() => other.h.made.worth(OWNER, other.id, { known: 'heard', source: 'A parent' }), /doesn’t work with made-1 any more/);
+  const offer = makes(h, 'offer');
+  refused(() => h.made.worth(OWNER, offer.id, { known: 'heard', source: 'A parent' }), /isn’t an idea from the leverage map/);
+});
+
+test('an idea from before this was asked goes on as it was, and can still be filled in', () => {
+  const { h, id } = trying(), m = h.made.get(id), { saves, ...old } = m.sheet;
+  h.store.put('made', id, { ...m, sheet: old }, h.now());
+  assert.equal(savesOf(h.made.get(id)), null);
+  assert.equal(Object.fromEntries(sheetLines(h.made.get(id), 'EUR'))[VALUE.name], 'Nobody has looked at this yet');
+  refused(() => h.made.worth(OWNER, id, { known: 'heard', source: 'A parent' }), /saves\.what says what people get back/);
+  const mine = h.made.save(OWNER, LEVERAGE, { ...version(h, LEVERAGE), sheet: undefined });
+  assert.ok(!('saves' in mine.sheet), 'the owner’s own version asks for nothing either');
+  const { found } = h.made.worth(OWNER, mine.id, { known: 'heard', source: 'A parent', what: saves.what, use: saves.use, amount: 8 });
+  assert.deepEqual([found.amount, found.known, found.worth], [8, 'heard', null]);
+});
+
+test('every step that works for customers starts from what the change is worth to them, and never asks all of it', () => {
+  const { h, id } = trying();
+  h.made.worth(OWNER, id, { known: 'heard', source: 'Three parents', worth: 5 });
+  const about = step => h.made.forMeeting(step).context;
+  assert.ok(!about('offer').includes(VALUE.name), 'nobody builds on an idea that hasn’t been tried');
+  h.made.tried(OWNER, id, { before: 40, after: 30 });
+  assert.match(about('offer'), /The team builds on made-1, the change “A list in any order → A list in the order of the shop”\. Opportunity cost saved: 10 minutes in the shop a week\.[\s\S]*That is worth €5 a week, or €0\.50 for each\.[\s\S]*it takes a share of what the change is worth to them, and never all of it\. A number that is still a guess is no promise/);
+  assert.ok(!about(LEVERAGE).includes('never all of it'), 'the map asks for a new idea, not for a price');
 });
 
 test('the owner’s own words don’t undo a test that was done, and another test asks for a new one', () => {

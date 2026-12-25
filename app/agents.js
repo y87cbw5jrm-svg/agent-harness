@@ -102,6 +102,7 @@ function ideaPrompt({ picks, words, seen }) {
 - Something that is there already does the work. Start with what people know, want and do anyway. Gravity, sun, wind and heat take equipment to catch: only when someone at home has it.
 - The first test costs no money at all. Nobody buys, rents or pays for anything, so it names no amount. One person can do it this week, in at most ${MAX_MINUTES / 60} hours, and somebody can see or measure a benefit before anybody buys anything.
 - measure: one number to count before and after, which way it goes when the idea helps, and the smallest change that counts, so that the result can say no.
+- saves: the opportunity cost it saves, because that is what the change is worth to people. Give the ideas that save them most. ${COUNT_VALUE}
 - costs: what it may cost later, only if the test holds. It is shown apart from the test. An amount nobody knows yet is null: never make up a number.
 - People take part because they want to, and know what they take part in. Only public information, or records they may use. Nothing that needs a licence they don't have, and no promises about income.
 - Everyday words and short sentences, for someone reading on a phone. Write in the language of their own words, and in English when they wrote none.`,
@@ -110,22 +111,29 @@ function ideaPrompt({ picks, words, seen }) {
  "who": "who needs it, and where they are stuck, in one sentence", "free": "what does the work already, for free, in one sentence",
  "test": "the first test, in one or two sentences", "minutes": 60,
  "measure": {"what": "crane moves for the same ten orders", "better": "less", "least": 10, "percent": true},
+ "saves": ${SAVES_SHAPE},
  "costs": [{"what": "a shared planning tool", "amount": null, "every": "month"}],
  "idea": "the business in two or three sentences, as they would tell it themselves, starting with I"}]}
 ${SHEET_RULES}`,
   ].filter(Boolean).join('\n\n');
 }
 
+/* How an agent counts what a change is worth, and how it writes that down. */
+const COUNT_VALUE = 'Count it the way the map says: what they get back, after what the change asks of them, and the one best other thing they would do with it. amount and worth are null while nobody knows them: the owner asks the people who need it. Never make up a number.';
+const SAVES_SHAPE = '{"what": "crane hours", "use": "move orders that wait for the crane now", "amount": null, "every": "week", "worth": null, "source": ""}';
+
 /* The fields of a test sheet, for the prompts that ask for one. */
-const SHEET_RULES = `way is ${Object.keys(WAYS).join(', ')}, whichever it mostly is. uses names one to four sources by their id on the map. before and after are a few words each, at most 60 characters. minutes is at most ${MAX_MINUTES}. better is "more" or "less"; percent is true when least is a percentage. every is once, day, week, month or year.`;
+const SHEET_RULES = `way is ${Object.keys(WAYS).join(', ')}, whichever it mostly is. uses names one to four sources by their id on the map. before and after are a few words each, at most 60 characters. minutes is at most ${MAX_MINUTES}. better is "more" or "less"; percent is true when least is a percentage. In saves, what and use are a few words each, amount is how much they get back, worth is what that is worth to them in money, and every goes with both. A number there needs a source: the plan, the owner's own numbers or a public source by its name. every is once, day, week, month or year.`;
 
 /** A test sheet the way a model writes it: numbers as text, a percent sign, costs without an amount. */
 function coerceSheet(raw) {
   if (!raw || typeof raw !== 'object') return undefined;
   const m = raw.measure && typeof raw.measure === 'object' ? raw.measure : {};
+  const s = raw.saves && typeof raw.saves === 'object' ? raw.saves : null, orNull = x => (x == null || x === '' ? null : num(x));
   return {
     ...raw, minutes: Math.round(num(raw.minutes)),
     measure: { ...m, least: num(m.least), percent: m.percent === true || /%/.test(String(m.least ?? '')) },
+    ...(s ? { saves: { ...s, amount: orNull(s.amount), worth: orNull(s.worth) } } : {}),
     costs: asItems(raw.costs).map(c => ({ what: c?.what ?? c?.text, amount: c?.amount == null ? null : num(c.amount), every: c?.every })),
   };
 }
@@ -169,7 +177,7 @@ const INTERVIEW = `You help the owner of a business write its programme of requi
 The owner is a person with an idea, not a specialist, and probably reads this on a phone. Use everyday words and short sentences in your replies: no jargon, no metric names, no ids. Call the PvE "the plan", and explain any other term you can't avoid.
 
 Interview the owner, one short question at a time, until the PvE is clear enough to agree on; about five questions is usually enough. Work from the problem to the details, and never ask what their own words already say:
-1. The problem: who runs into what today, and what that costs them in time, money or trouble. An owner who starts with a product says which problem it takes away.
+1. The problem: who runs into what today, what that costs them in time, money or trouble, and what they would do with it instead. An owner who starts with a product says which problem it takes away.
 2. The customers: who they are and what they want, in their own words, and how the owner knows. Customers said so, numbers show it, or it is a guess: a guess is a fine start, written down as one, because the team finds out. The owner isn't the customer: what the owner wants is a decision of the owner.
 3. What must hold: how people pay and how much, what must never happen (refunds, complaints, dishonest marketing, legal limits), and the budget a day (it also decides how many agents work on the business; nothing is a fine answer, because a business can start at no cost).
 4. What to improve first, and the numbers they know today (visitors, trials, buyers a day).
@@ -177,7 +185,7 @@ Interview the owner, one short question at a time, until the PvE is clear enough
 When two things work against each other, or can't be done with this budget or in this time, say so in one sentence, ask which goes first, and keep the answer in direction. When they don't know, offer a sensible default and say it is one. Once you know what they sell, to whom and at what price, fill in the rest with sensible defaults, say which ones are yours, and let the owner correct them. Never invent facts about their business, and never write down a guess as something customers said.
 
 The PvE has:
-- problem: who has which problem today, and what it costs them, in one or two sentences, without the solution.
+- problem: who has which problem today, what it costs them, and what they don't get to because of it, as far as the owner knows, in one or two sentences, without the solution.
 - wishes: what customers want, two to five of them, each in words a customer would use and never as a feature: "I don't want to think about dinner at six", not "automatic meal plans". "who" when only some customers want it. "importance" is high for what matters most to them, otherwise normal or low. "known" is "heard" only when the owner says that customers told them, and "seen" only when the owner has numbers that show it, both with a "source": who said it, or which numbers. Otherwise it is "guess".
 - requirements: binding. Each has text, a check (how anyone can tell it holds) and, where it can be counted, a metric limit. It says what has to be true, not how to make it so. One of them is that everything customers see works and fits them: they can do what they came for, on the device they use, in words they know.
 - constraints: fixed limits, like the budget or the price. A metric where it is a number. For an owner who starts without money the budget is "daily_spend <= 0", nothing in the plan needs money, and what may cost money later is listed apart, as a line in direction.
@@ -707,6 +715,7 @@ ${PASS}`,
 - Something that is there already does the work. Without money, look first at what people know, want and do anyway. Gravity, sun, wind and heat take equipment to catch: only when the owner has it.
 - The first test costs no money at all. Nobody buys, rents or pays for anything, so it names no amount. The owner can do it this week, alone or with someone who wants to, and somebody can see or measure a benefit before anybody buys anything.
 - One number is counted before and after. Say which way it goes when the idea helps, and the smallest change that counts, so that the result can say no.
+- "saves" says what opportunity cost it saves, because that is what the change is worth to people. Look for the change that saves them most. ${COUNT_VALUE}
 - What it may cost later, only if the test holds, goes in "costs", apart from the test. An amount nobody knows yet is null.
 - People take part because they want to, and know what they take part in. Only public information, or records the owner may use.` : `
 - Make the thing itself, ready to use: not a description of it, and not a plan to make it.`}
@@ -718,6 +727,7 @@ ${PASS}`,
 {"title": "a short name for your version", "parts": [${s.parts.map(p => `{"name": ${JSON.stringify(p)}, "text": "..."}`).join(', ')}], "serves": ["business:P1"]${s.sheet ? `,
  "sheet": {"way": "inform", "uses": ["knowledge", "time"], "before": "Poor sequencing", "after": "Fewer moves", "minutes": 60,
   "measure": {"what": "crane moves for the same ten orders", "better": "less", "least": 10, "percent": true},
+  "saves": ${SAVES_SHAPE},
   "costs": [{"what": "a shared planning tool", "amount": null, "every": "month"}]}` : ''}}
 ${s.sheet ? `${SHEET_RULES}\n` : ''}${PASS}`,
     ].filter(Boolean).join('\n\n');
@@ -832,7 +842,7 @@ function votePrompt(h, id, round, app, both = false) {
   return [
     preamble(h, id, app),
     meetingHead(h, round),
-    `Task: vote. Everyone has sealed a draft or passed. The drafts open together, in random order and without names; identical drafts merged. You have ${VOTES} votes: put them all on one draft or spread them out, your own included if you think it is best. Counts stay hidden until everyone has voted. The draft with the most votes goes on the agenda, and one more is drawn at random from the rest, so the team weighs two. Vote for what serves the PvE best, not for your own.`,
+    `Task: vote. Everyone has sealed a draft or passed. The drafts open together, in random order and without names; identical drafts merged. You have ${VOTES} votes: put them all on one draft or spread them out, your own included if you think it is best. Counts stay hidden until everyone has voted. The draft with the most votes goes on the agenda, and one more is drawn at random from the rest, so the team weighs two. Vote for what serves the PvE best, not for your own.${v.drafts.some(d => d.draft.sheet) ? ' Of these ideas, that is the one worth most to the people who need it: the opportunity cost it saves. Judge that for yourself: would they get this back, and is that really the best other thing they would do with it? A number without a good source counts for nothing.' : ''}`,
     both ? `Then estimate, for every draft, the chance from 0 to 100 that its forecast comes true, with a one-line reason and your evidence. The forecasts:\n${v.drafts.map(d => `- ${d.id}: ${h.meeting.kinds[round.work.kind].forecast(d.draft)}.`).join('\n')}` : '',
     `The drafts:\n${draftsText(h, round, v)}`,
     ...(both ? comesTrue(round, v.drafts.map(d => d.draft)) : []),

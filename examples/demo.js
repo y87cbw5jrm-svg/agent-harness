@@ -32,7 +32,7 @@ import { renderReport } from '../src/report.js';
 import { asFile } from '../src/document-folder.js';
 import { formatMetric } from '../src/pve.js';
 import { checkLaunch } from '../src/rules.js';
-import { judge, costText, low } from '../src/leverage.js';
+import { VALUE, judge, costText, low } from '../src/leverage.js';
 import { seeded, money, plural, and } from '../src/util.js';
 import { normCdf, normInv, median } from '../src/stats.js';
 
@@ -773,7 +773,8 @@ export async function runDemo({ out = 'harness-demo', quiet = false, seed = 10, 
       'Families who pay for the planner already: it is part of the €6 a month.',
     ], ['business:P1']),
     sheet: { way: 'inform', uses: ['knowledge', 'time'], before: 'A list in any order', after: 'One walk through the shop', minutes: 90,
-      measure: { what: 'minutes in the shop for the same ten things', better: 'less', least: 15, percent: true }, costs: [{ what: 'A map of every shop', amount: null, every: 'once' }] },
+      measure: { what: 'minutes in the shop for the same ten things', better: 'less', least: 15, percent: true },
+      saves: { what: 'minutes in the shop', use: 'Eat with the children', amount: null, every: 'week', worth: null, source: '' }, costs: [{ what: 'A map of every shop', amount: null, every: 'once' }] },
   });
   const trip = test => ({
     ...make('leverage', 'One trip for two households', [
@@ -786,7 +787,8 @@ export async function runDemo({ out = 'harness-demo', quiet = false, seed = 10, 
       'Families who pay for the planner already, and the neighbours who join through them.',
     ], ['business:P1', 'business:P2']),
     sheet: { way: 'coordinate', uses: ['interest', 'network'], before: 'Two trips', after: 'One trip for two', minutes: 90,
-      measure: { what: 'minutes of shopping for each household in a week', better: 'less', least: 30, percent: true }, costs: [{ what: 'A list two households can share', amount: null, every: 'once' }, { what: 'Bags to carry two lists of groceries', amount: 15, every: 'once' }] },
+      measure: { what: 'minutes of shopping for each household in a week', better: 'less', least: 30, percent: true },
+      saves: { what: 'minutes of shopping', use: 'Eat with the children', amount: 20, every: 'week', worth: null, source: 'one trip takes 41 minutes, and each household goes every other week' }, costs: [{ what: 'A list two households can share', amount: null, every: 'once' }, { what: 'Bags to carry two lists of groceries', amount: 15, every: 'once' }] },
   });
   try { h.made.save('ben', 'leverage', trip('Put €20 of search ads on it, and count who signs up.')); } catch (e) { refused = e.message; }
   say(`   ben's first idea is refused before anyone sees it. ${refused}`);
@@ -808,6 +810,9 @@ export async function runDemo({ out = 'harness-demo', quiet = false, seed = 10, 
   say(`   Neighbours who take turns stand in it half as often, so ben drafts “${secondIdea.drafts[0].draft.title}” again. The team gives it ${pct(answer(secondIdea).round2)}.`);
   const held = tryOnce(secondIdea, { before: 41, after: 24, minutes: 48 });
   say(`   So ${held.id} is ${held.trial.held ? 'in use, and every later step works from it' : 'dropped'}. What it may cost later stands apart from the test: ${held.sheet.costs.map(c => `${low(c.what)} (${costText(c, 'EUR')})`).join(', ')}.`);
+  say(`   What is it worth? Not what the bag or the shop costs, but the opportunity cost it saves. The team's guess: ${low(h.made.saves(held))}.`);
+  const told = h.made.worth(OWNER, held.id, { known: 'heard', source: 'Both households, after the trip', amount: 17, worth: 5 });
+  say(`   So the owner asks them: “${VALUE.ask}” ${VALUE.name}: ${low(h.made.saves(told, { you: true }))}. A price of €6 a month leaves them clearly better off.`);
   const trials = [firstIdea, secondIdea].map(v => h.meeting.view(OWNER, v.id));
   say(`   What the owner measured scores the team's forecasts too (${trials.map(v => `${pct(answer(v).round2)}: ${v.outcome}`).join('; ')}).`);
 
@@ -818,6 +823,7 @@ export async function runDemo({ out = 'harness-demo', quiet = false, seed = 10, 
   const facts = h.pitstop.overview(), fact = id => facts.innovation.find(l => l.startsWith(`business:${id} `));
   say(`   The harness works out the facts, from the owner's sources. ${facts.project[0]}`);
   for (const id of ['R1', 'R2', 'P1']) say(`   ${fact(id)}`);
+  say(`   ${facts.innovation.find(l => l.includes(VALUE.name))}`);
   say(`   Where the PvE says too little: ${facts.thin.join(' ')}`);
   const refunds = h.pitstop.numbers().find(r => r.ref === 'business:R1').value;
   h.made.save('ana', 'pitstop', {
@@ -880,6 +886,7 @@ export async function runDemo({ out = 'harness-demo', quiet = false, seed = 10, 
     seats,
     workflow: h.workflow.get().steps.map(s => s.id),
     made: h.store.all('made').map(x => `${x.id} ${x.step} ${x.status}`),
+    saves: { guess: held.sheet.saves, found: told.found },
     pit: { advice: pit.review.advice, decided: decision.what, changes: decision.changes.map(i => i + 1), thin: facts.thin.length, thinAfter: h.pitstop.overview().thin.length },
     meetings,
     documents: Object.fromEntries(sorts.map(k => [k, ofKind(k).length])),

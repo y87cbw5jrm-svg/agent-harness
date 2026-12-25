@@ -16,6 +16,7 @@ import { Facts, lower } from './document-facts.js';
 import { wishesOf, boundariesOf, risksOf, SECTIONS } from './pve.js';
 import { ENDED } from './experiments.js';
 import { PIT_STOP } from './pitstop.js';
+import { savesOf } from './leverage.js';
 import { cap, addDays, localDay, daysFrom } from './plain.js';
 import { OWNER } from './util.js';
 
@@ -89,7 +90,7 @@ export class Writer extends Facts {
     const { t, s } = this;
     const limit = this.budgetOf(doc), risks = this.risks(doc, steps, limit), names = steps.order.map(x => lower(this.step(x).name));
     const tests = steps.steps.some(x => x.type === 'test'), stops = steps.steps.some(x => x.id === PIT_STOP);
-    const news = before ? this.changed(before, { doc, steps }) : [], translated = before && !news.length && before.lang !== s.lang;
+    const gain = this.gain(at), news = before ? this.changed(before, { doc, steps }) : [], translated = before && !news.length && before.lang !== s.lang;
     return paper({
       title: doc.title, question: this.question('plan'),
       reader: t('The owner, and anyone who works with the team', 'De opdrachtgever, en iedereen die met het team werkt'),
@@ -162,7 +163,8 @@ export class Writer extends Facts {
         part('chapter', 'costs', t('Costs and benefits', 'Kosten en baten'),
           section(t('Costs', 'Kosten'), p(sentenceOf(this.budget(limit))),
             p(t('What the AI agents themselves use isn’t in this amount: that depends on the service they run on.', 'Wat de AI-agents zelf verbruiken, zit niet in dit bedrag: dat hangt af van de dienst waarop ze draaien.'))),
-          section(t('Benefits', 'Baten'), p(t('The benefits are the profit of the business: all the money that comes in, less all the money that goes out. This plan doesn’t promise an amount. Every progress report and test report shows what really came in.', 'De baten zijn de winst van het bedrijf: al het geld dat binnenkomt, min al het geld dat eruit gaat. Dit plan belooft geen bedrag. Elk voortgangsrapport en testrapport laat zien wat er echt binnenkwam.')))),
+          section(t('Benefits', 'Baten'), gain.length ? [p(t('People pay for what the change is worth to them. A good price is a part of that, and leaves them clearly better off.', 'Mensen betalen voor wat de verandering hun waard is. Een goede prijs is daar een deel van, zodat zij er zelf duidelijk beter van worden.')), facts(gain)] : null,
+            p(t('The benefits are the profit of the business: all the money that comes in, less all the money that goes out. This plan doesn’t promise an amount. Every progress report and test report shows what really came in.', 'De baten zijn de winst van het bedrijf: al het geld dat binnenkomt, min al het geld dat eruit gaat. Dit plan belooft geen bedrag. Elk voortgangsrapport en testrapport laat zien wat er echt binnenkwam.')))),
         part('chapter', 'risks', t('Risks', 'Risico’s'),
           p(t(`Table ${tableNo('risks')} lists what can go wrong and what is done about it. The most important one comes first.`, `Tabel ${tableNo('risks')} noemt wat er mis kan gaan en wat eraan gedaan wordt. Het belangrijkste staat bovenaan.`)),
           table('risks', t('The risks, and what is done about them', 'De risico’s, en wat eraan gedaan wordt'), [t('What can go wrong', 'Wat er mis kan gaan'), t('What is done about it', 'Wat eraan gedaan wordt')], risks)),
@@ -237,6 +239,7 @@ export class Writer extends Facts {
             [t('What the team found', 'Wat het team vond'), analysis && (analysis.conclusion || analysis.situation)],
             [t('The explanation it tests', 'De verklaring die getest wordt'), why && [why.title, why.claim].filter(Boolean).join('\n')],
             [met ? t('What the team expects', 'Wat het team verwacht') : t('What the owner expects', 'Wat de opdrachtgever verwacht'), exp.hypothesis],
+            ...this.gain(exp.revisedAt || exp.createdAt),
           ])),
         part('chapter', 'demands', t('What the design has to meet', 'Waar het ontwerp aan moet voldoen'),
           ul([
@@ -290,7 +293,7 @@ export class Writer extends Facts {
           p(t('This report answers two questions: what do customers get to see, and why this?', 'Dit rapport beantwoordt twee vragen: wat krijgen klanten te zien, en waarom dit?')),
           p(t(`Chapter ${chapter('goal')} says what it is for, and chapter ${chapter('look')} what was made.${made.length === 1 ? ` Appendix ${first} gives the full text.` : ` Appendices ${first} ${made.length === 2 ? 'and' : 'to'} ${last} give the full texts.`}`,
             `Hoofdstuk ${chapter('goal')} zegt waar het voor is, en hoofdstuk ${chapter('look')} wat er gemaakt is.${made.length === 1 ? ` Bijlage ${first} geeft de volledige tekst.` : ` Bijlage ${first} ${made.length === 2 ? 'en' : 'tot en met'} ${last} geven de volledige teksten.`}`))),
-        part('chapter', 'goal', t('What it is for', 'Waar het voor is'), facts(this.offer(doc)), this.goals(doc)),
+        part('chapter', 'goal', t('What it is for', 'Waar het voor is'), facts([...this.offer(doc), ...this.gain(this.h.now())]), this.goals(doc)),
         part('chapter', 'look', t('What was made', 'Wat er gemaakt is'),
           p(t(`Table ${tableNo('made')} lists what the team made, and which points of the plan it answers.`, `Tabel ${tableNo('made')} noemt wat het team maakte, en op welke punten van het plan dat antwoord geeft.`)),
           table('made', t('What the team made', 'Wat het team maakte'), [t('What', 'Wat'), t('Title', 'Titel'), t('Who sees it', 'Wie het ziet'), t('What it answers', 'Waar het antwoord op geeft')],
@@ -493,13 +496,15 @@ export class Writer extends Facts {
           facts([
             [t('The plan', 'Het plan'), s.some(stands.length, `Version ${f.version}: one requirement, limit or goal|Version ${f.version}: # requirements, limits and goals`, `Versie ${f.version}: één eis, grens of doel|Versie ${f.version}: # eisen, grenzen en doelen`)],
             [t('Money', 'Geld'), this.moneyText(f)], ['Tests', this.testsText(f)], [this.team, this.teamText(f)],
+            ...this.worth(f.idea && f.idea.saves),
           ])),
         part('chapter', 'good', t('What goes well', 'Wat goed gaat'),
           good.length ? [p(t(`Table ${tableNo('good')} lists what holds.`, `Tabel ${tableNo('good')} noemt wat klopt.`)), table('good', t('What holds', 'Wat klopt'), head, good.map(row))] : p(t('Nothing in the plan has been proven yet.', 'Nog niets in het plan is bewezen.'))),
         part('chapter', 'bad', t('What doesn’t go well, or isn’t known', 'Wat niet goed gaat, of nog onbekend is'),
           bad.length ? [p(t(`Table ${tableNo('bad')} lists what doesn’t hold.`, `Tabel ${tableNo('bad')} noemt wat niet klopt.`)), table('bad', t('What doesn’t hold', 'Wat niet klopt'), head, bad.map(row))] : p(t('Nothing was found that doesn’t hold.', 'Er is niets gevonden dat niet klopt.')),
           rest.length ? [p(t(`Table ${tableNo('rest')} lists what can’t be told yet.`, `Tabel ${tableNo('rest')} noemt wat nog niet te beoordelen is.`)), table('rest', t('What can’t be told yet', 'Wat nog niet te beoordelen is'), head, rest.map(row))] : null,
-          guesses.length ? [p(s.some(guesses.length, 'No customer has confirmed this wish yet:|No customer has confirmed these wishes yet:', 'Deze wens heeft nog geen klant bevestigd:|Deze wensen heeft nog geen klant bevestigd:')), ul(guesses.map(w => quoted(w.text)))] : null),
+          guesses.length ? [p(s.some(guesses.length, 'No customer has confirmed this wish yet:|No customer has confirmed these wishes yet:', 'Deze wens heeft nog geen klant bevestigd:|Deze wensen heeft nog geen klant bevestigd:')), ul(guesses.map(w => quoted(w.text)))] : null,
+          p(this.unknownWorth(f.idea))),
         part('chapter', 'team', t('What the team sees', 'Wat het team ziet'),
           p(t('The team wrote this together in its meeting.', 'Het team schreef dit samen in de vergadering.')), record('made', { id: stop.id, but: 1 })),
         part('conclusion', 'end', t('Advice and decision', 'Advies en beslissing'),
@@ -527,14 +532,14 @@ export class Writer extends Facts {
     const stands = h.pitstop.numbers().map(x => ({ ...x, ...this.stand(x) })), of = (...states) => stands.filter(x => states.includes(x.state));
     const good = of('holds', 'better', 'guarded'), bad = of('broken', 'worse', 'close'), team = h.meeting.teamRecord();
     const tasks = h.tasks.list({ status: 'open' }), guesses = wishesOf(doc).filter(w => w.known === 'guess'), outside = h.activeAgents().filter(a => a.outside);
-    const looks = h.made.list().filter(m => m.step === 'lookback' && m.status === 'in_use').pop();
+    const looks = h.made.list().filter(m => m.step === 'lookback' && m.status === 'in_use').pop(), idea = h.made.idea();
     const kept = [
       ...won.map(e => t(`${quoted(e.variants.find(v => v.id === e.result.winner).name)}, which won with real people`, `${quoted(e.variants.find(v => v.id === e.result.winner).name)}, die won bij echte mensen`)),
       ...h.made.inUse().filter(m => (h.workflow.known(m.step) || {}).seen).map(m => `${this.stepOf(m).name}: ${quoted(m.title)}`)];
     const profit = this.profit(money, t('over the whole project', 'over het hele project')), tally = this.tally(good.length, bad.length, stands.length - good.length - bad.length);
     const left = [
       ...open.map(e => t(`The test ${quoted(e.title)} was not finished.`, `De test ${quoted(e.title)} is niet afgerond.`)), ...tasks.map(x => t(`This task is still open: ${quoted(x.title)}.`, `Deze taak staat nog open: ${quoted(x.title)}.`)),
-      ...bad.map(x => t(`This doesn’t hold: ${quoted(x.text)}.`, `Dit klopt niet: ${quoted(x.text)}.`)), ...guesses.map(w => t(`No customer has confirmed this wish: ${quoted(w.text)}.`, `Geen klant heeft deze wens bevestigd: ${quoted(w.text)}.`))];
+      ...bad.map(x => t(`This doesn’t hold: ${quoted(x.text)}.`, `Dit klopt niet: ${quoted(x.text)}.`)), ...guesses.map(w => t(`No customer has confirmed this wish: ${quoted(w.text)}.`, `Geen klant heeft deze wens bevestigd: ${quoted(w.text)}.`)), this.unknownWorth(idea && { saves: savesOf(idea) })].filter(Boolean);
     return paper({
       title: money.measured ? (money.profit < 0 ? t(`A loss of ${s.money(-money.profit)} in ${s.count(days, 'day|days', '')}`, `${s.money(-money.profit)} verlies in ${s.count(days, '', 'dag|dagen')}`) : t(`${s.money(money.profit)} profit in ${s.count(days, 'day|days', '')}`, `${s.money(money.profit)} winst in ${s.count(days, '', 'dag|dagen')}`)) : t(`The project after ${s.count(days, 'day|days', '')}`, `Het project na ${s.count(days, '', 'dag|dagen')}`),
       about: doc.title, question: this.question('final'), reader: t('The owner, who closes the project with it', 'De opdrachtgever, die er het project mee afsluit'),
@@ -547,7 +552,7 @@ export class Writer extends Facts {
           p(t(`Chapter ${chapter('result')} holds the result against the plan. Chapters ${chapter('tests')} and ${chapter('money')} give the tests, the time and the money. Chapter ${chapter('lessons')} says what was learned, and chapter ${chapter('left')} what is left to do. With chapter ${chapter('end')} the owner closes the project. Appendix ${chapter('archive')} lists all documents.`,
             `Hoofdstuk ${chapter('result')} legt het resultaat naast het plan. Hoofdstuk ${chapter('tests')} en ${chapter('money')} geven de tests, de tijd en het geld. Hoofdstuk ${chapter('lessons')} zegt wat er geleerd is, en hoofdstuk ${chapter('left')} wat er nog te doen is. Met hoofdstuk ${chapter('end')} sluit de opdrachtgever het project af. Bijlage ${chapter('archive')} noemt alle documenten.`))),
         part('chapter', 'result', t('The result next to the plan', 'Het resultaat naast het plan'),
-          facts(this.offer(doc, true)),
+          facts([...this.offer(doc, true), ...this.gain(at)]),
           p(t(`Table ${tableNo('result')} shows how everything the plan asks stands at the end.`, `Tabel ${tableNo('result')} laat zien hoe alles wat het plan vraagt er aan het eind voor staat.`)),
           table('result', t('The plan, and how it stands', 'Het plan, en hoe het ervoor staat'), [t('What the plan asks', 'Wat het plan vraagt'), t('How it stands', 'Hoe het staat'), t('What shows it', 'Waaruit dat blijkt')], stands.map(x => [x.text, x.label, x.now])),
           kept.length ? [p(t('This is in use now:', 'Dit is nu in gebruik:')), ul(kept)] : null),

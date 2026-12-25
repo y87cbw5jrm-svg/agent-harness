@@ -1,5 +1,6 @@
 /* The leverage map on the app page, in a real browser: someone without an idea finds one that starts at no
-   cost, and in a business the team finds one, the owner tries it once, and what they measured decides. The
+   cost, and in a business the team finds one, the owner tries it once, and what they measured decides. What
+   it is worth, the opportunity cost it saves, is a guess until the owner fills in what people said. The
    set-up is the same as for the other tests of the page (browser.js), and so is what "shoot" checks. */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
@@ -20,14 +21,18 @@ describe('the leverage map on the app page', { concurrency: 3, skip: noBrowser }
     assert.equal(await focus(), 'map-title', 'who can’t see the screen hears where they are');
     assert.match(await text('#map'), /Where is a lot of energy, intelligence, attention or motivation already being spent[\s\S]*€0\s*is what your first test costs\.[\s\S]*Redirect\s*Find another use[\s\S]*Coordinate[\s\S]*Inform[\s\S]*Nothing picked yet: then you get an idea for each way\./);
     assert.equal(await page.locator('.way .lit').count(), 0);
+    /* What a change is worth is on the map from the start: with each change, with the crane, and how to count it. */
+    assert.equal(await page.locator('.changes button', { hasText: 'Gives back: ' }).count(), await page.locator('.changes button').count());
+    assert.match(flat(await text('.crane')), /What is that worth\? Not what the crane costs: that is paid for already\. .* Orders wait for the crane €270 a week It moves them in those 6 hours\. Nothing waits for the crane €0 Nobody uses those 6 hours yet\.$/);
+    assert.match(flat(await text('#map-value')), /^How to count the opportunity cost saved What people get back, for the best other thing they would do with it\. Only the best other use counts\. .* It is a guess until they say so\. /);
 
-    /* A tapped change shows what does its work already, and its first test right below it. */
+    /* A tapped change shows what does its work already, and what it is worth and its first test right below it. */
     await page.click('#b-pick-sequence');
     assert.equal(await page.getAttribute('#b-pick-sequence', 'aria-pressed'), 'true');
     assert.deepEqual(await page.locator('.sources .lit b').allInnerTexts(), ['Existing knowledge', 'Time and repetition']);
     const [button, card] = await page.evaluate(() => ['#b-pick-sequence', '.firsts .card'].map(s => { const r = document.querySelector(s).getBoundingClientRect(); return [r.top, r.bottom]; }));
     assert.ok(card[0] >= button[1] && card[0] - button[1] < 30, `the test is ${card[0] - button[1]}px below the change it belongs to`);
-    assert.match(flat(await text('.firsts')), /^A better order A first test, for €0 Replay ten orders .* What you measure .* What it could become /);
+    assert.match(flat(await text('.firsts')), /^A better order Opportunity cost saved Crane hours \. The best other use: Orders that wait for the crane now A first test, for €0 Replay ten orders .* What you measure .* What it could become /);
     await page.click('#b-pick-capacity');
     await page.click('#b-pick-logistics');
     assert.match(await text('#map .next-up'), /^3 changes picked/);
@@ -58,6 +63,8 @@ describe('the leverage map on the app page', { concurrency: 3, skip: noBrowser }
     assert.deepEqual(await page.locator('.idea h3').allInnerTexts(), ['Fewer moves for the crane', 'One route for the street', 'Offcuts for makers']);
     const parts = await page.locator('.idea').evaluateAll(all => all.map(x => ({ test: x.querySelector('.facts').innerText, later: x.querySelector('.apart').innerText })));
     for (const p of parts) { assert.match(p.test, /€0\s*and about 60 minutes of your time\./); assert.doesNotMatch(p.test, PAID); }
+    assert.deepEqual((await page.locator('.idea .worth').allInnerTexts()).map(flat), ['Crane hours . The best other use: Move orders that wait for the crane now Nobody knows yet how much that is, or what it is worth to them.', 'Evening drives . The best other use: Stay home with the children Nobody knows yet how much that is, or what it is worth to them.',
+      '40 boards a maker buys new now a month . The best other use: Buy better tools €60 a month €1.50 for each Based on: the price list of the sawmill'].map(t => `Opportunity cost saved A guess so far ${t}`), 'what an idea is worth to people stands apart from what its test costs');
     assert.deepEqual(parts.map(p => flat(p.later)), ['What it may cost later, only if it holds A tool that keeps the order up to date Nobody knows how much yet', 'What it may cost later, only if it holds Nothing we know of.', 'What it may cost later, only if it holds A van €35 a day A place to keep the wood €60 a month']);
     await plainWords(page, 'the ideas');
     await shoot('ideas');
@@ -121,6 +128,7 @@ describe('the leverage map on the app page', { concurrency: 3, skip: noBrowser }
     assert.doesNotMatch(await text('.sheet .paper'), PAID);
     assert.equal(flat(await text('.sheet .apart')), 'What it may cost later, only if it holds A map of every shop Nobody knows how much yet Someone who keeps the maps right €200 a month');
     assert.match(await text('#panel'), /The team gives it a chance of 33 in 100 that your test shows it helps\./);
+    assert.match(flat(await text('.sheet .worth')), /^Opportunity cost saved A guess so far 15 minutes in the shop a week \. The best other use: Eat with the children Nobody knows yet what it is worth to them\. Based on: /);
     await plainWords(page, 'an idea to read');
     await shoot('idea');
 
@@ -128,6 +136,33 @@ describe('the leverage map on the app page', { concurrency: 3, skip: noBrowser }
     await page.click('[data-act=use-made]');
     await wait('h2', 'Try “The list in the order of the shop” once');
     assert.match(flat(await text('#flow .now')), /^Your turn Try the idea once$/);
+    assert.match(flat(await text('#panel .paper >> nth=0')), /What to ask the people who need it “What would you do with what you get back, and what is that worth to you\?”$/);
+
+    /* They say what they would do with it: the owner fills that in, and is led to what is still missing. */
+    const focus = () => page.evaluate(() => document.activeElement.id), save = () => page.click('#b-found-worth-made-1');
+    await page.click('[id="b-ask-worth:made-1"]');
+    assert.deepEqual([await page.inputValue('#worth-made-1-gives'), await page.inputValue('#worth-made-1-back'), await page.inputValue('#worth-made-1-every'), await page.inputValue('#worth-made-1-best'), await page.inputValue('#worth-made-1-worth')], ['minutes in the shop', '15', 'week', 'Eat with the children', ''], 'the owner starts from the team’s guess');
+    await save();
+    await wait('#toast.bad', 'Choose what you found out.');
+    assert.equal(await focus(), 'worth-made-1-how');
+    await page.selectOption('#worth-made-1-how', 'heard');
+    await save();
+    await wait('#toast.bad', 'Say who told you.');
+    assert.equal(await focus(), 'worth-made-1-source');
+    await page.fill('#worth-made-1-source', 'My neighbour and her sister');
+    for (const [field, wrong, says, right] of [['worth', 'a lot', 'Fill in what it is worth to them as a number, or leave it empty while nobody knows.', '7,50'], ['best', '', 'Say what the best other thing is that they would do with it.', 'Read to the children'], ['back', '0', 'Fill in how much they get back as a number, or leave it empty while nobody knows.', '25']]) {
+      await page.fill(`#worth-made-1-${field}`, wrong);
+      await save();
+      await wait('#toast.bad', says);
+      assert.equal(await focus(), `worth-made-1-${field}`);
+      await page.fill(`#worth-made-1-${field}`, right);
+    }
+    await plainWords(page, 'what people said it is worth');
+    await shoot('idea-worth');
+    await save();
+    await wait('#toast', 'Saved. The team knows it now.');
+    assert.equal(flat(await text('#panel .worth >> nth=0')), 'Opportunity cost saved They told you 25 minutes in the shop a week . The best other use: Read to the children €7.50 a week €0.30 for each My neighbour and her sister The first guess: 15 minutes in the shop a week. I know more now');
+    await wait('#story', 'You found out what “The list in the order of the shop” is worth to people');
     await page.click('[data-act=tried]');
     await wait('#toast.bad', 'Fill in what you measured before the change.');
     await page.fill('#try-made-1-before', '40');
@@ -164,6 +199,7 @@ describe('the leverage map on the app page', { concurrency: 3, skip: noBrowser }
     /* The owner changes it in their own words. What is missing is asked for in the words of the form. */
     await page.click('[id="b-ask-write:leverage"]');
     assert.deepEqual([await page.inputValue('#w-leverage-title'), await page.inputValue('#w-leverage-least'), await page.isChecked('#w-leverage-use-knowledge')], ['The list in the order of the shop', '15', true], 'the owner starts from what the team made');
+    assert.deepEqual([await page.inputValue('#w-leverage-gives'), await page.inputValue('#w-leverage-known')], ['minutes in the shop', 'guess']);
     await page.fill('#w-leverage-title', 'My own list');
     await page.uncheck('#w-leverage-use-knowledge');
     await page.uncheck('#w-leverage-use-time');
@@ -171,6 +207,12 @@ describe('the leverage map on the app page', { concurrency: 3, skip: noBrowser }
     await wait('#toast.bad', 'Tick one to four things that do the work already.');
     assert.equal(await page.evaluate(() => document.activeElement.id), 'w-leverage-use-gravity', 'it leads to what is missing');
     await page.check('#w-leverage-use-knowledge');
+    await page.selectOption('#w-leverage-known', 'heard');
+    await page.fill('#w-leverage-source', '');
+    await page.click('#b-write-made-leverage');
+    await wait('#toast.bad', 'Say who told you');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'w-leverage-source');
+    await page.fill('#w-leverage-source', 'My neighbour');
     await page.fill('#w-leverage-minutes', '25');
     await page.fill('#w-leverage-cost-2-what', 'A phone holder');
     await page.fill('#w-leverage-cost-2-amount', '12,50');
@@ -182,6 +224,7 @@ describe('the leverage map on the app page', { concurrency: 3, skip: noBrowser }
     await page.click('[id="sheet-made-3"] summary');
     assert.match(flat(await text('.sheet .apart')), /A phone holder €12\.50 once$/);
     assert.match(flat(await text('#panel .paper >> nth=0')), /€0 and about 25 minutes of your time\./);
+    assert.match(flat(await text('#panel .worth >> nth=0')), /^Opportunity cost saved They told you 15 minutes in the shop a week .* My neighbour I know more now$/);
 
     /* It holds, so the team builds on it. */
     await page.fill('#try-made-3-before', '40');
@@ -197,6 +240,14 @@ describe('the leverage map on the app page', { concurrency: 3, skip: noBrowser }
     await page.click('#made-3 summary');
     assert.match(flat(await text('#made-3 .sheet')), /The outcome What came of it From 40 to 30: 25% less\. It holds, .* It took you 70 minutes\. .*Today/);
     assert.equal(await text('#made-3 .sheet .apart h4'), 'What it may cost later');
+
+    /* Later the owner finds out more: they have no other use for it, so it saves them nothing yet. */
+    await page.click('[id="b-ask-worth:made-3"]');
+    await page.selectOption('#worth-made-3-how', 'none');
+    await page.fill('#worth-made-3-source', 'Two neighbours who shop online');
+    await page.click('#b-found-worth-made-3');
+    await wait('#made-3 .worth', 'Saves nothing yet');
+    assert.match(flat(await text('#made-3 .worth')), /^Opportunity cost saved Saves nothing yet 15 minutes in the shop a week They have no other use for it\. Look for people who do\. Two neighbours who shop online /);
     await plainWords(page, 'what came of the idea');
     await shoot('idea-team');
     assert.deepEqual(problems, [], 'no errors in the console');

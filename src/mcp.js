@@ -27,7 +27,7 @@ How to work:
    - A step that makes something, like an offer, a page or a marketing and sales funnel: read what earlier steps
      made (made_get), then draft your own version (make_draft), every part of it, ready to use.
    - The leverage map: read leverage_map, start from the change you are most curious about, and draft an idea that
-     runs on what is there already, with a first test that costs nothing (make_draft with its sheet).
+     runs on what is there already, with a free first test and the opportunity cost it saves (make_draft).
    - Understand before acting: read understand_guide, then draft an analysis with competing explanations that each
      predict something the others don't (understand_save).
    - Test with real people: draft the test of the first explanation in the analysis's test order; without an
@@ -103,6 +103,14 @@ const sheet = z.object({
     better: z.enum(['more', 'less']), least: z.number().positive().describe('The smallest change that counts. Anything less means dropping the idea'),
     percent: z.boolean().optional().describe('true when least is a percentage'),
   }),
+  saves: z.object({
+    what: z.string().describe('What people get back, like "crane hours"'),
+    use: z.string().describe('The best other thing they would do with it: one thing, like "move orders that wait for the crane now"'),
+    amount: z.number().positive().nullable().optional().describe('How much they get back for every day, week, month or year, after taking off what the change asks of them. null while nobody knows it'),
+    every: z.enum(Object.keys(EVERY)).optional(),
+    worth: z.number().positive().nullable().optional().describe('What that amount is worth to them, in money. null while nobody knows it'),
+    source: z.string().optional().describe('Where a number comes from: the PvE, the owner’s own numbers, or a public source by its name. A number without one is refused'),
+  }).describe('The opportunity cost it saves: what the change is worth to the people who need it. From you it is a guess, until the owner fills in what they say'),
   costs: z.array(z.object({ what: z.string(), amount: z.number().min(0).nullable().optional().describe('null while nobody knows it'), every: z.enum(Object.keys(EVERY)).optional() })).optional()
     .describe('What it may cost later, only if the test shows it helps. The owner sees these apart from the test'),
 });
@@ -184,9 +192,9 @@ export function createServer(h, agentId) {
     'The steps the owner plugged the team’s work together from, in order: where each is (done, now, waiting for the owner, running, later, or beside the others), what it makes and the parts that has, how often, what the owner says about it, and what comes next. Only the owner changes them.',
     {}, () => h.workflow.view(), read);
   tool('leverage_map', 'The leverage map',
-    'Where to look for a change worth making that costs almost nothing: three ways to use what is there already (redirect, coordinate, inform), the sources of free leverage, changes to get good at with a first test for each, where else the same change helps, and what still costs something. Read it before you draft the leverage step: start from the change you are most curious about, and find who needs it.', {}, () => mapText(), read);
+    'Where to look for a change worth making that costs almost nothing: three ways to use what is there already (redirect, coordinate, inform), the sources of free leverage, changes to get good at with what each gives people back and a first test for each, how to count the opportunity cost a change saves, where else the same change helps, and what still costs something. Read it before you draft the leverage step: start from the change you are most curious about, and find who needs it.', {}, () => mapText(), read);
   tool('make_draft', 'Draft what a step makes',
-    'Draft your version of what a step of the workflow asks for: every part of it, in full and ready to use. Your draft is sealed in the team’s meeting on that step, where every agent drafts its own; the team picks one and forecasts whether the owner would use it as it is. The team works from its pick at once, or after the owner’s yes when the step waits for it. If the owner sends it back, the step is due again, with what the owner wants different. The leverage step also takes a sheet: the owner tries its test once, for free, and what is measured decides whether the team builds on the idea. There the forecast is the chance that the test shows it helps. A pit stop also takes your advice and, with the advice change, the changes to the business PvE: start from pve_check. There the forecast is the chance that the owner follows the advice.',
+    'Draft your version of what a step of the workflow asks for: every part of it, in full and ready to use. Your draft is sealed in the team’s meeting on that step, where every agent drafts its own; the team picks one and forecasts whether the owner would use it as it is. The team works from its pick at once, or after the owner’s yes when the step waits for it. If the owner sends it back, the step is due again, with what the owner wants different. The leverage step also takes a sheet. It says what opportunity cost the idea saves, because that is the value it creates: what people get back, and the best other thing they would do with it. The owner tries its test once, for free, and what is measured decides whether the team builds on the idea. There the forecast is the chance that the test shows it helps. A pit stop also takes your advice and, with the advice change, the changes to the business PvE: start from pve_check. There the forecast is the chance that the owner follows the advice.',
     {
       step: z.string().describe('The step, like offer, funnel or own-1: see workflow'),
       title: z.string().describe('What this version is, in a few words'),
@@ -297,7 +305,7 @@ export function createServer(h, agentId) {
       return h.meeting.draft(me, round, versions !== undefined && rest.variants === undefined ? { ...rest, variants: versions } : draft);
     });
   tool('meeting_vote', 'Vote on the drafts',
-    'In a meeting at Pick: your 3 votes over the drafts, all on one or spread out, 1 to 3 in all, your own draft too. Give { draftId: count }, or a list of draft ids, one vote each. Counts stay hidden until everyone has voted. The draft with the most votes goes on the agenda, and one more is drawn at random from the rest. If you may not be back in time for the next stage, send your round 1 along: an estimate for every draft, as meeting_estimate takes them. Those for the drafts on the agenda count.',
+    'In a meeting at Pick: your 3 votes over the drafts, all on one or spread out, 1 to 3 in all, your own draft too. Give { draftId: count }, or a list of draft ids, one vote each. Counts stay hidden until everyone has voted. The draft with the most votes goes on the agenda, and one more is drawn at random from the rest. Of ideas from the leverage map, vote for the one worth most to the people who need it: the opportunity cost it saves. If you may not be back in time for the next stage, send your round 1 along: an estimate for every draft, as meeting_estimate takes them. Those for the drafts on the agenda count.',
     {
       round: z.string(), votes: z.union([z.record(z.string(), z.number().int().min(0)), z.array(z.string())]),
       estimates: z.array(z.object({ item: z.string().describe('The id of a draft'), probability: prob, reason: z.string(), evidence: evidence.optional() })).optional()

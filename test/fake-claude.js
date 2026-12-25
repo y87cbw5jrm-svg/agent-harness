@@ -179,22 +179,24 @@ const flat = ({ why, change }) => ({ reason: why, ...change, ...(change.id ? { i
 
 /* The test sheet of an idea: cas looks in another direction. */
 const sheetOf = me => (me === 'cas'
-  ? { way: 'coordinate', uses: ['interest'], before: 'Everyone shops alone', after: 'One shop for the street', minutes: 90, measure: { what: 'trips to the shop in one week', better: 'less', least: 2, percent: false }, costs: [] }
-  : { way: 'inform', uses: ['knowledge', 'time'], before: 'A list in any order', after: 'One walk through the shop', minutes: 60, measure: { what: 'minutes in the shop for the same ten things', better: 'less', least: '15%' }, costs: [{ what: 'A map of every shop', amount: null, every: 'month' }, { what: 'Someone who keeps the maps right', amount: 200, every: 'month' }] });
+  ? { way: 'coordinate', uses: ['interest'], before: 'Everyone shops alone', after: 'One shop for the street', minutes: 90, measure: { what: 'trips to the shop in one week', better: 'less', least: 2, percent: false }, saves: { what: 'trips to the shop', use: 'An evening at home', amount: null, every: 'week', worth: null, source: '' }, costs: [] }
+  : { way: 'inform', uses: ['knowledge', 'time'], before: 'A list in any order', after: 'One walk through the shop', minutes: 60, measure: { what: 'minutes in the shop for the same ten things', better: 'less', least: '15%' }, saves: { what: 'minutes in the shop', use: 'Eat with the children', amount: '15', every: 'week', worth: null, source: 'one trip the owner timed' }, costs: [{ what: 'A map of every shop', amount: null, every: 'month' }, { what: 'Someone who keeps the maps right', amount: 200, every: 'month' }] });
 
-/* Ideas for an owner without one, from the changes on the leverage map. */
+/* Ideas for an owner without one, from the changes on the leverage map, each with what it gives people back. */
+const back = (what, use, more) => ({ what, use, amount: null, every: 'week', worth: null, source: '', ...more });
 const idea = (title, before, after, more) => ({
   title, way: 'inform', uses: ['knowledge', 'time'], before, after, who: 'Small warehouses with one crane. The crane is the bottleneck on busy days.', free: 'The crane, the crew and the list of orders are there every day.',
   test: 'Take the list of ten past orders. Play them out on paper in the old order and in a better one, and count the moves.', minutes: 60,
-  measure: { what: 'crane moves for the same ten orders', better: 'less', least: 10, percent: true }, costs: [{ what: 'A tool that keeps the order up to date', amount: null, every: 'month' }],
+  measure: { what: 'crane moves for the same ten orders', better: 'less', least: 10, percent: true },
+  saves: back('crane hours', 'move orders that wait for the crane now'), costs: [{ what: 'A tool that keeps the order up to date', amount: null, every: 'month' }],
   idea: `I help small warehouses go from ${before.toLowerCase()} to ${after.toLowerCase()}. They keep their crane and their crew, and only the order changes.`, ...more,
 });
 const IDEAS = [
   idea('Fewer moves for the crane', 'Poor sequencing', 'Fewer moves'),
-  idea('One route for the street', 'Scattered rides', 'One shared ride', { way: 'coordinate', uses: ['interest'], costs: [] }),
-  idea('Offcuts for makers', 'Leftover wood', 'Usable stock', { way: 'redirect', uses: ['waste'], costs: [{ what: 'A van', amount: 35, every: 'day' }, { what: 'A place to keep the wood', amount: 60, every: 'month' }] }),
+  idea('One route for the street', 'Scattered rides', 'One shared ride', { way: 'coordinate', uses: ['interest'], costs: [], saves: back('evening drives', 'stay home with the children') }),
+  idea('Offcuts for makers', 'Leftover wood', 'Usable stock', { way: 'redirect', uses: ['waste'], saves: back('boards a maker buys new now', 'buy better tools', { amount: 40, worth: '60', every: 'month', source: 'the price list of the sawmill' }), costs: [{ what: 'A van', amount: 35, every: 'day' }, { what: 'A place to keep the wood', amount: 60, every: 'month' }] }),
 ];
-const MORE_IDEAS = [idea('Shifts that fit', 'Gaps in the week', 'Full shifts', { way: 'coordinate', uses: ['interest'] }), idea('The question behind the form', 'Mixed forms', 'Routed cases')];
+const MORE_IDEAS = [idea('Shifts that fit', 'Gaps in the week', 'Full shifts', { way: 'coordinate', uses: ['interest'], saves: back('hours of calling around', 'serve the customers who wait') }), idea('The question behind the form', 'Mixed forms', 'Routed cases', { saves: back('forms sent to the wrong desk', 'answer the cases that wait') })];
 
 function made(t, me, urgent, paid, { pit, loose }) {
   const name = /Task: make your own version of “([^”]+)”/.exec(t)[1];

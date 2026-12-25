@@ -15,6 +15,7 @@ import { SECTIONS, BINDING, isRate, meets, formatMetric, applyChange, classifyCh
 import { wilson, twoProportion } from './stats.js';
 import { GUARDRAIL, ENDED } from './experiments.js';
 import { formatKit } from './ui.js';
+import { VALUE, savesOf, savesText } from './leverage.js';
 
 const DAY = 86400000;
 /** How far back the numbers go: four weeks, next to the four weeks before. */
@@ -176,13 +177,14 @@ export class PitStop {
     const root = this.h.pve.root();
     need(root, 'There is no business PvE yet, so there is nothing to hold against the numbers.', 'not_found');
     const known = k => wishesOf(root).filter(w => w.known === k).map(w => w.id);
-    const before = this.h.made.list({ step: PIT_STOP }).filter(m => m.decision).pop();
+    const before = this.h.made.list({ step: PIT_STOP }).filter(m => m.decision).pop(), idea = this.h.made.idea();
     return {
       at: this.h.now(), days: DAYS, version: root.version,
       money: { currency: now.currency, measured: now.measured, in: now.in, out: now.out, profit: now.profit, ...(earlier.length ? { was: sum(() => true) } : {}) },
       tests: { ended: ended.length, won: ended.filter(e => e.result && e.result.winner).length, ...(last ? { last: { id: last.id, title: last.title, winner: last.result && last.result.winner ? last.variants.find(v => v.id === last.result.winner).name : null } } : {}) },
       numbers: this.numbers(),
       wishes: { heard: known('heard'), seen: known('seen'), guess: known('guess') },
+      ...(idea ? { idea: { id: idea.id, title: idea.title, saves: savesOf(idea) } } : {}),
       team: { agents: this.h.activeAgents().length, called: called.length, right: called.filter(x => (x.p > 0.5) === x.yes).length, asked: asked.length, agreed: asked.filter(a => a.status === 'approved').length, open: this.h.tasks.list({ status: 'open' }).length },
       ...(before ? { before: { id: before.id, what: before.decision.what, at: before.decision.at } } : {}),
     };
@@ -201,6 +203,7 @@ export class PitStop {
         ...f.numbers.map(r => numberLine(r, cur)),
         ...['heard', 'seen', 'guess'].filter(k => f.wishes[k].length).map(k => `Customer ${f.wishes[k].length > 1 ? 'wishes' : 'wish'} ${and(f.wishes[k])}: ${{ heard: 'customers said so', seen: 'the numbers show it', guess: 'still a guess' }[k]}.`),
         ...(f.wishes.heard.length + f.wishes.seen.length + f.wishes.guess.length ? [] : ['The PvE has no customer wishes.']),
+        ...(f.idea ? [sentence(`The team builds on the change “${f.idea.title}” (${f.idea.id}). ${VALUE.name}: ${savesText(f.idea.saves, cur)}`)] : []),
       ],
       team: [
         `${plural(f.team.agents, 'agent')}. ${f.team.called ? `What the team thought most likely happened ${f.team.right} of ${plural(f.team.called, 'time')}.` : 'None of its forecasts has been answered yet.'}`,

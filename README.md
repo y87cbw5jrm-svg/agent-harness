@@ -30,9 +30,9 @@ Around these sit the parts a business needs:
   again and adds their own. It works at once, from the default or from a ready-made workflow. See
   [The workflow](#the-workflow).
 - **A leverage map, to start at zero cost.** For an owner without money or without an idea yet: what already
-  does the work and costs nothing to use, and changes people need that run on it. The first test of an idea
-  costs €0, what it may cost later stands apart, and what the owner measures decides whether the team builds
-  on it. See [The leverage map](#the-leverage-map).
+  does the work and costs nothing to use, and changes people need that run on it. A change is worth the
+  opportunity cost it saves people. The first test of an idea costs €0, what it may cost later stands apart,
+  and what the owner measures decides whether the team builds on it. See [The leverage map](#the-leverage-map).
 - **Real-world data.** The owner connects sources and imports their rows, by hand or from a daily job.
   An import is all or nothing, every row keeps its source, and stored data can't be changed or deleted,
   not even by the owner. Agents read the data; none of their tools can write it.
@@ -89,7 +89,8 @@ funded from its extra profit), a spending draft the team turns down, and the tea
 forecasts are scored. After the season the owner plugs in two more steps, a marketing and sales funnel and
 one of the owner's own, a guest recipe for the blog, which the owner sends back once before saying yes. Then
 comes the leverage map: an idea whose first test would cost €20 is refused, one the owner tries for €0 is
-dropped because it saves too little time, and the next one holds. Last comes a pit stop: a customer wish that
+dropped because it saves too little time, and the next one holds. The owner asks both households what they
+would do with that time, and what it is worth to them. Last comes a pit stop: a customer wish that
 was a guess all season gets its source and its answer, and the owner takes over two of the team's three
 changes to the PvE. The demo says who drafted what; the meetings never do. It ends with the season's profit,
 each agent's own record, the owner's report, `harness-demo/report.html`, and the 60 project documents that
@@ -111,7 +112,8 @@ They stand for the team as a whole, so a meeting never shows one. Each colour me
 yours, blue the team's, pink real people, green a good result and red a problem.
 
 1. **You describe the business**, or find an idea first. On the [leverage map](#the-leverage-map) you tap the
-   changes you are curious about, and Claude comes back with three ideas you can try for €0. For the plan,
+   changes you are curious about, and Claude comes back with three ideas you can try for €0, each with the
+   opportunity cost it saves people. For the plan,
    Claude asks one question at a time, with answers to tap, and fills it in beside the conversation: the
    problem you solve, who has it, what they want, what you offer, what must always be true, what it may cost
    and what should get better. The details come last. That plan is the PvE, with the UI kit your pages will be
@@ -140,7 +142,8 @@ yours, blue the team's, pink real people, green a good result and red a problem.
 6. **You do what the agents can't:**
    - Read what a step made, when it waits for you: say yes, ask for a change, write it yourself, or go on
      without it. All of it can be copied, and changed later.
-   - Try an idea from the leverage map once, and fill in what you measured before and after.
+   - Try an idea from the leverage map once, and fill in what you measured before and after. Ask the people
+     who need it what they would do with what they get back, and fill that in too.
    - Ask customers what they want, and fill in what they told you. Look now and then at what no number shows,
      and say whether it holds.
    - Decide at a pit stop. You read how the plan stands next to your numbers and what the team advises, and go
@@ -267,7 +270,7 @@ learn*, which works at once.
 
 | Step | | How often | Waits for your yes |
 | --- | --- | --- | --- |
-| `leverage` The leverage map | A change people need that runs on what is there already, and a first test at no cost | Once, and again when an idea doesn't hold | Yes, and then you try it |
+| `leverage` The leverage map | A change people need that runs on what is there already, the opportunity cost it saves them, and a first test at no cost | Once, and again when an idea doesn't hold | Yes, and then you try it |
 | `customers` Your customers | Who they are, what they want to get done, and what holds them back | Once | |
 | `understand` Understand the problem | A Wicked Problems analysis: of the business, and of every finding | When there is something to understand | |
 | `offer` The offer | What people get, what it costs, and why they would say yes | Once | Yes |
@@ -340,15 +343,49 @@ There are three ways to use it for almost no money:
 | **Coordinate** | Bring people together who each have their own reason, and whose reasons fit each other | Self-interest, social attraction, reputation, competition, network effects |
 | **Inform** | Change a decision, so that what is there already gives more | Curiosity, existing knowledge, available information, time and repetition |
 
-`harness leverage` shows the whole map: these sources, changes to get good at with a first test for each, like
-*poor sequencing → fewer moves*, where else the same change helps, and what still costs something. Most
-of what nature gives takes equipment to catch, so with no money at all, start with people and information.
+`harness leverage` shows the whole map: these sources, changes to get good at, like *poor sequencing → fewer
+moves*, with what each gives people back and a first test for each, where else the same change helps, and what
+still costs something. Most of what nature gives takes equipment to catch, so with no money at all, start with
+people and information.
+
+### What a change is worth
+
+A change is worth the **opportunity cost it saves**: what people get back, for the best other thing they would
+do with it. Take a crane that moves steel coils in a warehouse. A better order to store them in gives it 6 hours
+a week back. The crane costs as much as before, so that isn't what the change is worth. This is:
+
+| | The change saves | |
+| --- | --- | --- |
+| Orders wait for the crane | €270 a week | It moves them in those 6 hours, and an hour of that is worth €45 |
+| Nothing waits for the crane | €0 | Nobody uses those 6 hours yet |
+
+So the harness counts it like this:
+
+- **Only the best other use counts.** You can use an hour once, so don't add up everything you could do with it.
+- **What nobody uses is worth nothing yet.** Then look for people who do have a use for it.
+- **What is paid for already isn't saved.** The crane costs the same, whatever it does.
+- **The change asks something too.** Take off the time and effort it costs the people who work with it.
+- **It is a guess until they say so.** An agent can only guess, and a number without a source is refused. You ask
+  the people who need the change: *What would you do with what you get back, and what is that worth to you?*
+
+It asks for this every time, because people easily forget what else they could do with their time or money. A
+[review of 39 experiments](https://doi.org/10.1007/s40881-023-00134-6) with 14,005 people found that a reminder
+changes what they choose, a little (it built on [this study](https://doi.org/10.1086/599764)). And it asks for one
+other use, because people who picture themselves doing all of them at once
+[count a bigger loss than there is](https://doi.org/10.1177/0022243718819474).
+
+The team votes for the idea that is worth most to the people who need it. Once an idea holds, every later step
+starts from what it is worth to them: an offer says what they get back, and a price takes a share of it, never all
+of it. It is one of the facts at a [pit stop](#the-workflow), and it stands in the
+[project documents](#project-documents), with the benefits.
+
+### How the team works with it
 
 Plug in the step `leverage`, or use the workflow `zero`:
 
 1. **The team finds one change.** Every agent drafts an idea with its test sheet: what happens today, what
-   becomes possible, who needs it, what already does the work, the first test, whose permission it takes, and
-   who would pay to repeat it. The team picks one in a [meeting](#meetings).
+   becomes possible, who needs it and what opportunity cost it saves them, what already does the work, the first
+   test, whose permission it takes, and who would pay to repeat it. The team picks one in a [meeting](#meetings).
 2. **The first test costs €0.** An agent's draft is refused when its test names any amount of money. It takes
    some of your time, at most one working day, and the sheet says how much.
 3. **What it may cost later stands apart.** Each cost has its own line, with an amount or *nobody knows how much
@@ -357,12 +394,16 @@ Plug in the step `leverage`, or use the workflow `zero`:
    are fixed before the test. You fill in the number before and the number after. The idea holds, and the team
    builds on it; or it is dropped, and the team looks for another with what you saw. Either way it scores the
    team's forecast. You can also go on without the test, and then nothing is scored.
+5. **You ask what it is worth**, best while you try it with the people who need it. What they said takes the place
+   of the team's guess, and you can fill in more whenever you know more.
 
 ```sh
 harness leverage coordinate                   # the map, or one of its three ways
 harness workflow use zero                     # or: harness workflow add leverage
 harness made use made-1                       # yes, you'll try it
 harness made tried made-1 --before 41 --after 38 --minutes 79 --note "The queue took the longest."
+harness made worth made-1 heard --source "Both households, after the trip" --amount 17 --worth 5
+harness made worth made-1 none --source "…"   # or: they have no other use for it
 harness made skip made-1                      # or go on without the test
 ```
 
@@ -747,6 +788,7 @@ harness workflow [list|use|add|set|move|remove|forget|undo|export]   the steps t
 harness made [<id>]                     what the team made in them; and: made use|back|drop|export <id>
 harness leverage [<way>]                the leverage map: ideas that start at zero cost
 harness made tried <id> --before 40 --after 31   what you measured when you tried an idea; or: made skip <id>
+harness made worth <id> heard|seen|none --source "…"   the opportunity cost it saves people, as they told you
 harness made decide <id> go_on|change|own|stop   at a pit stop; with change, --only 1,3 takes over some of the changes
 harness docs [<id>|<kind>]              the project documents: see Project documents; and: docs save|folder|on|off|language
 harness docs close [--note "…"]         end the project: everything stops, and the final report is made
@@ -864,6 +906,9 @@ model is involved, so the numbers measure the harness's rules. In short, from
 - **One try is one try.** Two numbers say whether an idea from the leverage map is worth going on with, not that
   it works for everyone: that is what the tests with real people are for. The harness refuses a first test that
   names an amount of money, and can't tell whether one that names none is really free.
+- **What a change is worth is what a few people say.** The harness keeps a guess apart from what people told you,
+  but it can't tell whether they would really do that other thing, or pay for the change. The tests with real
+  people show that.
 - **What customers want is as true as its source.** The harness can't tell whether someone really said it, or
   whether you asked the people who will buy. It keeps a guess apart from what was heard or seen, and says who
   told it. That an agent finds a wish likely never makes it more than a guess.
@@ -933,7 +978,7 @@ src/meeting.js        meetings: drafts, the vote, sealed estimates, the reveal, 
 src/workflow.js       the workflow: the library of steps, the owner's order, what comes next, sharing
 src/made.js           what the team makes in a step, and the owner's answer to it
 src/pitstop.js        the pit stop: the PvE next to the numbers, what is settled, the team's advice
-src/leverage.js       the leverage map, the test sheet of an idea, and what a trial says
+src/leverage.js       the leverage map, the test sheet of an idea, the opportunity cost it saves, and what a trial says
 src/documents.js      the project documents: which one is due at which milestone, versions, what is new
 src/document-*.js     what each says and in which words, as a Word file, a page or Markdown, and in a folder
 src/paper.js          how a report is put together: its parts, its numbers and its references
@@ -962,7 +1007,7 @@ app/words.js          the app: everything the owner reads, in the plan's own wor
 app/numbers.js        the app: the numbers the owner types in or brings in from a file
 app/views.js          the app: what each part of the page shows
 app/documents.js      the app: the project documents, taking them along, and closing the project
-app/map.js            the app: the leverage map, the ideas on it, and an idea's test sheet
+app/map.js            the app: the leverage map, the ideas on it, an idea's test sheet and what it is worth
 app/html.js           the app: templates that escape what they show, and the parts all views share
 app/main.js           the app: what happens when the owner taps something
 app/persist.js        the app: saving businesses in the artifact's database, in chunks

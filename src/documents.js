@@ -371,7 +371,8 @@ export class Documents {
   }
 
   /** A text the team made, part by part. but: how many of the last parts to leave out. Of an idea with a test
-      the parts hold everything, the numbers of the test too. */
+      the parts hold everything, the numbers of the test too. What it is worth to people stands with what the
+      project is for, as it was known when the document was made. */
   text({ id, but = 0 }, s) {
     const m = this.h.store.get('made', id);
     if (!m) return [{ type: 'p', text: s.t('This text isn’t kept any more.', 'Deze tekst is niet meer bewaard.') }];

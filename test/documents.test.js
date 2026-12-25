@@ -163,6 +163,39 @@ describe('each document comes at its milestone', () => {
     assert.match(full(read(h, 'design')), /The posts, ready to use/, 'the texts are in the appendices');
   });
 
+  /** What a document says a change is worth, or undefined: the row of facts about it. */
+  const worth = d => { const row = blocksOf(d).flatMap(b => (b.type === 'facts' ? b.rows : [])).find(([name]) => /^(?:Opportunity cost saved|Bespaarde opportuniteitskosten)$/.test(name)); return row && row[1].split('\n'); };
+
+  test('what a change is worth to people stands with the benefits, in both languages, and never as more than is known', () => {
+    for (const [lang, name, says, left] of [
+      ['en', 'gain', ['What people get back: 12 minutes in the shop a week', 'The best other thing they would do with it: read to the children', 'What that is worth to them: €5 a week', 'They said so themselves: Three parents, after their trip'], /worth to the people who need it|no other use/],
+      ['nl', 'gain', ['Wat mensen terugkrijgen: 12 minutes in the shop per week', 'Wat ze er het liefst mee zouden doen: read to the children', 'Wat dat hun waard is: € 5 per week', 'Dat zeiden ze zelf: Three parents, after their trip'], /waard is voor de mensen|geen andere bestemming/],
+      ['en', 'hunch', ['What people get back: 10 minutes in the shop a week', 'The best other thing they would do with it: eat with the children', 'What that is worth to them isn’t known yet', 'Still a guess, based on: one trip the owner timed'], 'Nobody knows for sure yet what the change is worth to the people who need it.'],
+      ['nl', 'idle', ['Wat mensen terugkrijgen: 10 minutes in the shop per week', 'Ze hebben er geen andere bestemming voor, dus het bespaart hun nog niets', 'Dat zeiden ze zelf: Three parents, after their trip'], 'De mensen die de verandering nodig hebben, hebben geen andere bestemming voor wat ze terugkrijgen.'],
+    ]) {
+      const h = CASES[name](lang), nbsp = d => worth(d).map(x => x.replace(/\u00a0/g, ' '));
+      const [first, second] = h.documents.list().filter(d => d.kind === 'plan').map(d => h.documents.read(d.id));
+      assert.equal(worth(first), undefined, 'the first plan is from before the idea');
+      const benefits = second.parts.flatMap(p => p.sections).find(s => /^(?:Benefits|Baten)$/.test(s.heading));
+      assert.match(benefits.blocks[0].text, /leaves them clearly better off|zij er zelf duidelijk beter van worden/);
+      assert.match(benefits.blocks.at(-1).text, /doesn’t promise an amount|belooft geen bedrag/);
+      for (const kind of ['plan', 'design', 'evaluation', 'final']) assert.deepEqual(nbsp(read(h, kind)), says, `${name}, ${kind}, ${lang}`);
+      /* What is still to find out about it is said where the reader looks for that. */
+      for (const kind of ['evaluation', 'final']) { if (typeof left === 'string') assert.ok(full(read(h, kind)).includes(left), `${name}, ${kind}`); else assert.doesNotMatch(full(read(h, kind)), left, `${name}, ${kind}`); }
+    }
+    assert.deepEqual(worth(read(CASES.basis('en'), 'design')).slice(2), ['What that is worth to them: €4.50 a week', 'The numbers show it: The till slips of four weeks']);
+    /* Nothing of it in a business that doesn’t start from the map. */
+    const h = CASES.win('en');
+    for (const { id } of h.documents.list()) assert.doesNotMatch(full(h.documents.read(id)), /pportunity cost/, id);
+  });
+
+  test('a document keeps what was known when it was made', () => {
+    const h = CASES.gain('en'), was = worth(read(h, 'evaluation')), { id } = h.made.idea();
+    h.made.worth(OWNER, id, { known: 'seen', source: 'The till slips of four weeks', worth: 9 });
+    h.tick();
+    assert.deepEqual(worth(read(h, 'evaluation')), was);
+  });
+
   test('a design gets a new version when the team changes the test, and every test its own first one', () => {
     const { h, clock } = workspace(), e = readyTest(h);
     clock.advance(1);

@@ -219,6 +219,27 @@ test('the pit stop is a step like any other: it starts once a test has ended, an
   assert.equal(v.agenda[0].forecast, 'The chance that the owner follows this advice');
 });
 
+test('what the change the team builds on is worth to people is one of the facts, as well as it is known', () => {
+  const { h, clock } = workspace();
+  h.workflow.use(OWNER, 'zero');
+  h.workflow.plug(OWNER, PIT_STOP);
+  const { id } = makes(h, 'leverage'), line = () => h.pitstop.lines().innovation.find(l => l.startsWith('The team builds on the change'));
+  assert.equal(h.pitstop.facts().idea, undefined);
+  h.made.use(OWNER, id);
+  assert.equal(line(), undefined, 'nobody builds on an idea that hasn’t been tried');
+  h.made.tried(OWNER, id, { before: 40, after: 30 });
+  assert.equal(line(), 'The team builds on the change “The leverage” (made-1). Opportunity cost saved: 10 minutes in the shop a week. The best other use: eat with the children. Nobody knows yet what it is worth to them. A guess, based on: one trip the owner timed.');
+  h.made.worth(OWNER, id, { known: 'heard', source: 'Three parents', worth: 5 });
+  assert.match(line(), /That is worth €5 a week, or €0\.50 for each\. They told the owner so: Three parents\.$/);
+  /* The team starts from it, and a pit stop keeps what was known then. */
+  h.workflow.move(OWNER, PIT_STOP, 2);
+  assert.match(h.made.forMeeting(PIT_STOP).facts, /Opportunity cost saved: 10 minutes in the shop a week\./);
+  const stop = h.made.save(OWNER, PIT_STOP, { ...version(h, PIT_STOP), advice: 'go_on' });
+  clock.advance(1);
+  h.made.worth(OWNER, id, { known: 'heard', source: 'Two others', none: true });
+  assert.deepEqual([h.made.get(stop.id).facts.idea.saves.worth, h.pitstop.facts().idea.saves.worth], [5, 0]);
+});
+
 test('the advice is go on, change or stop, and a change is written out, with why, so that it can be carried out', () => {
   const { h } = due();
   const ref = (more, message) => refused(() => h.made.save('ana', PIT_STOP, version(h, PIT_STOP, more)), message);

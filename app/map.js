@@ -1,16 +1,17 @@
 /* The leverage map on the page (src/leverage.js). Someone without an idea finds one here that starts at no
    cost: they see what does the work already, for free, tap the changes they would love to get good at, and
-   Claude looks for ideas with them. Below that, the sheet of an idea: from the first proposal, through the
-   test the owner does once, to what came of it. The test costs nothing, and what an idea may cost later
-   always stands apart from it.
+   Claude looks for ideas with them. Every change says what it gives people back, because its value is the
+   opportunity cost it saves. Below that, the sheet of an idea: from the first proposal, through the test the
+   owner does once, to what came of it. The test costs nothing, and what an idea may cost later always stands
+   apart from it.
 
    The lines of the map run from what is there already, through one of three ways to use it, to the change it
    makes. They light up for what is picked. */
 import { DEFAULT_POLICY } from '../src/harness.js';
-import { SEARCH, WAYS, SOURCES, CHANGES, PROCESSES, PAID, PARTS, EXAMPLE, EVERY, low } from '../src/leverage.js';
+import { SEARCH, WAYS, SOURCES, CHANGES, PROCESSES, PAID, PARTS, EXAMPLE, VALUE, EVERY, low } from '../src/leverage.js';
 import { plural } from '../src/util.js';
 import { icon } from './art.js';
-import { html, raw, button, tile, row, fold, line, area, choice, tickbox } from './html.js';
+import { html, raw, button, tile, row, fold, line, area, choice, tickbox, pill } from './html.js';
 import { amount, cap, dayText, localDay, sheetView, sheetParts } from './words.js';
 
 /** What is open and what was found: picks are the changes someone tapped, words what they noticed themselves,
@@ -33,10 +34,13 @@ function wires(side, rows) {
   return raw(`<svg class="wires ${side}" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">${lines.map(l => `<path${l.lit ? ' class="lit"' : ''} d="${l.d}"/>`).join('')}</svg>`);
 }
 
+/** What people get back, for the best other thing they would do with it. */
+const gives = (back, use) => html`<span class="gives"><b>${back}</b>${use ? html`<span class="sr">. The best other use: </span>${raw(icon('on'))}<span>${use}</span>` : ''}</span>`;
+
 const becomes = x => html`<span class="becomes"><span>${x.before}</span><span class="sr"> becomes </span>${raw(icon('on'))}<b>${x.after}</b></span>`;
 
-/** One way to use what is there: what does the work, the way in the middle, and the changes to tap. Of a
-    change that is picked, its first test shows right below. */
+/** One way to use what is there: what does the work, the way in the middle, and the changes to tap, each with
+    what it gives back. Of a change that is picked, its value and its first test show right below. */
 function wayView(way, picks) {
   const w = WAYS[way], sources = inWay(SOURCES, way), changes = inWay(CHANGES, way);
   const on = c => picks.includes(c.id), chosen = changes.filter(on);
@@ -45,15 +49,19 @@ function wayView(way, picks) {
     <div class="hub">${raw(icon(way))}<h3 id="way-${way}">${w.name}</h3><p>${w.line}</p></div>
     <ul class="sources" aria-label="What is there already">${sources.map(s => html`<li class="${used(s) ? 'lit' : ''}"><div><b>${s.name}</b><span>${s.gives}</span>${used(s) ? html`<span class="sr">Does the work for what you picked.</span>` : ''}</div></li>`)}</ul>
     ${wires('in', sources.map(used))}${wires('out', changes.map(on))}
-    <ul class="changes" aria-label="Changes to get good at">${changes.map((c, i) => html`<li class="${on(c) ? 'lit' : ''}" style="order:${2 * i + 2}"><button type="button" id="b-pick-${c.id}" data-act="pick" data-id="${c.id}" aria-pressed="${String(on(c))}">${becomes(c)}<span class="who">${c.who}</span>${raw(icon(on(c) ? 'check' : 'plus'))}</button></li>`)}</ul>
-    ${chosen.length ? html`<div class="firsts">${chosen.map(c => html`<article class="card" style="order:${2 * changes.indexOf(c) + 3}"><h4>${c.name}</h4><dl><div><dt>A first test, for ${FREE}</dt><dd>${c.test}</dd></div><div><dt>What you measure</dt><dd>${c.measure}</dd></div>
+    <ul class="changes" aria-label="Changes to get good at">${changes.map((c, i) => html`<li class="${on(c) ? 'lit' : ''}" style="order:${2 * i + 2}"><button type="button" id="b-pick-${c.id}" data-act="pick" data-id="${c.id}" aria-pressed="${String(on(c))}">${becomes(c)}<span class="who">${c.who}</span><span class="who">Gives back: ${low(c.gives)}</span>${raw(icon(on(c) ? 'check' : 'plus'))}</button></li>`)}</ul>
+    ${chosen.length ? html`<div class="firsts">${chosen.map(c => html`<article class="card" style="order:${2 * changes.indexOf(c) + 3}"><h4>${c.name}</h4><dl><div><dt>${VALUE.name}</dt><dd>${gives(c.gives, c.use)}</dd></div><div><dt>A first test, for ${FREE}</dt><dd>${c.test}</dd></div><div><dt>What you measure</dt><dd>${c.measure}</dd></div>
       ${c.business ? html`<div><dt>What it could become</dt><dd>${c.business}</dd></div>` : ''}</dl></article>`)}</div>` : ''}</section>`;
 }
 
-/** The crane with ten coils to move, and the same work in a better order: eight moves. */
+/** The crane with ten coils to move, and the same work in a better order: eight moves. What that is worth
+    depends on what the crane can do with the hours it gets back. */
 const example = html`<section class="card crane"><h3>${EXAMPLE.title}</h3>
   <div class="moves" role="img" aria-label="Ten moves in the old order, eight in a better one">${[['The old order', 10], ['A better order', 8]].map(([name, n]) => html`<p><span>${name}</span><span class="coils">${Array.from({ length: 10 }, (_, i) => html`<i class="${i < n ? '' : 'gone'}"></i>`)}</span><b>${n} moves</b></p>`)}</div>
-  <p>${EXAMPLE.text}</p></section>`;
+  <p>${EXAMPLE.text}</p><h4>${EXAMPLE.ask}</h4><p>${EXAMPLE.value}</p>
+  <dl class="cases">${EXAMPLE.cases.map(c => html`<div><dt>${c.when}</dt><dd><b>${amount(c.worth, CURRENCY)}${c.worth ? ' a week' : ''}</b><span>${c.what}</span></dd></div>`)}</dl></section>`;
+
+const counting = ui => fold(ui, 'map-value', `How to count the ${low(VALUE.name)}`, html`<p>${VALUE.what}</p><ul class="items">${VALUE.rules.map(([rule, why]) => html`<li><b>${rule}</b><span>${why}</span></li>`)}</ul>`, { open: true, cls: 'card' });
 
 const elsewhere = ui => fold(ui, 'map-elsewhere', 'Where else could the same skill help?', html`<p>The same change is needed in other lines of work too. Use public examples, or records you may look at.</p>
   <div class="cols">${Object.entries(WAYS).map(([way, w]) => html`<div><h4>${w.name}</h4><ul class="items">${inWay(PROCESSES, way).map(p => html`<li><b>${p.name}</b><span>${p.before} → ${low(p.after)}</span><span class="mut">${p.ask}</span></li>`)}</ul></div>`)}</div>`, { cls: 'card' });
@@ -65,11 +73,11 @@ function mapPage(ui) {
   const m = ui.map;
   return html`<div class="wrap map">
     <div class="search"><h2>${SEARCH}</h2>${nil(html`is what your first test costs. You use what is there already. Your own time still counts, and what may cost money later always stands apart.`)}</div>
-    <p class="big">Tap the changes you would love to get good at, and see what does the work already, for free.</p>
+    <p class="big">Tap the changes you would love to get good at, and see what does the work already, for free, and what people get back.</p>
     ${Object.keys(WAYS).map(way => wayView(way, m.picks))}
     <section class="card">${area('map-words', 'What do you notice yourself?', m.words, { rows: 2, place: 'The bakery in my street throws away bread every evening.' })}
       <p class="small mut">Something at work, at home or around you that is wasted, done twice, or decided without knowing enough. You can leave this empty.</p></section>
-    <div class="two">${example}<div class="side">${elsewhere(ui)}${paid(ui)}</div></div></div>`;
+    <div class="two">${example}<div class="side">${counting(ui)}${elsewhere(ui)}${paid(ui)}</div></div></div>`;
 }
 
 /* ---------- the ideas Claude found ---------- */
@@ -79,13 +87,17 @@ const uses = v => html`<ul class="chips loose">${v.uses.map(name => html`<li>${n
 const byWay = v => html`<p class="by-way">${tile(v.way, v.way)}<span><b>${v.wayName}</b><span>${v.wayLine}</span></span></p>`;
 /** What changes, large: from what it is today to what it can be. */
 export const change = v => html`<p class="change"><span>${v.before}</span><span class="sr"> becomes </span>${raw(icon('on'))}<b>${v.after}</b></p>`;
+/** What an idea is worth to people: the opportunity cost it saves. It stands right under the change, because it
+    is the value of it. more: what the owner can do about it. */
+export const worthBlock = ({ saves: s }, more = '') => (!s ? '' : html`<div class="worth"><h4><span>${s.title}</span>${s.label ? pill(s.label, s.tone) : ''}</h4>${s.back ? gives(s.back, s.use) : ''}
+  ${s.worth ? html`<p class="gain"><b>${s.worth}</b>${s.each ? html`<span>${s.each}</span>` : ''}</p>` : ''}${s.text ? html`<p>${s.text}</p>` : ''}${s.source ? html`<p class="small mut">${s.source}</p>` : ''}${s.first ? html`<p class="small mut">${s.first}</p>` : ''}${more}</div>`);
 /** What an idea may cost later. It never stands with the test, which costs nothing. */
 const later = v => html`<div class="apart"><h4>${v.later}</h4>${v.costs.length ? html`<ul>${v.costs.map(c => html`<li><span>${c.what}</span><b>${cap(c.text)}</b></li>`)}</ul>` : html`<p>Nothing we know of.</p>`}</div>`;
 
 /** Everything about an idea someone may start from: x is what Claude found. */
 export function ideaBody(x) {
   const v = sheetView(x, CURRENCY);
-  return html`${byWay(v)}${change(v)}<h3>${x.title}</h3><p>${x.idea}</p>
+  return html`${byWay(v)}${change(v)}<h3>${x.title}</h3><p>${x.idea}</p>${worthBlock(v)}
     <dl class="facts"><div><dt>Who needs it</dt><dd>${x.who}</dd></div><div><dt>What does the work already</dt><dd>${x.free}${uses(v)}</dd></div>
       <div><dt>The first test</dt><dd>${nil(html`and ${v.time}.`)}${x.test}</dd></div><div><dt>What you measure</dt><dd>${v.measure}. ${v.rule}</dd></div></dl>${later(v)}`;
 }
@@ -135,9 +147,10 @@ function outcome(v, now) {
   return html`<p>${t.text}</p>${t.skipped ? '' : html`${t.time ? html`<p>${t.time}</p>` : ''}${t.note ? html`<p>You wrote: “${t.note}”</p>` : ''}<p class="small mut">${cap(dayText(localDay(t.at), localDay(now)))}</p>`}`;
 }
 
-/** The sheet of an idea, in five rows: the change, the fit, the trial, the evidence and the outcome. m is
-    what madeView gives. */
-export function sheetCard(m, now) {
+/** The sheet of an idea: the change, what it is worth to people, and five rows: the change in words, the fit,
+    the trial, the evidence and the outcome. m is what madeView gives, worth what the owner can do about what
+    it is worth. */
+export function sheetCard(m, now, worth = '') {
   const v = m.sheet, p = sheetParts(m);
   const box = (title, body, more = '') => html`<div><h4>${title}</h4>${typeof body === 'string' ? html`<p>${body}</p>` : body}${more}</div>`;
   const rows = [
@@ -147,7 +160,7 @@ export function sheetCard(m, now) {
     ['The evidence', box('What you measure', `${v.measure}.`), box('What counts', v.rule)],
     ['The outcome', box('What came of it', outcome(v, now)), box(PARTS[6], p.pays)],
   ];
-  return html`<div class="sheet"><div class="paper"><h3>${m.title}</h3>${byWay(v)}${change(v)}
+  return html`<div class="sheet"><div class="paper"><h3>${m.title}</h3>${byWay(v)}${change(v)}${worthBlock(v, worth)}
     ${rows.map(([name, a, b]) => html`<section><h3>${name}</h3>${a}${b}</section>`)}</div>${later(v)}</div>`;
 }
 
@@ -158,12 +171,26 @@ const UNIT = [['%', 'Percent'], ['', 'In the same unit']];
 const COST_ROWS = 3;
 const OFTEN = Object.entries(EVERY).map(([id, text]) => [id, cap(text)]);
 
+/** What a change is worth to people, to fill in: in the form of an idea, and when the owner found out. f gives a
+    field its id, s is what is known now. */
+export const worthFields = (f, s, currency) => html`${line(f('gives'), 'What do they get back?', s.what, 'Crane hours')}
+  <div class="pairs"><div>${line(f('back'), 'How much of it', s.amount, '', 'decimal')}</div><div>${choice(f('every'), 'How often', s.every || 'week', OFTEN)}</div></div>
+  ${line(f('best'), 'The best other thing they would do with it', s.use, 'Move orders that wait for the crane')}${line(f('worth'), `What that is worth to them, in ${currency}`, s.worth || null, '', 'decimal')}`;
+/** What is filled in there. What is left empty, nobody knows yet. */
+export function readWorth(f, { field, number }) {
+  const n = k => (field(f(k)) ? number(field(f(k))) : null);
+  return { what: field(f('gives')), amount: n('back'), every: field(f('every')), use: field(f('best')), worth: n('worth') };
+}
+const SURE = [['guess', 'I’m guessing'], ['heard', 'They told me'], ['seen', 'The numbers show it']];
+
 /** The fields of a sheet, beside the text of its parts. was: the sheet to start from. */
-export function sheetFields(step, was) {
+export function sheetFields(step, was, currency) {
   const f = k => `w-${step}-${k}`;
   const m = (was && was.measure) || {};
-  const costs = (was && was.costs) || [];
+  const costs = (was && was.costs) || [], s = (was && was.saves) || {};
   return html`<div class="pairs">${[['before', 'Today, in short', was && was.before, 'Poor sequencing'], ['after', 'Then, in short', was && was.after, 'Fewer moves']].map(([k, label, value, place]) => html`<div>${line(f(k), label, value, place)}</div>`)}</div>
+    <fieldset><legend>${VALUE.name}</legend><p class="small mut">${VALUE.what} You can leave this empty, and ask them while you try it.</p>
+      ${worthFields(f, s, currency)}${choice(f('known'), 'How do you know?', s.known || 'guess', SURE)}${line(f('source'), 'Who said it, or which numbers show it?', s.source)}</fieldset>
     <fieldset><legend>The trial, in numbers</legend>${line(f('measure'), 'What do you measure, before and after?', m.what, 'Crane moves for the same ten orders')}
       <div class="pairs"><div>${choice(f('better'), 'When it helps', m.better || 'less', BETTER)}</div><div>${line(f('least'), 'By at least', m.least, '10', 'decimal')}</div><div>${choice(f('unit'), 'Counted', was && !m.percent ? '' : '%', UNIT)}</div></div>
       ${line(f('minutes'), 'Minutes of your time', was && was.minutes, '60', 'numeric')}</fieldset>
@@ -173,8 +200,11 @@ export function sheetFields(step, was) {
       <p><b>What does the work already? One to four.</b></p><div class="ticks-in">${SOURCES.map(s => tickbox(f(`use-${s.id}`), s.name, !!was && was.uses.includes(s.id)))}</div></fieldset>`;
 }
 
-/* The field that goes with what the harness refuses about a sheet. */
-const FIELDS = [[/^Say what changes/, 'before'], [/^measure\.what /, 'measure'], [/^(?:measure\.least |Nothing can go down)/, 'least'], [/^minutes /, 'minutes'], [/^uses /, `use-${SOURCES[0].id}`], [/^(?:Say what each cost|The cost of|At most \d+ costs)/, 'cost-0-what']];
+/* The field that goes with what the harness refuses about what a change is worth. */
+const WORTH = [[/^(?:saves\.what |“.*” in saves\.what )/, 'gives'], [/^saves\.use /, 'best'], [/^saves\.amount /, 'back'], [/^saves\.worth /, 'worth'], [/^Say who told you/, 'source']];
+export const worthField = refusal => (WORTH.find(([re]) => re.test(refusal)) || ['', 'gives'])[1];
+/* The field that goes with what it refuses about the rest of a sheet. */
+const FIELDS = [...WORTH, [/^Say what changes/, 'before'], [/^measure\.what /, 'measure'], [/^(?:measure\.least |Nothing can go down)/, 'least'], [/^minutes /, 'minutes'], [/^uses /, `use-${SOURCES[0].id}`], [/^(?:Say what each cost|The cost of|At most \d+ costs)/, 'cost-0-what']];
 export const fieldOf = (step, refusal) => { const hit = FIELDS.find(([re]) => re.test(refusal)); return hit ? `w-${step}-${hit[1]}` : ''; };
 
 /** What the owner filled in, as a sheet. field reads one, ticked a tick box, number what is typed as one. */
@@ -188,5 +218,6 @@ export function readSheet(step, { field, ticked, number }) {
   return {
     way: field(f('way')), uses: SOURCES.filter(s => ticked(f(`use-${s.id}`))).map(s => s.id), before: field(f('before')), after: field(f('after')), minutes: number(field(f('minutes'))),
     measure: { what: field(f('measure')), better: field(f('better')), least: number(field(f('least'))), percent: field(f('unit')) === '%' }, costs,
+    saves: { ...readWorth(f, { field, number }), known: field(f('known')), source: field(f('source')) },
   };
 }

@@ -15,7 +15,7 @@ import { docsView, newDocs } from './documents.js';
 import { addOutside, bringBack, called, changeOutside, inMeeting, placeOf, takeOff } from './outside.js';
 import { crew, icon, me, sprite } from './art.js';
 import { plain, planCopy, brief, afterBrief, story, turnOf, whereText, whenText, testView, onDay, localDay, madeList } from './words.js';
-import { fieldOf, mapView, mapWay, newMap, pickedView, readSheet } from './map.js';
+import { fieldOf, mapView, mapWay, newMap, pickedView, readSheet, readWorth, worthField } from './map.js';
 import { parseNumber, typeIn, typesIn, keepTyping, saveDay, wouldEnd, oddities, savedText, importFile, expectFile, exampleFile, openDays } from './numbers.js';
 import { Saver, SaveConflict } from './persist.js';
 import { TABS, blocksView, chatView, draftView, editorView, flowStrip, homeList, howView, permission, profitText, profitView, tabBar, waitingCount } from './views.js';
@@ -846,6 +846,12 @@ const ACTIONS = {
     if (!known) missing(f('how'), 'Choose what you found out.');
     else if (known !== 'no' && !source) missing(f('source'), known === 'heard' ? 'Say who told you.' : 'Say which numbers show it.');
     else if (act(() => h.pve.foundOut(OWNER, 'business', d.id, { known, source }))) { forget(f('')); toast(known === 'no' ? 'It is out of the plan.' : 'Saved. The team knows it now.'); }
+  },
+  'found-worth': d => {
+    const f = k => `worth-${d.id}-${k}`, how = field(f('how')), source = field(f('source'));
+    if (!how) missing(f('how'), 'Choose what you found out.');
+    else if (!source) missing(f('source'), how === 'seen' ? 'Say which numbers show it.' : 'Say who told you.');
+    else if (act(() => h.made.worth(OWNER, d.id, { ...readWorth(f, { field, number: parseNumber }), known: how === 'seen' ? 'seen' : 'heard', none: how === 'none', source }), { at: refusal => f(worthField(refusal)) })) { forget(f('')); toast('Saved. The team knows it now.'); }
   },
   checked: d => {
     const f = k => `check-${d.id}-${k}`, holds = field(f('holds')), saw = field(f('saw'));

@@ -32,6 +32,30 @@ const ran = (lang, rates, { spec = {}, ...more } = {}) => {
   return { ...x, e };
 };
 const paid = (a, b) => ({ A: { paid: a }, B: { paid: b } });
+/** The team finds a change, and the owner tries it: it holds. found: what the owner found out it is worth. */
+const holds = (h, found) => {
+  const { id } = makes(h, 'leverage');
+  h.made.use(OWNER, id);
+  h.made.tried(OWNER, id, { before: 40, after: 30, minutes: 55 });
+  if (found) h.made.worth(OWNER, id, { known: 'heard', source: 'Three parents, after their trip', ...found });
+};
+/** Then the plan changes, a test runs, the team holds a pit stop, and the owner ends the project. */
+const builds = (lang, found) => {
+  const { h, clock: c } = onLine(lang);
+  h.workflow.use(OWNER, 'zero');
+  h.workflow.plug(OWNER, 'pitstop');
+  holds(h, found);
+  c.advance(1);
+  const d = structuredClone(h.pve.root());
+  h.pve.put(OWNER, { ...d, requirements: [...d.requirements, { id: '', text: 'Works on every phone sold since 2020.', check: 'Try it on three old phones.' }] }, {});
+  const e = designTest(h);
+  h.experiments.launch(OWNER, e.id, {});
+  feed(h, e.id, paid(0.04, 0.07), { clock: c });
+  makes(h, 'pitstop');
+  c.advance(1);
+  h.documents.close(OWNER, { note: 'It works, and it runs by itself now.' });
+  return h;
+};
 
 export const CASES = {
   week: async lang => (await running(lang, 7, { A: 0.08, B: 0.14 }, { A: 350, B: 350 })).h,
@@ -92,6 +116,26 @@ export const CASES = {
     h.workflow.plug(OWNER, 'pitstop');
     c.advance(1);
     h.documents.set(OWNER, { lang: lang === 'nl' ? 'en' : 'nl' });
+    return h;
+  },
+  /* the team builds on a change from the leverage map: people said what it is worth to them, nobody asked them
+     yet, or they have no other use for what they get back */
+  gain: lang => builds(lang, { amount: 12, use: 'Read to the children', worth: 5 }),
+  hunch: lang => builds(lang),
+  idle: lang => builds(lang, { none: true }),
+  /* the same in a workflow without a test */
+  basis: lang => {
+    const { h, clock: c } = onLine(lang);
+    h.workflow.use(OWNER, 'content');
+    h.workflow.plug(OWNER, 'leverage', { at: 1 });
+    holds(h, { known: 'seen', source: 'The till slips of four weeks', worth: 4.5 });
+    for (const step of ['customers', 'content']) {
+      makes(h, step);
+      const a = h.approvals.list({ status: 'pending' })[0];
+      if (a) h.approvals.decide(OWNER, a.id, 'approve');
+    }
+    c.advance(1);
+    h.tick();
     return h;
   },
   /* a business from before there were documents: they are all made at once, afterwards */

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { OWNER } from '../src/harness.js';
 import { appState, saveApp, run, nextStep, todo, dropTest, goOn, lookAgain, questionsAhead, questionsAfter, interviewTurn, agree, reopen, keepPlan, keeps, shownToAll } from '../app/agents.js';
-import { metricText, nameOf, planCopy, settled, plain, tidy, testView, brief, afterBrief, meetingView, stepView, story, todoView, whereText, thinkingView, sizeText, freedomText, dayText, addDays, workTitle, flowView, turnOf, habit, madeList, madeView, sheetParts, stepsNow } from '../app/words.js';
+import { metricText, nameOf, planCopy, settled, plain, tidy, testView, brief, afterBrief, meetingView, stepView, story, todoView, whereText, thinkingView, sizeText, freedomText, dayText, addDays, workTitle, flowView, turnOf, habit, madeList, madeView, sheetParts, stepsNow, stopView } from '../app/words.js';
 import { fakeClaude } from './fake-claude.js';
 import { clock, agreed, working, connect, started, readable } from './business.js';
 
@@ -406,7 +406,7 @@ test('the story tells what was made and what the owner did with it, and arrangin
   readable(h, 'steps of the owner’s own');
 });
 
-test('an idea from the leverage map reads as what to try, what it costs, and what came of it', async () => {
+test('an idea from the leverage map reads as what it is worth, what to try, what it costs, and what came of it', async () => {
   const { h, ask, now } = await having('zero', clock(), { budget: 0 });
   assert.equal(sizeText(h), 'Your plan costs €0 a day, so the team has its smallest size: 3 agents.');
   await run(h, ask);
@@ -418,12 +418,15 @@ test('an idea from the leverage map reads as what to try, what it costs, and wha
   assert.deepEqual([sheet.wayName, sheet.wayLine, sheet.uses, sheet.before, sheet.after], ['Inform', 'Improve a decision', ['Existing knowledge', 'Time and repetition'], 'A list in any order', 'One walk through the shop']);
   assert.deepEqual([sheet.free, sheet.time, sheet.measure, sheet.rule, sheet.trial], ['€0', 'about 60 minutes of your time', 'Minutes in the shop for the same ten things', 'It holds when that goes down by at least 15%. Anything less, and you drop the idea.', null]);
   assert.deepEqual(sheet.costs, [{ what: 'A map of every shop', text: 'nobody knows how much yet' }, { what: 'Someone who keeps the maps right', text: '€200 a month' }]);
+  /* What it is worth to people is a guess until they were asked. */
+  const { saves } = sheet;
+  assert.deepEqual([saves.title, saves.label, saves.back, saves.use, saves.worth, saves.text, saves.source, saves.first], ['Opportunity cost saved', 'A guess so far', '15 minutes in the shop a week', 'Eat with the children', '', 'Nobody knows yet what it is worth to them.', 'Based on: one trip the owner timed', '']);
   const p = sheetParts(madeView(h, 'made-1'));
   assert.ok(Object.values(p).length === 7 && Object.values(p).every(Boolean));
   assert.match(p.test, /^Shop twice with the same ten things/);
   const met = () => meetingView(h, h.meeting.all()[0].id);
   assert.deepEqual([met().title, met().label], ['What to try first, at no cost', 'Decided']);
-  assert.match(met().proposals[0].text, /^A list in any order → One walk through the shop\. Shop twice/);
+  assert.match(met().proposals[0].text, /^A list in any order → One walk through the shop\. What people get back: 15 minutes in the shop a week\. Shop twice/);
   readable(h, 'an idea to read');
 
   h.made.use(OWNER, 'made-1');
@@ -438,6 +441,7 @@ test('an idea from the leverage map reads as what to try, what it costs, and wha
   now.add(1000);
   assert.deepEqual(story(h, { limit: 1 }).map(e => [e.text, e.detail]), [['You tried “The list in the order of the shop”, and it doesn’t hold', 'From 40 to 39: 2.5% less. It doesn’t hold, because it had to go down by at least 15%.']]);
   assert.deepEqual([madeView(h, 'made-1').label, madeView(h, 'made-1').sheet.trial.time, madeView(h, 'made-1').sheet.trial.note], ['Tried, and dropped', 'It took you 1.5 hours.', 'I waited at the till.']);
+  assert.equal(madeView(h, 'made-1').sheet.saves.title, 'Opportunity cost it would have saved', 'nobody gets anything back from an idea that was dropped');
   assert.deepEqual([line(h)[1], met().outcome], ['> Ready to go on: What to try first, at no cost', 'The forecast didn’t come true.']);
   readable(h, 'an idea that didn’t hold');
 
@@ -464,18 +468,59 @@ test('an idea from the leverage map reads as what to try, what it costs, and wha
   readable(went.h, 'an idea without its test');
 });
 
+test('what a change is worth to people reads as they said it, in the card, the story and the pit stop', async () => {
+  const { h, ask, now } = await having('zero', clock(), { budget: 0 });
+  await run(h, ask);
+  h.made.use(OWNER, 'made-1');
+  const saves = () => madeView(h, 'made-1').sheet.saves, last = () => { const [e] = story(h, { limit: 1 }); return [e.text, e.detail, e.tone]; };
+  const found = more => { now.add(1000); h.made.worth(OWNER, 'made-1', { known: 'heard', source: 'My neighbour and her sister', ...more }); };
+  found({ amount: 25, worth: 7.5 });
+  assert.deepEqual([saves().label, saves().tone, saves().back, saves().worth, saves().each, saves().text, saves().source, saves().first], ['They told you', 'good', '25 minutes in the shop a week', '€7.50 a week', '€0.30 for each', '', 'My neighbour and her sister', 'The first guess: 15 minutes in the shop a week.']);
+  assert.deepEqual(last(), ['You found out what “The list in the order of the shop” is worth to people', '25 minutes in the shop a week, worth €7.50 a week to them. My neighbour and her sister.', 'good']);
+  readable(h, 'what people said');
+  found({ known: 'seen', source: 'The till slips of four weeks', worth: 6 });
+  assert.deepEqual([saves().label, saves().worth], ['The numbers show it', '€6 a week']);
+
+  /* They have no other use for it: that is said as plainly, and what to do about it. */
+  found({ none: true, source: 'Two neighbours who shop online' });
+  assert.deepEqual([saves().label, saves().tone, saves().use, saves().worth, saves().text], ['Saves nothing yet', 'bad', '', '', 'They have no other use for it. Look for people who do.']);
+  assert.deepEqual(last().slice(1), ['They have no other use for what they get back, so it saves them nothing yet.', 'bad']);
+  readable(h, 'a change that saves nobody anything');
+
+  /* At the pit stop it is one of the facts next to the plan. */
+  const small = () => stopView(h, { facts: h.pitstop.facts(), review: { advice: 'go_on', changes: [] } }).plan.small;
+  assert.doesNotMatch(small(), /change/, 'the team doesn’t build on it before it was tried');
+  h.made.tried(OWNER, 'made-1', { before: 40, after: 30 });
+  assert.match(small(), /People have no other use for what the change gives them back\./);
+  found({ use: 'Read to the children', worth: 5 });
+  assert.match(small(), /The change is worth €5 a week to the people who need it\./);
+
+  /* An idea from before this was asked: nobody has looked at it, and nothing is made up. */
+  const m = h.made.get('made-1'), { saves: _, ...sheet } = m.sheet;
+  h.store.put('made', 'made-1', { ...m, sheet, found: undefined }, h.now());
+  assert.deepEqual([saves().title, saves().label, saves().text], ['Opportunity cost saved', '', 'Nobody has looked at this yet.']);
+  assert.match(small(), /What the change is worth to people is still a guess\./);
+  readable(h, 'an idea from before');
+});
+
 test('what an idea still misses is asked for in the words of the form', async () => {
   const { h, ask } = await having('zero');
   await run(h, ask);
   const was = h.made.get('made-1');
   const says = fn => { try { fn(); } catch (e) { return plain(h, e.message); } return assert.fail('nothing was refused'); };
   const save = sheet => () => h.made.save(OWNER, 'leverage', { title: 'Mine', parts: was.parts, sheet: { ...was.sheet, ...sheet } });
-  const measure = more => ({ measure: { ...was.sheet.measure, ...more } });
+  const measure = more => ({ measure: { ...was.sheet.measure, ...more } }), gain = more => ({ saves: { ...was.sheet.saves, ...more } });
   for (const [sheet, text] of [
     [{ uses: [] }, 'Tick one to four things that do the work already.'],
     [{ minutes: NaN }, 'Fill in how many minutes the first test takes: a whole number, at most 480. That is one working day.'],
     [measure({ what: '' }), 'Say what you count or measure, before and after.'],
     [measure({ least: NaN }), 'Fill in the smallest change that counts: a number above 0.'],
+    [gain({ what: '' }), 'Say what people get back, in a few words, like “crane hours”.'],
+    [gain({ what: '3 hours a day' }), 'Write “3 hours a day” without the number and how often: those have their own place.'],
+    [gain({ use: '' }), 'Say what the best other thing is that they would do with it.'],
+    [gain({ amount: NaN }), 'Fill in how much they get back as a number, or leave it empty while nobody knows.'],
+    [gain({ worth: NaN }), 'Fill in what it is worth to them as a number, or leave it empty while nobody knows.'],
+    [gain({ known: 'heard', source: '' }), 'Say who told you, or which numbers show it. Without that it is a guess.'],
     [{ costs: [{ what: 'A van', amount: NaN }] }, 'Fill in what “A van” costs as a number, or leave it empty while nobody knows.'],
   ]) assert.equal(says(save(sheet)), text);
   assert.equal(says(() => h.made.tried(OWNER, 'made-1', { before: 1, after: 1 })), 'Say yes to “The list in the order of the shop” first, and then try it.');

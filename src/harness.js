@@ -3,6 +3,7 @@
    own id filled in; the owner's command line uses "owner". */
 import { Store } from './store.js';
 import { need, fail, clean, dayOf, plural, and, sentence, OWNER, SYSTEM, TEAM, AGENT_ID, HarnessError } from './util.js';
+import { VALUE } from './leverage.js';
 import { Pve } from './pve.js';
 import { Tasks } from './tasks.js';
 import { Meeting } from './meeting.js';
@@ -519,7 +520,7 @@ export class Harness {
         })),
         meetings,
         documents: { made: this.documents.all().length, fresh: this.documents.news().map(d => ({ id: d.id, name: d.name, title: d.title, day: d.day })), closed: !!this.documents.closed() },
-        toTry: this.made.list({ status: 'trying' }).map(m => ({ made: m.id, title: m.title, measure: m.sheet.measure, next: `When you have tried it: harness made tried ${m.id} --before <number> --after <number>` })),
+        toTry: this.made.list({ status: 'trying' }).map(m => ({ made: m.id, title: m.title, measure: m.sheet.measure, ask: VALUE.ask, next: `When you have tried it: harness made tried ${m.id} --before <number> --after <number>`, worth: `When the people who need it told you: harness made worth ${m.id} heard --source "who said it"` })),
         toScore: this.meeting.toScore()
           .map(r => ({ meeting: r.id, question: r.question, next: `When you know the answer: harness resolve ${r.id} yes|no` })),
       };

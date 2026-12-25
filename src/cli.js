@@ -9,12 +9,12 @@ import { formatMetric, wishesOf } from './pve.js';
 import { ADVICE_ON } from './pitstop.js';
 import { formatKit } from './ui.js';
 import { WORK, EVIDENCE_KINDS } from './meeting.js';
-import { WAYS, SOURCES, CHANGES, PROCESSES, PAID, SEARCH, USEFUL_TEST, EXAMPLE, EVERY, low, ruleText, trialText } from './leverage.js';
+import { WAYS, SOURCES, CHANGES, PROCESSES, PAID, SEARCH, USEFUL_TEST, EXAMPLE, VALUE, EVERY, low, ruleText, savesOf, savesTitle, trialText } from './leverage.js';
 import { HOW as OUTSIDE, PORT, HOST, PATH, LOCAL } from './outside.js';
 import { KINDS } from './documents.js';
 import { DocumentFolder, asFile, write } from './document-folder.js';
 import { FORMATS, toMarkdown } from './document-files.js';
-import { money, plural, and, TEAM } from './util.js';
+import { money, plural, and, sentence, TEAM } from './util.js';
 
 const HELP = `harness: agents run the business, the owner's programme of requirements (PvE) decides what counts.
 
@@ -79,13 +79,20 @@ The project documents: each is made by itself, at the milestone it belongs to
   harness docs close [--note "…"]              end the project: everything stops, and the final report is made
 
 The leverage map: start from what is there already, at zero cost
-  harness leverage [redirect|coordinate|inform]   the map: what does the work already, changes to get good at with a
-                                               first test for each, where else they help, and what still costs money
+  harness leverage [redirect|coordinate|inform]   the map: what does the work already, changes to get good at with
+                                               what each gives people back and a first test, where else they help,
+                                               how to count the opportunity cost saved, and what still costs money
   harness workflow use zero                    a workflow that starts from the map; or: harness workflow add leverage
   harness made tried <id> --before 40 --after 31 [--minutes 60] [--note "…"]
                                                what you measured when you tried an idea once. What was agreed before
                                                the test decides: the team builds on it, or drops it and looks further
   harness made skip <id>                       go on without the test
+  harness made worth <id> heard|seen --source "…" [--gives "crane hours"] [--amount 6] [--every week]
+                      [--use "…"] [--worth 270]
+                                               the opportunity cost it saves, as people told you or your numbers show:
+                                               what they get back, the best other thing they would do with it, and
+                                               what that is worth to them. What you leave out stays as it is
+  harness made worth <id> none --source "…"    they have no other use for it, so it saves them nothing yet
 
 Real-world data: only this counts as progress, and profit is the gold standard
   harness source add <id> --kind <kind> --provides a,b [--note "…"]
@@ -149,7 +156,7 @@ function statusText(s, h) {
     for (const r of a.reasons) lines.push(`      · ${r}`);
     if (a.type === 'made') lines.push(...onMade(h, a.subject).map(x => `      · ${x}`));
   }
-  for (const t of s.toTry) lines.push(`  ${t.made}  try once   “${t.title}”`, `      · Measure ${t.measure.what}, before and after. It has to go ${ruleText(t.measure)}.`, `      · ${READ(t.made)}. Then: harness made tried ${t.made} --before <number> --after <number>`);
+  for (const t of s.toTry) lines.push(`  ${t.made}  try once   “${t.title}”`, `      · Measure ${t.measure.what}, before and after. It has to go ${ruleText(t.measure)}.`, `      · ${READ(t.made)}. Then: harness made tried ${t.made} --before <number> --after <number>`, `      · Ask the people who need it: “${t.ask}” Then: harness made worth ${t.made} heard --source "who said it"`);
   if (!s.approvals.length && !s.toTry.length) lines.push('  nothing');
   const t = s.team;
   lines.push('', `The team: level ${t.level} ${t.name}${t.cappedByOwner ? ` (capped by you; it earned ${t.earned})` : t.cap != null ? ` (cap ${t.cap})` : ''}. ${t.record.resolved} answers scored, skill ${skill(t.record.skill)}. Alone: ${t.limits.dailySpend} ${t.limits.currency} a day${t.limits.launchAlone ? ', launches' : ''}${t.limits.changePvesBelowBusinessAlone ? ', tightens PvEs below the business one' : ''}${!t.limits.dailySpend && !t.limits.launchAlone ? ': everything waits for you' : ''}.`);
@@ -230,30 +237,35 @@ function libraryText(steps, sets) {
     '', 'harness workflow add <step>, or harness workflow use <workflow>'].join('\n');
 }
 
-const TRY = m => `Try it once: measure ${m.sheet.measure.what}, before and after. It has to go ${ruleText(m.sheet.measure)}. Then: harness made tried ${m.id} --before <number> --after <number>`;
+const TRY = m => `Try it once: measure ${m.sheet.measure.what}, before and after. It has to go ${ruleText(m.sheet.measure)}. Then: harness made tried ${m.id} --before <number> --after <number>${(savesOf(m) || { known: 'guess' }).known === 'guess' ? `\nAsk the people who need it: “${VALUE.ask}” Then: harness made worth ${m.id} heard --source "who said it"` : ''}`;
 /** Where something the team made is, and at a pit stop what was decided. */
 const madeState = m => (m.decision ? `${m.decision.by === OWNER ? 'you' : 'the team'} decided to ${ADVICE_ON[m.decision.what]}` : m.status === 'waiting' && m.review ? 'you decide' : MADE_STATE[m.status] || m.status);
 const madeLine = m => `${m.id.padEnd(8)} ${m.name}: “${m.title}”  ${madeState(m)}${m.by === OWNER ? ', written by you' : ''}`;
 /** What was made, as text the owner can change in an editor and hand back with made write. */
-const madeMarkdown = m => [`# ${m.title}`, ...m.parts.map(p => `## ${p.name}\n\n${p.text}`), ...(m.sheet ? [`## ${SHEET}\n\n${sheetMarkdown(m.sheet)}`] : [])].join('\n\n') + '\n';
+const madeMarkdown = m => [`# ${m.title}`, ...m.parts.map(p => `## ${p.name}\n\n${p.text}`), ...(m.sheet ? [`## ${SHEET}\n\n${sheetMarkdown(m.sheet, savesOf(m))}`] : [])].join('\n\n') + '\n';
 
 /* The test sheet of an idea in such a file: a line for each thing. */
 const SHEET = 'Test sheet';
-const sheetMarkdown = s => [
+const cell = x => String(x).replace(/\s*\|\s*/g, ', '), known = x => (x == null ? 'unknown' : x);
+const sheetMarkdown = (s, saves) => [
   `- way: ${s.way}`, `- runs on: ${s.uses.join(', ')}`, `- before: ${s.before}`, `- after: ${s.after}`, `- minutes: ${s.minutes}`,
   `- measure: ${s.measure.what}`, `- it holds from: ${s.measure.least}${s.measure.percent ? '%' : ''} ${s.measure.better}`,
-  ...s.costs.map(c => `- later cost: ${c.what} | ${c.amount == null ? 'unknown' : c.amount} | ${EVERY[c.every]}`),
+  ...(saves ? [`- gives back: ${cell(saves.what)} | ${known(saves.amount)} | ${EVERY[saves.every]}`, `- best other use: ${saves.use || 'none'}`, `- worth to them: ${known(saves.worth)}`, `- how you know: ${[saves.known, saves.source && cell(saves.source)].filter(Boolean).join(' | ')}`] : []),
+  ...s.costs.map(c => `- later cost: ${cell(c.what)} | ${known(c.amount)} | ${EVERY[c.every]}`),
 ].join('\n');
 function readSheet(text) {
   const lines = text.split('\n').map(l => /^\s*[-*]\s*([a-z ]+?)\s*:\s*(.*?)\s*$/i.exec(l)).filter(Boolean).map(([, k, v]) => [k.toLowerCase(), v]);
   const get = k => (lines.find(x => x[0] === k) || [])[1];
   const rule = /^([\d.]+)\s*(%)?\s*(\w+)/.exec(get('it holds from') || '') || [];
+  const cells = v => (v || '').split('|').map(x => x.trim()), number = x => (!x || /^unknown$/i.test(x) ? null : x), often = x => Object.keys(EVERY).find(k => EVERY[k] === x) || x;
+  const [what, amount, every = ''] = cells(get('gives back')), [how, source] = cells(get('how you know')), none = /^none$/i.test(get('best other use') || '');
   return {
     way: get('way'), uses: (get('runs on') || '').split(',').map(x => x.trim()).filter(Boolean), before: get('before'), after: get('after'), minutes: Number(get('minutes')),
     measure: { what: get('measure'), least: Number(rule[1]), percent: !!rule[2], better: rule[3] },
+    ...(what ? { saves: { what, amount: number(amount), every: often(every), use: none ? '' : get('best other use'), worth: none ? 0 : number(get('worth to them')), known: how, source } } : {}),
     costs: lines.filter(x => x[0] === 'later cost').map(([, v]) => {
-      const [what, amount = 'unknown', every = 'once'] = v.split('|').map(x => x.trim());
-      return { what, amount: /^unknown$/i.test(amount) ? null : amount, every: Object.keys(EVERY).find(k => EVERY[k] === every) || every };
+      const [what, amount, every = 'once'] = cells(v);
+      return { what, amount: number(amount), every: often(every) };
     }),
   };
 }
@@ -285,10 +297,14 @@ function leverageText(only) {
     ...ways.flatMap(([id, x]) => [
       `${x.name} (${id}): ${low(x.line)}`, `  ${x.what} ${x.look}`, '', '  There already:',
       ...SOURCES.filter(s => s.way === id).map(s => `    ${s.name.padEnd(w)} ${s.gives}${s.equipment ? ' (may take equipment)' : ''}`), '', '  Changes to get good at:',
-      ...CHANGES.filter(c => c.way === id).flatMap(c => [`    ${`${c.before} → ${c.after}`}, for: ${low(c.who)}`, `      First test: ${c.test}`, `      Measure: ${c.measure}`]), '', '  Where else:',
+      ...CHANGES.filter(c => c.way === id).flatMap(c => [`    ${`${c.before} → ${c.after}`}, for: ${low(c.who)}`, `      Gives back: ${low(c.gives)}. The best other use: ${low(c.use)}`, `      First test: ${c.test}`, `      Measure: ${c.measure}`]), '', '  Where else:',
       ...PROCESSES.filter(p => p.way === id).map(p => `    ${p.name.padEnd(w)} ${p.before} → ${p.after}. ${p.ask}`), '',
     ]),
-    ...(only ? [] : ['What still costs something:', ...PAID.map(p => `    ${p.what}: ${low(p.costs)}`), '', `${EXAMPLE.title}: ${EXAMPLE.text}`, '']),
+    ...(only ? [] : [
+      `${VALUE.name}, or what a change is worth: ${low(VALUE.what)}`, ...VALUE.rules.map(r => `    ${r.join(' ')}`), '',
+      'What still costs something:', ...PAID.map(p => `    ${p.what}: ${low(p.costs)}`), '',
+      `${EXAMPLE.title}: ${EXAMPLE.text}`, `${EXAMPLE.ask} ${EXAMPLE.value}`, ...EXAMPLE.cases.map(c => `    ${c.when}: €${c.worth}${c.worth ? ' a week' : ''}. ${c.what}`), '',
+    ]),
     'To start from it: harness workflow use zero, or harness workflow add leverage',
   ].join('\n');
 }
@@ -531,6 +547,7 @@ export async function run(argv) {
       out: { type: 'string' }, agent: { type: 'string' }, force: { type: 'boolean' }, limit: { type: 'string' },
       catalog: { type: 'boolean' },
       before: { type: 'string' }, after: { type: 'string' }, minutes: { type: 'string' },
+      gives: { type: 'string' }, amount: { type: 'string' }, every: { type: 'string' }, use: { type: 'string' }, worth: { type: 'string' },
       at: { type: 'string' }, task: { type: 'string' }, parts: { type: 'string' }, repeat: { type: 'string' }, ask: { type: 'string' }, seen: { type: 'string' },
       only: { type: 'string' }, as: { type: 'string' },
       port: { type: 'string' }, host: { type: 'string' }, origin: { type: 'string', multiple: true }, address: { type: 'string' },
@@ -733,7 +750,9 @@ export async function run(argv) {
         break;
       }
       case 'made': {
-        const one = id => { if (!id) throw new HarnessError('invalid', 'harness made <id> | use <id> | tried <id> --before 40 --after 31 | skip <id> | decide <id> go_on|change|own|stop | back <id> --note "…" | drop <id> | export <id> --out file.md | write <step> <file.md>'); return id; };
+        const one = id => { if (!id) throw new HarnessError('invalid', 'harness made <id> | use <id> | tried <id> --before 40 --after 31 | skip <id> | worth <id> heard|seen|none --source "…" | decide <id> go_on|change|own|stop | back <id> --note "…" | drop <id> | export <id> --out file.md | write <step> <file.md>'); return id; };
+        /* What was measured or told, as numbers: anything else is refused, and so is a missing one. */
+        const n = x => { if (o[x] == null) return undefined; if (!String(o[x]).trim() || !Number.isFinite(Number(o[x]))) throw new HarnessError('invalid', `--${x} is a number.`); return Number(o[x]); };
         if (a === 'list' || !a) {
           const list = a ? h.made.list() : [...h.made.list({ status: 'waiting' }), ...h.made.list({ status: 'trying' }), ...h.made.inUse()];
           show(o.json ? list : list.map(madeLine).join('\n') || 'Nothing yet. The steps of the workflow that make something: harness workflow', o.json);
@@ -746,9 +765,11 @@ export async function run(argv) {
           const m = h.made.decide(OWNER, one(b), { what: c === 'own' ? 'change' : c, own: c === 'own', changes: only, note: o.note });
           const d = m.decision, n = m.review.changes.length;
           show(o.json ? m : `${madeLine(m)}${d.what === 'change' ? `. The PvE is now version ${d.version}${d.own || d.changes.length === n ? '' : `, with ${d.changes.length} of the ${n} changes`}.` : d.what === 'stop' ? `. The project is closed, and everything has stopped.${h.documents.latest('final') ? ' harness docs final gives the final report.' : ''} harness resume lets it go on.` : '.'}`, o.json);
+        } else if (a === 'worth') {
+          if (!['heard', 'seen', 'none'].includes(c)) throw new HarnessError('invalid', 'harness made worth <id> heard|seen --source "who said it, or which numbers show it" [--gives "crane hours"] [--amount 6] [--every week] [--use "…"] [--worth 270], or harness made worth <id> none --source "…"');
+          const m = h.made.worth(OWNER, one(b), { known: c === 'seen' ? c : 'heard', none: c === 'none', source: o.source, what: o.gives, amount: n('amount'), every: o.every, use: o.use, worth: n('worth') });
+          show(o.json ? m : sentence(`${m.id}  ${savesTitle(m.trial)}: ${h.made.saves(m, { you: true })}`), o.json);
         } else if (['use', 'tried', 'skip', 'back', 'drop', 'write'].includes(a)) {
-          /* What was measured, as numbers: anything else is refused, and so is a missing one. */
-          const n = x => { if (o[x] == null) return undefined; if (!String(o[x]).trim() || !Number.isFinite(Number(o[x]))) throw new HarnessError('invalid', `--${x} is a number.`); return Number(o[x]); };
           const m = a === 'use' ? h.made.use(OWNER, one(b)) : a === 'back' ? h.made.back(OWNER, one(b), o.note) : a === 'drop' ? h.made.drop(OWNER, one(b))
             : a === 'tried' ? h.made.tried(OWNER, one(b), { before: n('before'), after: n('after'), minutes: n('minutes'), note: o.note }) : a === 'skip' ? h.made.skip(OWNER, one(b))
               : h.made.save(OWNER, one(b), readMade(fs.readFileSync(one(c), 'utf8'), h.made.stepOf(b)));
