@@ -8,7 +8,9 @@ import { MemoryStore } from '../src/store-memory.js';
 import { readShared } from '../src/workflow.js';
 import {
   appState, startBusiness, findIdeas, interviewTurn, agree, reopen, keepPlan, questionsAfter, run, nextStep, retryLaunch, retryWork, lookAgain, dropTest, goOn, shownToAll,
+  turns, questionFor, askOnceMore, handIn,
 } from './agents.js';
+import { addOutside, bringBack, called, changeOutside, inMeeting, placeOf, takeOff } from './outside.js';
 import { crew, icon, me, sprite } from './art.js';
 import { plain, planCopy, brief, afterBrief, story, turnOf, whereText, whenText, testView, onDay, localDay, madeList } from './words.js';
 import { fieldOf, mapView, mapWay, newMap, pickedView, readSheet } from './map.js';
@@ -32,7 +34,7 @@ const arranging = (more = {}) => ({ open: false, go: false, add: null, mode: '',
 /* The state of the screen. The business itself is in h. */
 const ui = {
   connected: false, claude: false, granted: false, denied: false, phone: narrow.matches, tab: 'today', opened: {}, more: {}, asking: '', problem: '', busy: null,
-  day: null, odd: [], error: {}, note: {}, person: {}, file: null, ahead: 0, found: null, steps: arranging(), map: newMap(),
+  day: null, odd: [], error: {}, note: {}, person: {}, file: null, ahead: 0, found: null, passed: '', refused: null, steps: arranging(), map: newMap(),
 };
 let picked = null; /* the idea from the leverage map that the words on the start page are about */
 let typed = {}; /* what is typed in fields the page draws, by field id, so that drawing again keeps it */
@@ -103,10 +105,10 @@ function notice(text, act = '', label = '') {
 }
 
 /** Copies a text. Where the browser refuses, it is shown to copy by hand. */
-async function copy(text) {
+async function copy(text, said = 'Copied.') {
   try {
     await navigator.clipboard.writeText(text);
-    toast('Copied.');
+    toast(said);
   } catch {
     $('copy-text').value = text;
     $('copy-box').showModal();
@@ -116,7 +118,7 @@ async function copy(text) {
 
 /* ---------- saving ---------- */
 
-const metaOf = x => ({ name: x.workspace()?.name, stage: whereText(x, { lasting: true }), profit: profitText(x), turn: turnOf(x), team: x.activeAgents().length });
+const metaOf = x => ({ name: x.workspace()?.name, stage: whereText(x, { lasting: true }), profit: profitText(x), turn: turnOf(x), team: x.activeAgents().length, guests: x.activeAgents().filter(a => a.outside).length });
 
 function persist() {
   if (!h || conflict) return Promise.resolve();
@@ -155,7 +157,7 @@ async function save(target) {
 const KEEP = 'agent-harness-here';
 const MINE = 'agent-harness-has-business';
 const HALF_DAY = 12 * 3600 * 1000;
-const typedNow = () => ({ idea: $('idea').value, picked, map: mapNow(), bid, tab: ui.tab, day: ui.day, say: h ? $('say').value : '', typed: h ? typed : {} });
+const typedNow = () => ({ idea: $('idea').value, picked, map: mapNow(), bid, tab: ui.tab, day: ui.day, passed: ui.passed, say: h ? $('say').value : '', typed: h ? typed : {} });
 
 function keepTyped() {
   try {
@@ -279,7 +281,7 @@ function tick() {
   for (const [busy, place] of [[ui.busy, $('elapsed')], [ui.map.busy, $('map-elapsed')]]) {
     if (!busy || !place) continue;
     const s = Math.round((Date.now() - busy.started) / 1000);
-    place.textContent = s < 90 ? `${s} seconds so far.` : `${Math.round(s / 60)} minutes so far.`;
+    place.textContent = s < 90 ? `${s} ${s === 1 ? 'second' : 'seconds'} so far.` : `${Math.round(s / 60)} minutes so far.`;
   }
 }
 setInterval(tick, 1000);
@@ -370,7 +372,7 @@ async function work() {
   render();
   persist();
   if (busy.again) work();
-  else if (!ui.problem && !ctl.signal.aborted) $('status').textContent = `The team is done for now. ${whereText(h)}.`;
+  else if (!ui.problem && !ctl.signal.aborted) $('status').textContent = `The team is done for now. ${whereText(h).replace(/[^.?!]$/, '$&.')}`;
 }
 
 /** Something the owner decides. When that gives the team something to do, the team goes on with it.
@@ -582,6 +584,61 @@ function writeMade(step) {
   return false;
 }
 
+/* ---------- agents from outside ---------- */
+
+/** Adds an agent from outside, or saves what the owner changed about one. */
+function saveGuest(id, how) {
+  const f = k => `out-${id}-${k}`;
+  const x = { name: field(f('name')), how, ...(how === 'hand' ? { app: field(f('app')), link: field(f('link')) } : { instructions: field(f('text')) }) };
+  let a = null;
+  const wrong = refusal => f(/ link /.test(refusal) ? 'link' : /instructions/.test(refusal) ? 'text' : 'name');
+  if (!act(() => { a = id === 'new' ? addOutside(h, x) : changeOutside(h, id, x); }, { at: wrong })) return;
+  forget(f(''));
+  const name = called(h, a.id), left = (a.left || []).map(one => called(h, one));
+  toast(id !== 'new' ? 'Saved.' : a.status !== 'active' ? `${name} waits for a place on the team.`
+    : `${name} is on the team${left.length ? `, and ${left.join(' and ')} makes room` : ''}. ${turns(h).some(t => t.agent === a.id) ? 'Its first question waits for you under Today.'
+      : inMeeting(h, a.id) ? 'It joins the meeting that is going on.' : 'It takes part from the next meeting on.'}`);
+}
+
+/* Which question a button is about: the meeting, the agent and the stage, as passCard names them. */
+const asked = id => { const [round, agent] = id.split(':'); return { round, agent, name: called(h, agent), place: placeOf(h.agent(agent)) }; };
+
+/** Copies something for an agent in another app, and shows what comes next. */
+function passOn(id, text) {
+  const { place } = asked(id);
+  const copying = copy(text, `Copied. Now paste it in ${place || 'the other app'}.`);
+  ui.passed = id;
+  render();
+  keepTyped();
+  return copying;
+}
+
+/** Hands in what the owner pasted. What the agent has to do again shows with its question. */
+function handOver(id) {
+  const { round, agent, name } = asked(id), box = `pass-${id}`;
+  let no = null;
+  const ok = act(() => {
+    try { handIn(h, agent, round, field(box)); } catch (e) {
+      if (e?.name === 'HarnessError') no = { id, reason: e.message };
+      delete typed[box];
+      throw e;
+    }
+  }, { at: () => box });
+  if (ok) {
+    Object.assign(ui, { passed: '', refused: null });
+    delete typed[box];
+    render();
+    toast(`${name}’s part is in.`);
+    toTop();
+  } else if (no) {
+    Object.assign(ui, { passed: '', refused: no });
+    toast('');
+    render();
+    $(`b-copy-again-${id}`)?.focus();
+  }
+  keepTyped();
+}
+
 /** What the owner measured when they tried an idea. It is shown with what it means first, because it decides
     and can't be changed later. */
 function tried(id, sure) {
@@ -623,7 +680,7 @@ function enter(store, id, was = {}) {
   retryText = '';
   Object.assign(ui, {
     tab: from.tab || 'today', opened: { ...from.opened }, more: { ...from.more }, asking: from.asking || '', day: from.day || null,
-    problem: '', busy: null, odd: [], error: {}, note: {}, person: {}, file: null, found: null,
+    problem: '', busy: null, odd: [], error: {}, note: {}, person: {}, file: null, found: null, passed: from.passed || '', refused: null,
   });
   $('say').value = from.say || '';
   toast('');
@@ -730,6 +787,18 @@ const ACTIONS = {
   'retry-work': d => act(() => retryWork(h, d.id)),
   'retry-launch': d => act(() => retryLaunch(h, d.id)),
   'look-again': () => act(() => lookAgain(h)),
+  /* agents from outside */
+  'save-guest': d => saveGuest(d.id, d.n),
+  'change-guest': d => { forget(`out-${d.id}-`); ACTIONS.ask({ id: `outside:${d.id}:${h.agent(d.id).outside.how}` }); },
+  'guest-off': d => { const name = called(h, d.id); if (act(() => takeOff(h, d.id))) toast(`${name} is off the team. You can bring it back at any time.`); },
+  'guest-back': d => { const name = called(h, d.id); if (act(() => bringBack(h, d.id))) toast(h.agent(d.id).status === 'active' ? `${name} is on the team again.` : `${name} waits for a place on the team.`); },
+  'copy-question': d => { const { round, agent } = asked(d.id); ui.refused = null; return passOn(d.id, questionFor(h, agent, round)); },
+  'copy-again': d => { const { round, agent } = asked(d.id); return passOn(d.id, askOnceMore(h, agent, round, ui.refused.reason)); },
+  'hand-in': d => handOver(d.id),
+  'go-without': d => {
+    const { round, agent, name } = asked(d.id);
+    if (act(() => h.meeting.excuse(OWNER, round, agent))) { delete typed[`pass-${d.id}`]; toast(`The team goes on without ${name}. It takes part again in the next meeting.`); toTop(); }
+  },
   /* what the team made */
   'use-made': d => { if (act(() => h.made.use(OWNER, d.id))) toTop(); },
   'back-made': d => {
@@ -808,8 +877,8 @@ const ACTIONS = {
   ask: d => {
     ui.asking = d.id;
     render();
-    const [what, about] = d.id.split(':');
-    $({ change: `change-${about}`, write: `w-${about}-title`, file: 'file-from', wish: `wish-${about}-how`, check: `check-${about}-holds` }[what] || 'b-never-mind')?.focus();
+    const [what, about, how] = d.id.split(':');
+    $({ change: `change-${about}`, write: `w-${about}-title`, file: 'file-from', wish: `wish-${about}-how`, check: `check-${about}-holds`, outside: how ? `out-${about}-name` : `b-ask-outside:${about}:hand` }[what] || 'b-never-mind')?.focus();
   },
   'never-mind': () => { ui.asking = ''; ui.odd = []; render(); },
   'send-back': d => {

@@ -20,7 +20,10 @@
       only it and the owner see, and the team's record, which decides what the team may do without the
       owner (autonomy.js).
    A plain round asks one forecast question, so it starts at round 1. The owner's own work needs no
-   meeting. */
+   meeting.
+
+   An agent that comes by only now and then can do its part in fewer visits: an estimate for every draft
+   along with its votes, and its second estimate along with what it says in the talk. */
 import { need, fail, clean, list, and, OWNER, SYSTEM, TEAM, randomHex, randomInt, HarnessError } from './util.js';
 import { brier, median, mean } from './stats.js';
 import { ENDED } from './experiments.js';
@@ -143,13 +146,25 @@ export class Meeting {
     return this.all().filter(r => r.link && r.link[key] === id && OPEN.has(r.state));
   }
 
-  /** Who the meeting waits for at its current stage: invited agents, still active, who haven't sealed.
-      Everyone may see who has sealed, never what. */
+  /** Who the meeting waits for at its current stage: invited agents, still active, who haven't sealed and
+      aren't excused. Everyone may see who has sealed, never what. */
   waitingOn(round) {
     if (!SEALING.includes(round.state)) return [];
     const active = new Set(this.h.activeAgents().map(a => a.id));
     const recs = new Map(this.entries(round.id).map(e => [e.agent, e]));
-    return round.invited.filter(a => active.has(a) && !sealed(round.state, recs.get(a)));
+    const out = new Set(round.excused || []);
+    return round.invited.filter(a => active.has(a) && !out.has(a) && !sealed(round.state, recs.get(a)));
+  }
+
+  /** An agent that takes a seat joins the meetings that are still at their drafts: nothing is open there
+      yet. In the others it would have seen less than everyone else, so there it waits for the next one. */
+  join(agentId) {
+    for (const round of this.all()) {
+      if (round.state !== 'draft' || round.invited.includes(agentId)) continue;
+      round.invited = [...round.invited, agentId];
+      this.save(round);
+      this.h.log(SYSTEM, 'meeting.joined', round.id, { agent: agentId });
+    }
   }
 
   mayTakePart(round, actor) {
@@ -163,7 +178,7 @@ export class Meeting {
     need(invited.length, 'There are no active agents to hold a meeting.', 'conflict');
     const id = `round-${this.h.store.next('round')}`;
     const round = {
-      v: VERSION, id, question, context: clean(context, 4000), openedAt: this.h.now(), invited, state,
+      v: VERSION, id, question, context: clean(context, 4000), openedAt: this.h.now(), stageAt: this.h.now(), invited, state,
       work: work || null, drafts: [], votes: null, items: items || [], remarks: [],
       link: link || null, answer: null, decision: null, outcome: null,
     };
@@ -261,8 +276,9 @@ export class Meeting {
   pass(actor, roundId) { return this.draft(actor, roundId, null); }
 
   /** Pick: your votes over the drafts, sealed until everyone has voted. 1 to 3 in all: all on one draft
-      or spread out, your own too. `votes` is { draftId: count }, or a list of draft ids, one vote each. */
-  vote(actor, roundId, { votes } = {}) {
+      or spread out, your own too. `votes` is { draftId: count }, or a list of draft ids, one vote each.
+      `estimates` may come along, one for every draft: then round 1 is sealed as soon as the agenda is there. */
+  vote(actor, roundId, { votes, estimates } = {}) {
     this.h.requireAgent(actor);
     return this.h.store.tx(() => {
       const round = this.get(roundId);
@@ -284,6 +300,7 @@ export class Meeting {
       need(total >= 1 && total <= VOTES, `You have ${VOTES} votes: put them all on one draft or spread them out, 1 to ${VOTES} in all. The drafts: ${ids.join(', ')}.`);
       rec.votes = Object.fromEntries(Object.entries(given).filter(([, n]) => n > 0));
       rec.votedAt = this.h.now();
+      if (estimates != null) rec.early = this.itemsFrom(round, { estimates }, true, ids);
       this.saveEntry(rec);
       this.h.log(actor, 'meeting.voted', roundId, {});
       this.advance(roundId);
@@ -312,8 +329,10 @@ export class Meeting {
     });
   }
 
-  itemsFrom(round, input, withReasons) {
-    const ids = round.items.map(i => i.id);
+  /** The estimates in an answer, checked. drafts: the ids of every draft, for estimates that come along with
+      the votes, before there is an agenda. */
+  itemsFrom(round, input, withReasons, drafts = null) {
+    const ids = drafts || round.items.map(i => i.id);
     let given = list(input.estimates);
     if (!given.length && input.probability != null) {
       need(ids.length === 1, `Give one estimate for each draft on the agenda, as estimates: [{ item, probability${withReasons ? ', reason, evidence' : ''} }]. On the agenda: ${ids.join(', ')}.`);
@@ -323,7 +342,7 @@ export class Meeting {
     for (const g of given) {
       need(g && typeof g === 'object', `Each estimate is { item, probability${withReasons ? ', reason, evidence' : ''} }.`);
       const id = g.item == null || g.item === '' ? (ids.length === 1 ? ids[0] : '') : String(g.item);
-      need(ids.includes(id), `"${id}" isn't on the agenda of ${round.id}. Estimate each of: ${ids.join(', ')}.`);
+      need(ids.includes(id), `"${id}" isn't ${drafts ? 'a draft in' : 'on the agenda of'} ${round.id}. Estimate each of: ${ids.join(', ')}.`);
       need(!out[id], `${id} appears twice.`);
       const e = { p: asProbability(g.probability, `the probability for ${id}`) };
       if (withReasons) {
@@ -334,14 +353,15 @@ export class Meeting {
       out[id] = e;
     }
     const missing = ids.filter(id => !out[id]);
-    need(!missing.length, `Estimate every draft on the agenda: ${missing.join(', ')} still needs one.`);
+    need(!missing.length, `Estimate every draft${drafts ? '' : ' on the agenda'}: ${missing.join(', ')} still needs one.`);
     return out;
   }
 
   /** Talk, after the reveal: what you found, about the gap and not the average. Up to 3 remarks, each
       { text, about (a draft on the agenda), ref (a PvE item), evidence }, or none at all. Remarks carry
-      no names, and the others see them as soon as they are made. */
-  talk(actor, roundId, { remarks } = {}) {
+      no names, and the others see them as soon as they are made. Your second estimate may come along, as
+      reestimate takes it: then round 2 is sealed at once. */
+  talk(actor, roundId, { remarks, ...second } = {}) {
     this.h.requireAgent(actor);
     return this.h.store.tx(() => {
       const round = this.get(roundId);
@@ -377,9 +397,12 @@ export class Meeting {
       });
       round.remarks = [...round.remarks, ...added].sort((a, b) => a.id.localeCompare(b.id));
       rec.talked = { at: this.h.now(), ids: added.map(r => r.id) };
+      const both = second.estimates != null || second.probability != null;
+      if (both) rec.r2 = this.secondFrom(round, rec, second);
       this.save(round);
       this.saveEntry(rec);
       this.h.log(actor, 'meeting.talked', roundId, { remarks: added.length });
+      if (both) this.h.log(actor, 'meeting.sealed', roundId, { round: 2 });
       this.advance(roundId);
       return this.view(actor, roundId);
     });
@@ -398,20 +421,25 @@ export class Meeting {
       const rec = this.entry(roundId, actor);
       need(rec && rec.r1, 'You didn’t seal round 1, so you can’t take part in round 2.', 'forbidden');
       need(!rec.r2, 'You already sealed round 2.', 'conflict');
-      const items = this.itemsFrom(round, input, false);
-      const own = new Set((rec.talked && rec.talked.ids) || []);
-      const options = [
-        ...this.entries(roundId).filter(e => e.agent !== actor && e.r1).map(e => e.r1.token),
-        ...round.remarks.filter(r => !own.has(r.id)).map(r => r.id),
-      ];
-      const moved = input.moved == null || input.moved === '' ? 'none' : String(input.moved);
-      need(moved === 'none' || options.includes(moved), `"moved" is the id of another agent’s round 1 estimate or of a remark that isn’t yours (${options.join(', ') || 'none here'}), or "none".`);
-      rec.r2 = { token: token(), items: Object.fromEntries(Object.entries(items).map(([k, v]) => [k, v.p])), moved, at: this.h.now() };
+      rec.r2 = this.secondFrom(round, rec, input);
       this.saveEntry(rec);
       this.h.log(actor, 'meeting.sealed', roundId, { round: 2 });
       this.advance(roundId);
       return this.view(actor, roundId);
     });
+  }
+
+  /** An agent's second estimate, checked: its chances now, and what moved it most. */
+  secondFrom(round, rec, input) {
+    const items = this.itemsFrom(round, input, false);
+    const own = new Set((rec.talked && rec.talked.ids) || []);
+    const options = [
+      ...this.entries(round.id).filter(e => e.agent !== rec.agent && e.r1).map(e => e.r1.token),
+      ...round.remarks.filter(r => !own.has(r.id)).map(r => r.id),
+    ];
+    const moved = input.moved == null || input.moved === '' ? 'none' : String(input.moved);
+    need(moved === 'none' || options.includes(moved), `"moved" is the id of another agent’s round 1 estimate or of a remark that isn’t yours (${options.join(', ') || 'none here'}), or "none".`);
+    return { token: token(), items: Object.fromEntries(Object.entries(items).map(([k, v]) => [k, v.p])), moved, at: this.h.now() };
   }
 
   /** Moves the meeting on while nobody is left to wait for. */
@@ -435,6 +463,7 @@ export class Meeting {
 
   setStage(actor, round, state, event, data = {}) {
     round.state = state;
+    round.stageAt = this.h.now();
     this.save(round);
     this.h.log(actor, event, round.id, data);
     return true;
@@ -481,6 +510,14 @@ export class Meeting {
     round.votes = tally;
     round.items = [this.item(round, top, 'votes', { votes: tally[top.id], ...(leaders.length > 1 ? { tie: leaders.length } : {}) })];
     if (drawn) round.items.push(this.item(round, drawn, 'draw', { votes: tally[drawn.id], from: pool.length }));
+    /* Whoever gave an estimate for every draft along with its votes has sealed round 1 with it. */
+    for (const e of this.entries(round.id)) {
+      if (!e.early) continue;
+      const { early, ...rec } = e;
+      rec.r1 = { token: `estimate-${token()}`, items: Object.fromEntries(round.items.map(it => [it.id, early[it.id]])), at: e.votedAt };
+      this.saveEntry(rec);
+      this.h.log(e.agent, 'meeting.sealed', round.id, { round: 1 });
+    }
     return this.setStage(actor, round, 'round1', 'meeting.picked', { top: top.id, drawn: drawn ? drawn.id : null });
   }
 
@@ -576,6 +613,50 @@ export class Meeting {
     });
   }
 
+  /** Goes on without one agent, for the rest of this meeting. What it sealed stays, and what it still seals in
+      time counts. It takes part again in the next meeting. The owner decides on it; the harness does it for
+      an outside agent that stays away (goOn). When nobody is left who gave or can give an estimate, there is
+      nothing to decide with, and the meeting is cancelled. */
+  excuse(actor, roundId, agentId) {
+    need(actor === OWNER || actor === SYSTEM, 'Only the owner can go on without an agent: otherwise everyone invited gets their say.', 'forbidden');
+    return this.h.store.tx(() => {
+      const round = this.get(roundId);
+      need(SEALING.includes(round.state), `${roundId} isn't waiting for anyone: it is ${STAGES[round.state].toLowerCase()}.`, 'conflict');
+      need(this.waitingOn(round).includes(agentId), `${roundId} isn't waiting for ${agentId}.`, 'conflict');
+      round.excused = [...(round.excused || []), agentId];
+      this.save(round);
+      this.h.log(actor, 'meeting.excused', roundId, { agent: agentId });
+      this.advance(roundId);
+      const now = this.get(roundId);
+      if (now.state === 'round1' && !this.waitingOn(now).length) this.void(SYSTEM, roundId, 'Nobody gave an estimate, so nothing was decided.');
+      return this.view(OWNER, roundId);
+    });
+  }
+
+  /** Goes on without the outside agents that connect by themselves and stayed away for longer than the
+      policy's patience, once everyone else is done at this stage. Never without everyone: where nobody has
+      sealed anything, it keeps waiting. Called by the clock (Harness.tick). */
+  goOn() {
+    const { patience } = this.h.policy();
+    if (!patience) return [];
+    const gone = [];
+    for (const { id } of this.all().filter(r => SEALING.includes(r.state))) {
+      for (;;) {
+        const round = this.get(id);
+        const late = this.waitingOn(round);
+        const waited = a => {
+          const since = [round.stageAt || round.openedAt, a.seatedAt || a.addedAt].sort().at(-1);
+          return !!a.outside && a.outside.how === 'remote' && Date.parse(this.h.now()) - Date.parse(since) >= patience * 3600000;
+        };
+        if (!late.length || !late.every(a => waited(this.h.agent(a)))) break;
+        if (['draft', 'vote', 'round1'].includes(round.state) && !this.entries(id).some(e => sealed(round.state, e))) break;
+        this.excuse(SYSTEM, id, late[0]);
+        gone.push({ meeting: id, agent: late[0] });
+      }
+    }
+    return gone;
+  }
+
   /** Scores a forecast. The owner answers by hand what no test answers; tests and analyses answer their own. */
   resolve(actor, roundId, outcome, { note } = {}) {
     need(actor === OWNER || actor === SYSTEM, 'Only the owner scores a forecast by hand. Forecasts on tests and analyses score themselves.', 'forbidden');
@@ -662,6 +743,7 @@ export class Meeting {
     };
     if (round.legacy) out.legacy = true;
     if (SEALING.includes(round.state)) out.waitingOn = this.waitingOn(round);
+    if (round.excused) out.excused = round.excused;
     if (actor !== OWNER) out.invitedYou = round.invited.includes(actor);
     const cardOf = id => round.drafts.find(d => d.id === id || (d.from || []).includes(id));
     if (mine) {

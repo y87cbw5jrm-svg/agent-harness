@@ -226,6 +226,13 @@ function agenda(t) {
 const FIRST = { ana: 35, ben: 45, cas: 20 };
 const SECOND = { ana: 33, ben: 38, cas: 30 };
 const first = me => FIRST[me] ?? 30, second = me => SECOND[me] ?? 31;
+/* What an agent seals in round 1 about a draft, and in round 2 about the agenda, moved by the first remark of
+   someone else. An agent in another app gets each together with the question before it. */
+const sealed = (me, i) => (({ item: i.id, probability: i.top ? first(me) : 10, reason: i.top ? 'Guided onboarding often helps, but most tests end without a winner.' : 'It may matter, but it is the weaker bet.', evidence: { kind: 'exp', source: 'experience' } }));
+function settled(t, me) {
+  const theirs = [...t.slice(t.indexOf('What was said in the talk')).matchAll(/^- (remark-[0-9a-f]+)\b(?! \(yours\))/gm)].map(m => m[1]);
+  return { estimates: agenda(t).map(i => ({ item: i.id, probability: i.top ? second(me) : 10 })), moved: theirs[0] || 'none' };
+}
 
 /* What wordy adds to a text, by its field. */
 const MORE = {
@@ -292,23 +299,18 @@ export function fakeClaude({ lensMissing = false, passAnalysis = 0, urgentCopy =
     }
     if (t.includes('Task: vote.')) {
       const list = drafts(t);
-      const best = list.find(d => /Start with a guided first week|Guided week/.test(d.body)) || list.sort((a, b) => b.body.length - a.body.length)[0];
-      return { votes: { [best.id]: 3 } };
+      const best = list.find(d => /Start with a guided first week|Guided week/.test(d.body)) || list.slice().sort((a, b) => b.body.length - a.body.length)[0];
+      return { votes: { [best.id]: 3 }, ...(t.includes('Then estimate, for every draft') ? { estimates: list.map(d => sealed(me, { id: d.id, top: d === best })) } : {}) };
     }
-    if (t.includes('Task: round 1.')) {
-      return { estimates: agenda(t).map(i => ({ item: i.id, probability: i.top ? first(me) : 10, reason: i.top ? 'Guided onboarding often helps, but most tests end without a winner.' : 'It may matter, but it is the weaker bet.', evidence: { kind: 'exp', source: 'experience' } })) };
-    }
+    if (t.includes('Task: round 1.')) return { estimates: agenda(t).map(i => sealed(me, i)) };
     if (t.includes('Task: the talk.')) {
       const first = agenda(t)[0].id;
-      if (me === 'ben') return { remarks: [{ text: 'The other draft tests the price, which matters for refunds too.', ...(first !== 'q' ? { about: first } : {}) }] };
-      if (me === 'cas') return { remarks: [{ text: 'Refunds must stay under 5% whichever version wins.', ref: 'R1' }] };
-      return { remarks: [] };
+      const again = t.includes('Then round 2.') ? settled(t, me) : {};
+      if (me === 'ben') return { remarks: [{ text: 'The other draft tests the price, which matters for refunds too.', ...(first !== 'q' ? { about: first } : {}) }], ...again };
+      if (me === 'cas') return { remarks: [{ text: 'Refunds must stay under 5% whichever version wins.', ref: 'R1' }], ...again };
+      return { remarks: [], ...again };
     }
-    if (t.includes('Task: round 2.')) {
-      const talk = t.slice(t.indexOf('What was said in the talk'));
-      const theirs = [...talk.matchAll(/^- (remark-[0-9a-f]+)\b(?! \(yours\))/gm)].map(m => m[1]);
-      return { estimates: agenda(t).map(i => ({ item: i.id, probability: i.top ? second(me) : 10 })), moved: theirs[0] || 'none' };
-    }
+    if (t.includes('Task: round 2.')) return settled(t, me);
     if (t.includes('the team asks to launch')) {
       return { dailySpend: me === 'ben' ? 10 : 0, tracking: { cookies: false, consent: false, marketingEmail: false, emailOptIn: false }, audience: { minorsPossible: false }, ai: { customerFacing: false, disclosure: '' }, cancellation: 'same_way', fees: { shown: true } };
     }

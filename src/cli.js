@@ -1,4 +1,5 @@
-/* The owner's command line. Agents never use it: they connect over MCP (`harness mcp --agent <id>`). */
+/* The owner's command line. Agents never use it: they connect over MCP, on this computer (`harness mcp --agent
+   <id>`) or from outside with a key of their own (`harness serve`). */
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
@@ -9,16 +10,22 @@ import { ADVICE_ON } from './pitstop.js';
 import { formatKit } from './ui.js';
 import { WORK, EVIDENCE_KINDS } from './meeting.js';
 import { WAYS, SOURCES, CHANGES, PROCESSES, PAID, SEARCH, USEFUL_TEST, EXAMPLE, EVERY, low, ruleText, trialText } from './leverage.js';
+import { HOW as OUTSIDE, PORT, HOST, PATH, LOCAL } from './outside.js';
 import { money, plural, and, TEAM } from './util.js';
 
 const HELP = `harness: agents run the business, the owner's programme of requirements (PvE) decides what counts.
 
 Set up
   harness init --name "My business"            create a workspace (harness.db) in this folder
-  harness agent add <id> --model <label>       register an agent
+  harness agent add <id> --model <label>       register an agent that runs on this computer
+  harness agent invite <id> --model <label>    bring along an agent from outside: it connects by itself, with a key of
+                                               its own that is shown once. Again: a new key, and the old one stops.
+                                               --address https://…: where your server is, if that isn't this computer
   harness agent list | suspend <id> | activate <id>
   harness cap <level|none>                     cap the level the team may act at without you (none lifts the cap)
   harness mcp --agent <id>                     run the MCP server for one agent (put this in the agent's MCP config)
+  harness serve [--port 8787] [--host 127.0.0.1] [--origin <address>]
+                                               let the invited agents in, each with its own key, while this runs
 
 The PvE: the problem, what customers want, and what every result has to meet
   harness pve import <file.md> --id business   import a PvE (the …-pve.md that Systems Engineering downloads works)
@@ -86,13 +93,15 @@ Your decisions
   harness approve <approval-id> [--note "…"]
   harness reject <approval-id> --note "…"
   harness close <meeting-id>                   stop waiting: the meeting's stage ends with what has been sealed
+  harness excuse <meeting-id> <agent>          go on without one agent; it takes part again in the next meeting
   harness cancel <meeting-id> --note "…"       cancel a meeting; work it already made stays, its forecast isn't scored
   harness resolve <meeting-id> yes|no          score a forecast no test answers, like a spending request or a task report
   harness abort <experiment-id> --note "…"     end an experiment without a decision
   harness stop "reason"                        pause every experiment and all launches and spending
   harness resume
   harness policy [set <key> <json>]            levels, confidence, dailySpend, launchLevel, pveLevel, allowPriceTests,
-                                               currency, requireProfit, reinvest, growthShare
+                                               currency, requireProfit, reinvest, growthShare, team, patience (the
+                                               hours a meeting waits for an outside agent; 0: until you decide)
 
 Looking
   harness meetings | meeting <id>              the team's meetings: drafts, votes, estimates, talk, and what the team decided
@@ -134,9 +143,9 @@ function statusText(s, h) {
   lines.push(...seatsText(s.seats));
   lines.push('Agents (their own records; the team earns the level):');
   for (const a of s.agents) {
-    if (a.status !== 'active') { lines.push(`  ${a.agent}  ${a.status === 'waiting' ? 'waiting for a seat' : 'suspended'}`); continue; }
+    if (a.status !== 'active') { lines.push(`  ${a.agent}  ${a.status === 'waiting' ? 'waiting for a seat' : 'suspended'}${whence(a.outside, a.seenAt)}`); continue; }
     const r = a.record;
-    lines.push(`  ${a.agent.padEnd(10)} ${String(a.model).padEnd(10)} ${r.resolved} scored, sealed skill ${skill(r.skill)}`);
+    lines.push(`  ${a.agent.padEnd(10)} ${String(a.model).padEnd(10)} ${r.resolved} scored, sealed skill ${skill(r.skill)}${whence(a.outside, a.seenAt)}`);
   }
   lines.push('', `Workflow: ${s.workflow.name}`, ...s.workflow.steps.map(x => `  ${x.name.padEnd(28)} ${x.state === 'waiting' && x.made && x.made.review ? 'you decide' : STEP_STATE[x.state]}${x.made ? `, ${x.made.id}` : ''}`), `  Next: ${s.workflow.next}`);
   lines.push('', `PvEs: ${s.pves.map(p => `${p.id} v${p.version}${p.parent ? ` (below ${p.parent})` : ''}`).join(', ') || 'none yet'}`);
@@ -259,6 +268,50 @@ function seatsText(t) {
   return lines;
 }
 
+/** Where an agent comes from, if the owner brought it along, and when it last used one of its tools. */
+const whence = (how, seenAt) => [how ? `from outside (${OUTSIDE[how]})` : '', seenAt ? `last here ${seenAt.slice(0, 16).replace('T', ' ')}` : how === 'remote' ? 'not here yet' : '']
+  .filter(Boolean).map(x => `, ${x}`).join('');
+
+/** The key of an agent from outside, what whoever has it can do, and how the agent connects with it. */
+function inviteText(r, address, { why, patience, db }) {
+  const header = `Authorization: Bearer ${r.key}`;
+  const { protocol, hostname } = new URL(address);
+  const here = LOCAL.includes(hostname.replace(/^\[|\]$/g, ''));
+  return [
+    `${r.id} ${r.again ? 'has a new key, and the old one stopped working' : 'can connect with a key of its own'}. The key is shown only now, so save it:`,
+    '', `  ${r.key}`, '',
+    `Whoever has it takes part as ${r.id}: it sees your plan, your numbers and what the team makes, and it drafts and votes like the others. If the key gets out, make a new one with: harness agent invite ${r.id}`,
+    ...(r.status === 'waiting' ? [`${r.id} waits for a seat: the team is full. ${why} It can connect already, and takes part once it has a seat. To make room now: harness agent suspend <id>`] : []),
+    '', '1. Let it in, and leave this running:', `     harness serve${here && new URL(address).port !== String(PORT) ? ` --port ${new URL(address).port || 80}` : ''}${db === 'harness.db' ? '' : ` --db ${path.resolve(db)}`}`,
+    '2. Give the agent the address and the key.',
+    '   Claude Code:', `     claude mcp add --transport http harness ${address} --header "${header}"`,
+    '   Codex, in ~/.codex/config.toml, with the key in an environment variable called HARNESS_KEY:',
+    '     [mcp_servers.harness]', `     url = "${address}"`, '     bearer_token_env_var = "HARNESS_KEY"',
+    '   Another app that speaks MCP over HTTP:', `     ${address}`, `     ${header}`,
+    '   An app that can’t send a header: this address, without authentication. The key is in it, so keep it as secret as the key.',
+    `     ${address}/${r.key}`,
+    '3. Tell the agent: “Take part in the business on the harness. Call status, do what waits for you, and come back often.”',
+    `   ${patience ? `At each stage a meeting waits up to ${plural(patience, 'hour')} for it, and then goes on without it.` : 'A meeting waits for it until you go on without it: harness excuse <meeting-id> <agent>'}`,
+    ...(here ? ['', `That address works on this computer only. For an agent somewhere else, put a tunnel or a proxy with https in front of the server, and use its address instead of ${new URL(address).origin}.`]
+      : protocol === 'http:' ? ['', 'That address has no https, so the key can be read on the way. Use it on a private network only.'] : []),
+  ].join('\n');
+}
+
+/** Where agents reach the server, from what the owner typed. */
+function endpoint(text) {
+  let url = null;
+  try { url = new URL(text); } catch { /* not an address */ }
+  if (!url || !/^https?:$/.test(url.protocol) || url.username || url.password || url.search || url.hash) throw new HarnessError('invalid', 'The address is where agents reach your server, like https://agents.example.com');
+  return `${url.origin}${url.pathname.replace(/\/+$/, '').replace(new RegExp(`${PATH}$`), '')}${PATH}`;
+}
+
+/** A port from the command line. */
+function portOf(text) {
+  const port = Number(text);
+  if (!/^\d+$/.test(text) || port > 65535) throw new HarnessError('invalid', 'A port is a number, like --port 8787');
+  return port;
+}
+
 /** What a change to an agent did to the seats, beyond the agent itself. */
 function movedText(r, self) {
   const joined = r.joined.filter(x => x !== self), left = r.left.filter(x => x !== self);
@@ -278,6 +331,7 @@ function meetingText(v) {
   if (v.waitingOn) {
     lines.push(`${v.waitingOn.length ? `Waiting for ${and(v.waitingOn)}` : 'Waiting for nobody'} at ${v.stage}. Of ${v.invited}: ${v.work ? `${p.drafted} drafted, ${p.passed} passed, ${p.voted} voted, ` : ''}${p.round1} estimated, ${p.talked} talked, ${p.round2} re-estimated.`);
   }
+  if (v.excused) lines.push(`Went on without ${and(v.excused)}.`);
   if (v.drafts) {
     lines.push('', `Drafts (${v.drafts.length}, opened without names):`);
     for (const d of v.drafts) lines.push(`  ${d.id}${d.votes != null ? `  ${plural(d.votes, 'vote')}` : ''}${d.draftedBy ? `  (${d.draftedBy} drafted the same)` : ''}  ${d.text}`);
@@ -445,6 +499,7 @@ export async function run(argv) {
       before: { type: 'string' }, after: { type: 'string' }, minutes: { type: 'string' },
       at: { type: 'string' }, task: { type: 'string' }, parts: { type: 'string' }, repeat: { type: 'string' }, ask: { type: 'string' }, seen: { type: 'string' },
       only: { type: 'string' },
+      port: { type: 'string' }, host: { type: 'string' }, origin: { type: 'string', multiple: true }, address: { type: 'string' },
       help: { type: 'boolean', short: 'h' },
     },
   });
@@ -479,6 +534,11 @@ export async function run(argv) {
     await runStdio({ path: file, agent: o.agent });
     return null;
   }
+  if (cmd === 'serve') {
+    const { runServe } = await import('./serve.js');
+    await runServe({ path: file, port: o.port ? portOf(o.port) : PORT, host: o.host || HOST, origins: (o.origin || []).map(x => x.replace(/\/+$/, '')), say });
+    return null;
+  }
 
   const h = new Harness({ path: file });
   try {
@@ -493,15 +553,19 @@ export async function run(argv) {
         if (a === 'add') {
           const ag = h.addAgent(OWNER, b, { model: o.model });
           say(`Added ${ag.id} (${ag.model}).${ag.status === 'waiting' ? ` It waits for a seat: the team is full. ${h.seats().why} It joins when the budget pays for another agent or a seat frees up.` : ''} Its MCP command: harness mcp --agent ${ag.id} --db ${path.resolve(file)}`);
+        } else if (a === 'invite') {
+          const address = o.address ? endpoint(o.address) : `http://${HOST}:${PORT}${PATH}`;
+          const r = h.inviteAgent(OWNER, b, { model: o.model });
+          show(o.json ? { ...r, address } : inviteText(r, address, { why: h.seats().why, patience: h.policy().patience, db: file }), o.json);
         } else if (a === 'list' || !a) {
-          const word = x => (x.status === 'waiting' ? 'waiting for a seat' : x.status);
+          const word = x => `${x.status === 'waiting' ? 'waiting for a seat' : x.status}${whence(x.outside && x.outside.how, x.seenAt)}`;
           show(o.json ? { agents: h.agents(), seats: h.teamSeats() } : h.agents().length ? [...h.agents().map(x => `${x.id.padEnd(12)} ${String(x.model).padEnd(12)} ${word(x)}`), '', ...seatsText(h.teamSeats())].join('\n') : 'No agents yet.', o.json);
         } else if (a === 'suspend' || a === 'activate') {
           const r = h.setAgent(OWNER, b, { status: a === 'suspend' ? 'suspended' : 'active' });
           say(`${b} ${r.status === 'active' ? 'is on the team' : r.status === 'waiting' ? 'waits for a seat' : 'is suspended'}.${movedText(r, b)}${r.status === 'waiting' ? ` ${h.seats().why}` : ''}`);
         }
         else if (a === 'cap') throw new HarnessError('invalid', 'Agents have no level of their own: the team earns one. Cap the team with: harness cap <level|none>');
-        else throw new HarnessError('invalid', 'harness agent add | list | suspend | activate');
+        else throw new HarnessError('invalid', 'harness agent add | invite | list | suspend | activate');
         break;
       }
       case 'pve': {
@@ -682,6 +746,12 @@ export async function run(argv) {
         if (!a || !['yes', 'no'].includes(b)) throw new HarnessError('invalid', 'harness resolve <meeting-id> yes|no');
         const r = h.meeting.resolve(OWNER, a, b, { note: o.note });
         show(o.json ? r : `${a} scored: ${r.outcome ? 'yes' : 'no'}.`, o.json);
+        break;
+      }
+      case 'excuse': {
+        if (!b) throw new HarnessError('invalid', 'harness excuse <meeting-id> <agent>');
+        const v = h.meeting.excuse(OWNER, a, b);
+        say(`${a} goes on without ${b}${v.state === 'void' ? `, but nobody gave an estimate, so it is cancelled` : v.waitingOn && v.waitingOn.length ? `. It waits for ${and(v.waitingOn)} at ${v.stage}` : ''}. ${b} takes part again in the next meeting.`);
         break;
       }
       case 'abort': { h.experiments.abort(OWNER, a, o.note); say(`${a} stopped.`); break; }

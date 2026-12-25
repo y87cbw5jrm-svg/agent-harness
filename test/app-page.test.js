@@ -77,7 +77,7 @@ describe('the app page', { concurrency: 3, skip: noBrowser }, () => {
     assert.match(meeting, /Decided\s*Which test to run next\s*A guided first week[\s\S]*9 votes[\s\S]*What they expect[\s\S]*20 to 45 in 100, then 33[\s\S]*What they said\s[\s\S]*Refunds must stay under 5%/);
     assert.doesNotMatch(meeting, /\b(ana|ben|cas)\b/i);
     assert.deepEqual(await page.evaluate(() => [document.querySelectorAll('#panel .face').length, document.querySelectorAll('[id^=at-round] .face').length]), [3, 0], 'the faces show the team, never who said what');
-    assert.match(await text('#panel'), /^3 agents\s*Your budget of €150 a day pays for 3 agents[^\n]*\s*Nobody is in charge[^\n]*\s*Ana\s*Ben\s*Cas\s*The steps they take\s*Understand the problem\s*Done\s*Test with real people\s*Now\s*Watch for growth\s*Beside the others\s*Change the steps\s*Their meetings/);
+    assert.match(await text('#panel'), /^3 agents\s*Your budget of €150 a day pays for 3 agents[^\n]*\s*Nobody is in charge[^\n]*\s*Ana\s*Ben\s*Cas\s*Add an agent from outside\s*The steps they take\s*Understand the problem\s*Done\s*Test with real people\s*Now\s*Watch for growth\s*Beside the others\s*Change the steps\s*Their meetings/);
     await plainWords(page, 'the team');
     await shoot('team');
 
@@ -529,7 +529,7 @@ describe('the app page', { concurrency: 3, skip: noBrowser }, () => {
     assert.ok(await page.evaluate(() => window.__asked) > 120, 'two meetings of twelve');
     assert.ok(await page.evaluate(() => window.__most) <= 2, 'two questions at a time');
     await page.click('#tab-team');
-    assert.match(await text('#panel'), /^12 agents\s[\s\S]*\sAna\s*Ben\s*Cas\s*Dex\s*Eli\s*Fay\s*Gus\s*Hal\s*Ivy\s*Jon\s*Kai\s*Lou\s*The steps they take/);
+    assert.match(await text('#panel'), /^12 agents\s[\s\S]*\sAna\s*Ben\s*Cas\s*Dex\s*Eli\s*Fay\s*Gus\s*Hal\s*Ivy\s*Jon\s*Kai\s*Lou\s*Add an agent from outside\s*The steps they take/);
     await page.locator('[id="why-round-2-0"] summary').click();
     await plainWords(page, 'a meeting of twelve');
     await shoot('long-team');
@@ -573,7 +573,7 @@ describe('the app page', { concurrency: 3, skip: noBrowser }, () => {
     await plainWords(page, 'the stuck team');
     await shoot('stuck');
     await page.click('#tab-team');
-    assert.match(await text('#panel'), /^5 agents\s*Your budget of €250 a day pays for 5 agents, one for every €50\.[\s\S]*Ana\s*Ben\s*Cas\s*Dex\s*Eli\s*The steps they take/);
+    assert.match(await text('#panel'), /^5 agents\s*Your budget of €250 a day pays for 5 agents, one for every €50\.[\s\S]*Ana\s*Ben\s*Cas\s*Dex\s*Eli\s*Add an agent from outside\s*The steps they take/);
     assert.equal((await page.locator('#panel').innerText()).match(/No decision/g).length, 2);
     await page.click('#tab-today');
     await page.click('[data-act=retry-work]');

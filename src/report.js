@@ -6,6 +6,7 @@ import { OWNER, TEAM, money, perUnit, plural, and, sentence } from './util.js';
 import { formatMetric, wishesOf } from './pve.js';
 import { ADVICE_ON, DAYS, seenText, detailLine } from './pitstop.js';
 import { formatKit } from './ui.js';
+import { HOW as OUTSIDE } from './outside.js';
 import { daysText } from './experiments.js';
 import { EVIDENCE_KINDS, STAGES } from './meeting.js';
 import { ruleText, sheetLines } from './leverage.js';
@@ -31,6 +32,10 @@ const STEP = { done: ['done', 'green'], now: ['now', 'blue'], waiting: ['waits f
 const MADE = { waiting: ['waits for you', 'amber'], trying: ['you try it once', 'amber'], in_use: ['in use', 'green'], failed: ['tried, and dropped', 'grey'], sent_back: ['being made again', 'blue'], replaced: ['replaced', 'grey'], dropped: ['put aside', 'grey'] };
 const HOW = { votes: 'most votes', draw: 'drawn at random', only: 'the only draft' };
 const who = x => (x === TEAM ? 'the team' : x === OWNER ? 'you' : x);
+/** What an agent is called, where it comes from if the owner brought it along, and when it was last here. */
+const agentName = a => `<b>${esc(a.name || a.id)}</b>${a.outside || a.seenAt ? `<br><span class="sub">${[
+  a.outside ? `from outside: ${OUTSIDE[a.outside.how]}` : '', a.seenAt ? `last here ${when(a.seenAt)}` : a.outside && a.outside.how === 'remote' ? 'not here yet' : '',
+].filter(Boolean).map(esc).join(', ')}</span>` : ''}`;
 const cap = text => text[0].toUpperCase() + text.slice(1);
 /** Who asks for an item: customers' wishes by id, the owner or the law. */
 const askedBy = from => and(from.map(x => (x === OWNER ? 'you' : x === 'law' ? 'the law' : x)));
@@ -51,7 +56,7 @@ details{margin-top:8px}summary{cursor:pointer}.scroll{overflow-x:auto}table{bord
 th{font-weight:600;color:var(--mut);font-size:12px;text-transform:uppercase;letter-spacing:.04em}td.n{font-variant-numeric:tabular-nums;white-space:nowrap}
 ul,ol{margin:6px 0;padding-left:20px}li{margin:3px 0}code{font:13px ui-monospace,SFMono-Regular,Menlo,monospace;background:#efede8;border-radius:5px;padding:1px 5px}
 .sheet{margin:8px 0}.sheet th{width:32%;text-transform:none;letter-spacing:0;font-size:13px}.made h4{font-size:14px;margin:12px 0 2px}.made p{margin:0;white-space:pre-line}.item{padding:8px 0;border-top:1px solid var(--line)}.item:first-child{border-top:0}.id{font:600 13px ui-monospace,Menlo,monospace;color:var(--mut);margin-right:6px}
-.sub{font-size:13px;color:var(--mut)}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}.stat b{display:block;font-size:22px}
+.sub{font-size:13px;color:var(--mut)}td>b+br+.sub{display:inline-block;min-width:15em}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}.stat b{display:block;font-size:22px}
 .indent{margin-left:18px;border-left:2px solid var(--line);padding-left:14px}footer{margin-top:40px;font-size:13px;color:var(--mut)}
 `;
 
@@ -178,9 +183,9 @@ export function renderReport(h) {
     <p class="sub"><b>${plural(seats.seats, 'seat')}.</b> ${esc(seats.why)}${seats.waiting.length ? ` Waiting for a seat: ${esc(and(seats.waiting))}.` : ''}${seats.seats > seats.active.length ? ` ${plural(seats.seats - seats.active.length, 'seat')} free: <code>harness agent add &lt;id&gt;</code>.` : ''} Change how much budget pays for an agent with <code>harness policy set team</code>.</p></div>
     <div class="card scroll"><table><thead><tr><th>Agent</th><th>Model</th><th>Scored</th><th>Brier, sealed</th><th>Skill</th><th>Skill after reveal</th></tr></thead><tbody>
     ${agents.map(a => {
-      if (a.status !== 'active') return `<tr><td>${esc(a.id)}</td><td>${esc(a.model)}</td><td colspan="4">${a.status === 'waiting' ? badge('waiting for a seat', 'amber') : badge('suspended', 'red')}</td></tr>`;
+      if (a.status !== 'active') return `<tr><td>${agentName(a)}</td><td>${esc(a.model)}</td><td colspan="4">${a.status === 'waiting' ? badge('waiting for a seat', 'amber') : badge('suspended', 'red')}</td></tr>`;
       const r = h.meeting.record(a.id);
-      return `<tr><td><b>${esc(a.id)}</b></td><td>${esc(a.model)}</td><td class="n">${r.resolved}</td><td class="n">${num(r.brier)}</td><td class="n">${num(r.skill, 2)}</td><td class="n">${num(r.skillAfterReveal, 2)}</td></tr>`;
+      return `<tr><td>${agentName(a)}</td><td>${esc(a.model)}</td><td class="n">${r.resolved}</td><td class="n">${num(r.brier)}</td><td class="n">${num(r.skill, 2)}</td><td class="n">${num(r.skillAfterReveal, 2)}</td></tr>`;
     }).join('')}</tbody></table>
     <p class="sub">Each agent's own record, from its sealed round 1 estimates, so copying the group after the reveal earns nothing. It gates nothing: the team's answers set the level. Brier: (probability − outcome)², averaged; 0 is perfect, 0.25 is always saying 50%. Skill: how much better than the best fixed guess, which always says how often such questions came true; 0 is no better, below 0 is worse. Proven: the skill with ${Math.round(h.policy().confidence * 100)}% confidence, which is what levels use.</p></div></section>`);
 
@@ -234,6 +239,7 @@ export function renderReport(h) {
     const facts = [
       v.work ? esc(v.work.what) : 'A forecast question',
       v.waitingOn ? `at ${esc(v.stage)}, waiting for ${esc(and(v.waitingOn) || 'nobody')}` : null,
+      v.excused ? `went on without ${esc(and(v.excused))}` : null,
       v.work && v.progress.drafted + v.progress.passed ? `${plural(v.progress.drafted, 'draft')}${v.progress.passed ? `, ${v.progress.passed} passed` : ''}` : null,
       main && v.answer ? `the team: ${v.answer[main].round1}% → ${v.answer[main].round2}%` : null,
       d && d.work ? `made ${esc(d.work.kind)} ${esc(d.work.id)}` : null,

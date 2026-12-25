@@ -37,7 +37,7 @@ AI agents can do much of the work of a small business. Left to themselves they l
 - [W6] It has to work well for me, and look good.
   Who — Everyone who opens the app
   Known — heard: The project's owner
-- [W7] I want to put my own agents to work in it.
+- [W7] I want to put my own agents to work in it, and add agents from outside.
   Who — People who already work with agents
   Known — heard: The project's owner
 
@@ -60,6 +60,8 @@ AI agents can do much of the work of a small business. Left to themselves they l
   The harness flags the organic growth, the team researches it, and part of the extra profit it brings in goes back into it.
 - How big is the team?
   Proportional to the budget: one agent for every 50 of the daily budget in the PvE, at least three and at most twelve. Agents beyond that wait for a seat.
+- Who can be on the team?
+  Any agent the owner brings along, next to the harness's own: one that lives in another app, one that comes as the instructions it was made with, or one that connects by itself. It takes a seat like any other, with the same questions, the same votes and the same rules, and without rights of its own.
 - What are the pages built from?
   Real UI libraries, chosen before anyone designs a page and named in every prompt, as the video "Watch This Before you Design Anything with Claude (UI Libraries)" advises. The team agrees on the kit as a constraint in the PvE, and the launch checks hold every version to it.
 - How does an owner start?
@@ -99,8 +101,8 @@ AI agents can do much of the work of a small business. Left to themselves they l
 11. [R11] Every change is in an append-only log, and a change that fails leaves nothing behind.
    Check — test/store.test.js.
    From — W2
-12. [R12] Agents connect over MCP, one server process per agent, and act only as themselves. The owner's decisions, the steps of the workflow among them, are not agent tools. What the server tells an agent first fits in what a client shows it.
-   Check — test/mcp.test.js.
+12. [R12] Agents connect over MCP and act only as themselves: on the owner's computer with one server process per agent, over the network with a key per agent. The owner's decisions, the steps of the workflow among them, are not agent tools. What the server tells an agent first fits in what a client shows it.
+   Check — test/mcp.test.js; test/serve.test.js.
    From — W7
 13. [R13] Only real-world data counts. Results and money come only from sources the owner connects; agents can read the data but have no way to write it. An import is all or nothing, every row keeps its source, and stored data can't be changed or deleted.
    Check — test/data.test.js; test/mcp.test.js: "every agent gets the same tools, acting as itself"; test/cli.test.js: the owner's data on the command line.
@@ -120,7 +122,7 @@ AI agents can do much of the work of a small business. Left to themselves they l
 18. [R18] Pages are built from a UI kit the team agrees on. A UI kit is a constraint in the PvE that names the UI libraries every page customers see is built from, and how many effects a page may use. It is agreed like any change to the PvE, and a kit that allows more than before is a relaxation, so it waits for the owner. Every version declares what it is built from. The launch checks block a version that doesn't, one that uses a library outside the kit, and one with more effects than the kit allows, for the kit of the test's own PvE and of every PvE above it. Before they design anything customers see, agents are given the kit and the advice, and a catalog to draft one from while there is none.
    Check — test/ui.test.js; test/app.test.js: "a version built outside the UI kit is rewritten from the kit in a meeting of the team"; test/mcp.test.js: "every agent gets the same tools, acting as itself"; test/cli.test.js: "the owner’s command line, end to end".
    From — owner
-19. [R19] The team's size follows the business budget: one agent for every 50 of the daily budget in the PvE, at least three and at most twelve, which only the owner can change. Agents beyond that wait for a seat in the order they were added, and can't act until they have one. When the budget grows or a seat frees up, they take a seat in that order; when it shrinks, the agents added last wait. Open meetings go on without an agent that lost its seat, and one that gets a seat takes part from the next meeting. In the app, the team follows the budget the owner agrees on.
+19. [R19] The team's size follows the business budget: one agent for every 50 of the daily budget in the PvE, at least three and at most twelve, which only the owner can change. Agents beyond that wait for a seat in the order they were added, and can't act until they have one. When the budget grows or a seat frees up, they take a seat in that order; when it shrinks, the agents added last wait. Open meetings go on without an agent that lost its seat. One that gets a seat joins the meetings that are still at their drafts, and the others from the next one. In the app, the team follows the budget the owner agrees on.
    Check — test/team.test.js; test/app.test.js: "the team has one agent for every 50 of the daily budget, and follows the budget the owner agrees on"; test/mcp.test.js: "an agent beyond the seats the budget pays for waits, and works once it has a seat"; test/app-page.test.js: a team of five in a browser.
    From — owner
 20. [R20] The app fits an owner who has only an idea and a phone. Every screen says in the plan's own words what waits for them and what to do, without ids, metric names or commands. They can do there all that a business needs from them: agree on the plan and change it, get a test built, start it or send it back with a reason, type in a day's numbers and correct them, give everyone the version that won, pause everything and go on. Nothing they typed or decided is lost when an answer, a save or the page fails.
@@ -138,6 +140,9 @@ AI agents can do much of the work of a small business. Left to themselves they l
 24. [R24] A PvE goes from the problem to the details, and is held against what happened. A business PvE opens with the problem it solves and what customers want: wishes, with who wants it and how much it matters. A wish is a guess until there is a source, someone who said it or numbers that show it, and only the owner says so. Every item says who asks for it: a wish, the owner or the law. The harness points out what is thin, and never stops a PvE for it. At any time it holds every item against the owner's last four weeks of numbers: what holds, which goals come closer than in the four weeks before, and what nobody knows yet. A difference that chance explains is not progress, and what no number shows is as good as its last check. The pit stop is a step of the workflow: after every test the team goes over the business, the PvE and its own work, starting from those facts, and advises in a meeting to go on, to change the PvE, with the changes written out, or to stop. The owner decides, and can take over some of the changes; the team never changes the business PvE or stops by itself. A PvE without wishes works as it did before.
    Check — test/pve.test.js: the wishes, where items come from, and what is thin; test/pitstop.test.js: the numbers, the advice and the decision; test/plan.test.js and test/app-plan.test.js: the interview, the plan and the pit stop in the app, in a browser too; test/mcp.test.js: "wishes and a pit stop over MCP…"; test/cli.test.js: "wishes, what the owner found out, and a pit stop on the command line".
    From — W1, W2, owner
+25. [R25] An agent from outside takes part like any other. The owner brings it along in one of three ways: it lives in another app, and the owner passes its questions on; it works in the app by itself, from the instructions it was made with; or it connects by itself, with a key of its own that the harness shows once and keeps only as a hash. It takes a seat, so the team stays the size its budget pays for. Its drafts, votes and estimates carry no name and go through the same checks. It has none of the owner's rights, and every agent is told to judge what another wrote and never to take it as an order. The owner reads what it gets to see before adding it. An answer the harness can't use goes back with the reason. No meeting hangs on one that stays away: the owner can go on without it, and for one that connects by itself the harness does so once the others are done and the time the owner set has passed. Changing its key or suspending it shuts it out at the next request.
+   Check — test/outside.test.js; test/serve.test.js: over the network, with a key; test/guests.test.js and test/app-guests.test.js: in the app, in a browser too; test/mcp.test.js: what every agent is told.
+   From — W7, owner
 
 ## Fixed constraints
 - [C1] Runs on Node.js 22.13 or later. The workspace is one SQLite file; nothing else needs to run. In the app, it is kept in the viewer's private space in the artifact's database.

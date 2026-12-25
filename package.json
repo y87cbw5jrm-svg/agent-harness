@@ -9,7 +9,8 @@
   "main": "src/harness.js",
   "exports": {
     ".": "./src/harness.js",
-    "./mcp": "./src/mcp.js"
+    "./mcp": "./src/mcp.js",
+    "./serve": "./src/serve.js"
   },
   "scripts": {
     "test": "node --test --test-reporter=spec test/*.test.js",

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Agent harness</title>
-<meta name="claude:search" content="An app that runs a small business with a team of AI agents, from an idea you describe or one you find on a leverage map, with a first test that costs €0. You answer Claude's short questions and agree on a plan (a programme of requirements) that starts from the problem and what customers want, then plug the team's steps together like building blocks. The team decides in meetings what to make and try, your real numbers decide its A/B tests, and at a pit stop you go on, change the plan or stop. Each business is a flow on a white canvas: cards joined by red lines, with the agents as little faces.">
+<meta name="claude:search" content="An app that runs a small business with a team of AI agents, from an idea you describe or one you find on a leverage map, with a first test that costs €0. You answer Claude's short questions and agree on a plan (a programme of requirements), then plug the team's steps together like building blocks. You can add your own agents, from other apps too. The team decides in meetings what to make and try, your real numbers decide its A/B tests, and at a pit stop you go on, change the plan or stop. Each business is a flow on a white canvas: cards joined by red lines, with the agents as little faces.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400..700&display=swap" rel="stylesheet">
@@ -36,11 +36,11 @@ p,ul,ol,dl,blockquote{margin:8px 0 0;padding:0}ul,ol{list-style:none}dd{margin:0
 claude-header{--claude-color:var(--ink);--claude-font-family:inherit;--claude-radius:12px}
 
 .i{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}.i-stop,.i-play{fill:currentColor;width:16px;height:16px}
-button{font:inherit;font-weight:500;line-height:1.2;min-height:44px;padding:9px 16px;border-radius:12px;border:1px solid var(--rim);background:var(--card);color:var(--ink);cursor:pointer;text-align:start;display:inline-flex;align-items:center;gap:8px}
-button.primary,button.on{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+button,.btn{font:inherit;font-weight:500;line-height:1.2;min-height:44px;padding:9px 16px;border-radius:12px;border:1px solid var(--rim);background:var(--card);color:var(--ink);cursor:pointer;text-align:start;display:inline-flex;align-items:center;gap:8px}
+button.primary,button.on,.btn.primary{background:var(--ink);border-color:var(--ink);color:var(--bg)}.btn{text-decoration:none}
 button.link{border:0;background:none;padding:8px 0;text-decoration:underline;text-decoration-color:var(--edge);text-decoration-thickness:1px;text-underline-offset:4px}
 button:disabled{opacity:.42;cursor:not-allowed}
-@media(hover:hover){button:not(:disabled,.primary,.on,.link):hover{background:var(--fill)}button.primary:not(:disabled):hover{opacity:.84}button.link:hover{text-decoration-color:currentColor}}
+@media(hover:hover){button:not(:disabled,.primary,.on,.link):hover,.btn:not(.primary):hover{background:var(--fill)}button.primary:not(:disabled):hover,.btn.primary:hover{opacity:.84}button.link:hover{text-decoration-color:currentColor}}
 :focus-visible{outline:2.5px solid var(--data);outline-offset:2px}#panel:focus-visible{outline:0}
 textarea,input,select{font:inherit;font-size:16px;width:100%;min-height:46px;padding:10px 13px;border:1px solid var(--edge);border-radius:12px;background:var(--card);color:var(--ink)}
 textarea{display:block;resize:vertical}select{appearance:none;-webkit-appearance:none;padding-right:40px;background:var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' fill='none' stroke='%2380808b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m1 1 5 5 5-5'/%3E%3C/svg%3E") no-repeat right 15px center}::placeholder{color:var(--mut);opacity:1}
@@ -72,6 +72,12 @@ label{display:block;font-weight:600;margin:14px 0 6px}.check{display:flex;gap:12
 :is(.asleep,.happy) .open{display:none}.asleep .shut,.happy .glad{display:inline}
 .crew{display:inline-flex;align-items:center}.crew .face+.face{margin-left:calc(var(--s,32px)*-.16)}.more{font-size:13px;font-weight:600;margin-left:5px}
 .us{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:18px 32px;align-items:center;margin-bottom:14px}.faces{display:flex;flex-wrap:wrap;gap:16px 10px;margin:0}.faces li{display:grid;justify-items:center;gap:7px;width:66px;font-size:14px;font-weight:500}.faces .face{--s:54px}
+
+/* agents from outside: how one takes part, who they are, and passing a question on */
+.us .row{margin-top:18px}.faces .tag{margin-top:-6px;text-align:center;font-weight:400;overflow-wrap:anywhere}
+.either{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:10px;margin-top:16px}.either button{align-items:flex-start;gap:13px;padding:14px;border-radius:16px;font-weight:400}.either .about{flex:1}.either .about span{color:var(--mut);margin-top:3px;line-height:1.4}.either [aria-pressed=true]{border-color:var(--wire);box-shadow:inset 0 0 0 1px var(--wire)}
+.guests>li{padding:18px 0;border-top:1px solid var(--line)}.guests>li:first-child{border-top:0;padding-top:12px}.guests>li:last-child{padding-bottom:0}.guests .row{margin-top:12px}.named{display:flex;align-items:center;justify-content:space-between;gap:10px}.named h3{margin:0}.faces li{align-content:start}:is(.guests,.pass) .head .face{--s:44px}
+.do{margin-top:18px}.do>li{display:flex;gap:13px;padding:15px 0;border-top:1px solid var(--line)}.do>li>div{flex:1}.do .letter{margin-top:9px}.do p,.do label{margin:0;padding-top:10px;font-weight:500}.do label{padding-bottom:8px}.do .row{margin-top:12px}.skip{border-top:1px solid var(--line);padding-top:12px}.skip p{margin:2px 0 0}
 
 /* the flow: stations joined by lines, every second one lower. A long one scrolls at every width */
 .over{display:flex;align-items:center;gap:4px 8px;padding-top:10px}.over p{flex:1;margin:0;font-size:15px;color:var(--mut)}.over .link{color:var(--mut)}
@@ -242,7 +248,7 @@ dialog{border:1px solid var(--line);border-radius:20px;background:var(--card);co
 .way li{padding-block:0}.way li::after{display:none}.sources div{align-self:stretch}.changes,.firsts{display:contents!important}.changes li{margin-top:8px}.changes li:first-child{margin-top:0}.firsts .card{margin:6px 0 4px}}
 @media(min-width:700px){.tabs{width:max-content}.tabs button{flex:none;flex-direction:row;gap:8px;min-height:44px;padding:8px 16px;font-size:15px}.count{position:static}#start{flex:none}}
 @media(min-width:861px){#talk .main{background:var(--card);border:1px solid var(--line);border-radius:24px;padding:26px 24px 20px;gap:20px}#talk .side{position:sticky;top:12px}#talk .side>.legend{max-height:calc(100vh - 24px);overflow:auto}}
-@media(max-width:600px){.trio{grid-template-columns:minmax(0,1fr);gap:0;margin-top:10px}.trio div{padding:11px 0;border-top:1px solid var(--line)}.trio div:first-child{border-top:0}.moves p{grid-template-columns:minmax(0,1fr) auto}.coils{grid-row:2;grid-column:1/-1}.coils i{border-width:7px}button.profit{display:flex;align-items:baseline;gap:8px}.profit b{font-size:34px}.row button.primary{flex:1 1 auto;justify-content:center}.hero{margin-inline:-8px;border-radius:26px}}
+@media(max-width:600px){.trio{grid-template-columns:minmax(0,1fr);gap:0;margin-top:10px}.trio div{padding:11px 0;border-top:1px solid var(--line)}.trio div:first-child{border-top:0}.moves p{grid-template-columns:minmax(0,1fr) auto}.coils{grid-row:2;grid-column:1/-1}.coils i{border-width:7px}button.profit{display:flex;align-items:baseline;gap:8px}.profit b{font-size:34px}.row .primary{flex:1 1 auto;justify-content:center}.hero{margin-inline:-8px;border-radius:26px}}
 @media(prefers-reduced-motion:no-preference){.msg.wait{animation:breathe 1.6s ease-in-out infinite alternate}@keyframes breathe{to{opacity:.5}}.block.fresh{animation:fresh 1.8s ease-out}@keyframes fresh{from{box-shadow:0 0 0 7px #ff3c5d4d}to{box-shadow:0 0 0 7px #ff3c5d00}}.stages .now::after{animation:pulse 1.2s ease-in-out infinite alternate}@keyframes pulse{to{box-shadow:0 0 0 9px #ff3c5d1a}}
 .busy .pupils{animation:look 3.4s ease-in-out infinite}.busy .face:nth-child(2n) .pupils{animation-delay:-1.2s}.busy .face:nth-child(3n) .pupils{animation-delay:-2.3s}@keyframes look{0%,14%,100%{transform:translate(1.8px,.6px)}28%,46%{transform:translate(-1.8px,.6px)}60%,78%{transform:translate(0,-1.6px)}}}
 </style>

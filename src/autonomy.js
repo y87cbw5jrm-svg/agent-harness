@@ -31,6 +31,9 @@ export const DEFAULT_POLICY = {
   /* The team's size follows the business budget: one agent for every perAgent of the daily budget, at
      least min and at most max. Agents beyond that wait for a seat (see Harness.seats). */
   team: { perAgent: 50, min: 3, max: 12 },
+  /* How many hours a meeting waits, at one stage, for an outside agent that connects by itself (outside.js)
+     once everyone else is done. After that it goes on without it. 0 waits for as long as it takes. */
+  patience: 24,
 };
 
 export const ALWAYS_OWNER = [

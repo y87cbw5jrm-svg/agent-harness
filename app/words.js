@@ -9,11 +9,12 @@ import { parseKit } from '../src/ui.js';
 import { ENDED } from '../src/experiments.js';
 import { LEVERAGE, WAYS, PARTS, sourceOf, costText, judge, laterText, ruleText } from '../src/leverage.js';
 import { PIT_STOP } from '../src/pitstop.js';
-import { ACTIVE, appState, checkDraft, looseDoc, nextStep, todo, keeps } from './agents.js';
+import { ACTIVE, appState, checkDraft, looseDoc, nextStep, todo, turns, keeps } from './agents.js';
+import { called, placeOf, recordOf, roomFor } from './outside.js';
 
 const DAY = 86400000;
 export const cap = s => (s ? s[0].toUpperCase() + s.slice(1) : '');
-const low = s => (/^[A-Z][a-z]/.test(s) ? s[0].toLowerCase() + s.slice(1) : s);
+const low = s => (/^(?:[A-Z][a-z]|A )/.test(s) ? s[0].toLowerCase() + s.slice(1) : s);
 const stop = s => { const t = String(s || '').trim(); return !t || /[.!?…]["”’)]?$/.test(t) ? t : `${t}.`; };
 const num = n => Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 });
 /** A title between quotes, unless it has them already. */
@@ -457,6 +458,9 @@ const REASONS = [
   [/^measure\.what /, () => 'Say what you count or measure, before and after.'],
   [/^measure\.least /, () => 'Fill in the smallest change that counts: a number above 0.'],
   [/^The cost of (“.+”) is a number/, (h, m) => `Fill in what ${m[1]} costs as a number, or leave it empty while nobody knows.`],
+  [/^There is no JSON object in this answer/, () => 'It isn’t in the form that the team can read, or a part of it is missing.'],
+  [/^You have \d+ votes: /, () => 'It gave no votes, or more than it has.'],
+  [/^Look through every lens\. Missing: /, () => 'It left out some of the ways to look at the problem.'],
   [/^It couldn’t go ahead: /, (h, m, rest) => `It couldn’t go ahead. ${plain(h, rest)}`],
   [/^(?:It can’t launch now|It can’t be granted now|Nothing was imported): /, (h, m, rest) => plain(h, rest)],
 ];
@@ -471,6 +475,15 @@ export function plain(h, message) {
   const kept = text.replace(/\s*\([^()]*\bharness [a-z]+[^()]*\)/g, '')
     .split(/(?<=[.!?]) (?=[A-Z“"])/).filter(s => !/\bharness (?:source|agent|data|policy|close|resolve|approve|reject|channel|launch|experiment)\b/.test(s)).join(' ');
   return tidy(h, kept || text).trim();
+}
+
+/* What only an agent needs: ids, names in code, and anything between braces. */
+const CODE = /\b[a-z]+-[0-9a-f]{6,}|\b[a-z]+_[a-z]+|\b[a-z]+[A-Z][a-z]+|\w\.\w+[A-Z.]|[{}[\]]|"/;
+/** Why an answer of an agent in another app can't be used, for the owner who passes it on. The agent gets the reason
+    itself, which speaks to the agent; when only an agent understands it, the owner hears that much. */
+export function refusalText(h, reason) {
+  const text = plain(h, reason);
+  return CODE.test(text) || text.length > 200 ? 'Something in it is missing, or isn’t in the form that the team can read.' : `The harness says: “${text}”`;
 }
 
 /* ---------- tests ---------- */
@@ -648,7 +661,7 @@ export function meetingView(h, id) {
     proposals, chances, chanceOf: kind === 'make' && v.work.subject === LEVERAGE ? 'The chance that your first test shows it helps' : kind === 'make' && v.work.subject === PIT_STOP ? 'The chance that you follow the advice' : kind === 'make' ? 'The chance that you use it as it is' : kind === 'analysis' ? 'The chance that the first test of it finds a winner' : ['experiment', 'revision'].includes(kind) ? 'The chance that the new version wins' : 'The chance that it works out',
     said: (v.remarks || []).map(r => tidy(h, r.text, names)),
     outcome: v.outcome ? (v.outcome === 'yes' ? 'The forecast came true.' : 'The forecast didn’t come true.') : unanswered ? 'Nothing showed whether their forecast was right.' : '',
-    progress: v.progress, invited: v.invited,
+    progress: v.progress, invited: v.invited, without: (v.excused || []).map(id => called(h, id)),
   };
 }
 
@@ -685,6 +698,49 @@ export function sizeText(h) {
   const budget = `Your budget of ${amount(s.budget.limit, s.currency)} a day pays for ${plural(pays, 'agent')}, one for every ${amount(s.perAgent, s.currency)}`;
   return `${budget}.${pays < s.min ? ` A team has at least ${s.min}.` : pays > s.max ? ` A team has at most ${s.max}.` : ''}`;
 }
+
+/** Who is ready to work but has no place, because the budget doesn't pay for more. */
+export function waitText(h) {
+  const names = h.teamSeats().waiting.map(id => called(h, id));
+  return names.length ? `${and(names)} ${names.length > 1 ? 'wait' : 'waits'} for a place on the team.` : '';
+}
+
+/* ---------- agents from outside ---------- */
+
+/* How often an agent was right says little before this many forecasts came out. */
+const ENOUGH = 3;
+
+/** The agents from outside: what each is called, how it takes part, whether it is on the team, whether it has a
+    question now, and how often it was right. */
+export function guestsView(h) {
+  const asked = new Set(turns(h).map(t => t.agent));
+  return h.agents().filter(a => a.outside).map(a => {
+    const { how } = a.outside, place = placeOf(a), { right, of } = recordOf(h, a.id);
+    const [state, tone] = asked.has(a.id) ? ['Has a question', 'you'] : { active: ['On the team', 'team'], waiting: ['Waits for a place', ''], suspended: ['Off the team', ''] }[a.status];
+    return {
+      id: a.id, name: called(h, a.id), how, state, tone, asked: asked.has(a.id), off: a.status === 'suspended',
+      tag: how === 'hand' ? place || 'another app' : how === 'instructions' ? 'from outside' : 'connects by itself',
+      text: { hand: `It lives in ${place || 'another app'}. You pass its questions on.`, instructions: 'It works here by itself, from its own instructions.', remote: 'It connects by itself.' }[how],
+      record: of >= ENOUGH ? `It was right about ${right} of the ${of} forecasts that came out so far.` : '',
+    };
+  });
+}
+
+/** What one more agent from outside does to the team. */
+export function roomText(h) {
+  const { steps, waits } = roomFor(h), n = h.seats().size;
+  if (waits) return `All ${n} places are taken by agents from outside, so this one waits until a place is free.`;
+  return steps ? `Your team stays ${plural(n, 'agent')}, because that is what your budget pays for. ${called(h, steps)} makes room, and comes back when there is a place.` : '';
+}
+
+/* What an agent in another app does with its question, at each stage of a meeting. */
+const ASKED = {
+  draft: n => `${n} writes its own proposal, without seeing the others’.`,
+  vote: n => `${n} votes on the proposals, and estimates how likely each one is to work.`,
+  round1: n => `${n} estimates how likely the proposals are to work.`,
+  talk: n => `${n} reads what the others found, says what it thinks, and estimates again.`,
+  round2: n => `${n} estimates again, now that it knows what the others think.`,
+};
 
 /** What the team may do without the owner, and how it earns more. */
 export function freedomText(h) {
@@ -737,6 +793,10 @@ export function todoView(h, x) {
     }
     case 'made': return h.made.get(x.id).sheet ? { title: 'Read the idea the team found', text: 'If you say yes, you try it once. What you measure then decides whether the team builds on it.', points: [] }
       : { title: `Read ${thing(h, x.step)}`, text: 'The team made it. Nothing is done with it until you say yes.', points: [] };
+    case 'outside': {
+      const { work } = h.meeting.get(x.round), name = called(h, x.agent);
+      return { title: `A question for ${name}`, text: `The team is meeting about ${quoted(low(workTitle(h, work ? work.kind : '', work ? work.subject : '')))}. ${ASKED[x.stage](name)}`, points: [] };
+    }
     case 'pitstop': return { title: `The team advises you to ${ADVICE[h.made.get(x.id).review.advice]}`, text: 'At this pit stop they held everything against your plan. You decide what happens.', points: [] };
     case 'try': return { title: `Try ${quoted(h.made.get(x.id).title)} once`, text: 'What you measure decides: the team builds on it, or drops it and looks for another.', points: [] };
     case 'done': return { title: 'Every step is done', text: 'Plug in another step, or let one come back every week, and the team goes on.', points: [] };
@@ -796,7 +856,7 @@ export function flowView(h, { step = null, asks = false } = {}) {
   const does = step || (next.kind !== 'wait' ? next : null);
   const waiting = todo(h), first = waiting.find(x => x.kind !== 'task') || waiting[0] || {};
   const work = does ? (does.round ? h.meeting.get(does.round).work : does.call ? { kind: does.call.work, subject: does.call.subject } : null)
-    : first.kind === 'stuck' ? { kind: next.work, subject: next.subject } : null;
+    : first.kind === 'stuck' ? { kind: next.work, subject: next.subject } : next.why === 'outside' ? h.meeting.get(next.round).work : null;
   const { order } = h.workflow.get();
   const testAt = order.findIndex(s => s.type === 'test');
   const exps = h.store.all('experiment');
@@ -828,7 +888,7 @@ export function flowView(h, { step = null, asks = false } = {}) {
   const [turn, tone] = h.stopped() || (at === 'people' && exp.status === 'paused') ? ['Paused', '']
     : step ? ['Team at work', 'team'] : does ? ['Ready to go on', 'you']
       : first.kind && (first.kind !== 'running' || asks) ? ['Your turn', 'you'] : at === 'people' ? ['Running', 'live'] : ['Done for now', ''];
-  const about = does ? stepView(h, does).title : first.kind === 'stuck' ? workTitle(h, work.kind, work.subject) : '';
+  const about = does ? stepView(h, does).title : work ? workTitle(h, work.kind, work.subject) : '';
 
   const stations = [{ id: 'plan', by: 'you', state: 'done', done: ['Agreed', 'The plan'], to: ['plan'] }];
   const testing = () => {
@@ -915,7 +975,11 @@ const EVENTS = {
   'pve.created': () => ({ text: 'You agreed on the plan' }),
   'pve.changed': () => ({ text: 'You agreed on a new version of the plan' }),
   'wish.found': (h, e) => ({ text: `${{ heard: 'Customers told you that they want this', seen: 'The numbers show that customers want this', no: 'You found out that customers don’t want this' }[e.data.known]}: ${quoted(bare(e.data.text))}`, detail: e.data.source ? stop(e.data.source) : '', to: ['plan'] }),
-  'agent.seated': (h, e) => ({ text: `${cap(e.subject)} ${e.data.status === 'active' ? 'is back on the team' : 'waits for a place on the team'}` }),
+  'agent.added': (h, e) => ({ text: `You added ${called(h, e.subject)}, an agent from outside`, to: ['team'] }),
+  'agent.seated': (h, e) => ({ text: `${called(h, e.subject)} ${e.data.status !== 'active' ? 'waits for a place on the team' : (h.agent(e.subject) || {}).outside ? 'got a place on the team' : 'is back on the team'}` }),
+  'agent.changed': (h, e) => ({ suspended: { text: `You took ${called(h, e.subject)} off the team` }, active: { text: `You brought ${called(h, e.subject)} back` } }[e.data.status]
+    || (e.data.changed && e.data.changed.includes('outside') ? { text: `You changed how ${called(h, e.subject)} takes part` } : null)),
+  'meeting.excused': (h, e) => ({ text: `The team went on without ${called(h, e.data.agent)}`, detail: `In the meeting about ${quoted(low(meetingView(h, e.subject).title))}.`, to: ['team', e.subject] }),
   'meeting.decided': (h, e) => {
     const m = meetingView(h, e.subject);
     const to = ['team', e.subject];
@@ -975,6 +1039,7 @@ const TOGETHER = {
 export function story(h, { limit = 60 } = {}) {
   const events = h.store.events({ limit: -1 });
   const at = new Set(events.map(e => `${e.type} ${e.at}`));
+  const back = new Set(events.filter(e => e.type === 'agent.changed' && e.data.status === 'active').map(e => `${e.subject} ${e.at}`));
   const out = [];
   let joined = [], acts = [], undone = 0;
   /* Arranging the steps takes several taps: that is one thing that happened. */
@@ -993,10 +1058,11 @@ export function story(h, { limit = 60 } = {}) {
       else acts.push(e);
       continue;
     }
-    if (e.type === 'agent.added') { joined.unshift(e.subject); joined.at = e.at; continue; }
-    if (joined.length) { out.push({ at: joined.at, text: `${joined.length === 1 ? 'An agent' : `${cap(plural(joined.length, 'agent'))}`} joined the team: ${and(joined.map(cap))}`, to: ['team'] }); joined = []; }
+    if (e.type === 'agent.added' && !e.data.outside) { joined.unshift(called(h, e.subject)); joined.at = e.at; continue; }
+    if (joined.length) { out.push({ at: joined.at, text: `${joined.length === 1 ? 'An agent' : `${cap(plural(joined.length, 'agent'))}`} joined the team: ${and(joined)}`, to: ['team'] }); joined = []; }
     if (out.length >= limit) break;
     if ((TOGETHER[e.type] || []).some(type => at.has(`${type} ${e.at}`))) continue;
+    if (e.type === 'agent.seated' && back.has(`${e.subject} ${e.at}`)) continue; /* the owner brought it back */
     const said = EVENTS[e.type] && EVENTS[e.type](h, e);
     if (!said) continue;
     arranged();

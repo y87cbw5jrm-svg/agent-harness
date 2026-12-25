@@ -248,7 +248,7 @@ test('the team has one agent for every 50 of the daily budget, and follows the b
   assert.deepEqual(nextStep(h), { kind: 'team' });
   r = await run(h, ask, { max: 1 });
   assert.equal(r.done[0].title, 'fay joined the team');
-  assert.match(r.done[0].summary, /pays for 6 agents, one for every 50 EUR\. The team has 6 agents now; meetings already open go on without it\./);
+  assert.match(r.done[0].summary, /pays for 6 agents, one for every 50 EUR\. The team has 6 agents now\. It takes part in a meeting that still waits for drafts, and otherwise from the next one\./);
   assert.deepEqual(h.teamSeats().active, NAMES.slice(0, 6));
 });
 

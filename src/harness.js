@@ -17,8 +17,9 @@ import { Made } from './made.js';
 import { PitStop, ADVICE_ON } from './pitstop.js';
 import { checkLaunch } from './rules.js';
 import { ADVICE, catalog, formatKit } from './ui.js';
+import { HOW, checkOutside, newKey, hashOf, looksLikeKey } from './outside.js';
 
-export { HarnessError, OWNER, SYSTEM, TEAM, DEFAULT_POLICY, ALWAYS_OWNER, SOURCE_KINDS, FRESH_DAYS, GROWTH, checkLaunch };
+export { HarnessError, OWNER, SYSTEM, TEAM, DEFAULT_POLICY, ALWAYS_OWNER, SOURCE_KINDS, FRESH_DAYS, GROWTH, HOW, checkLaunch };
 
 export class Harness {
   constructor({ path = ':memory:', now, store } = {}) {
@@ -215,6 +216,8 @@ export class Harness {
         need(typeof value.perAgent === 'number' && value.perAgent > 0, 'team.perAgent is the daily budget that pays for one agent: a number above 0.');
         need(Number.isInteger(value.min) && value.min >= 1, 'team.min is the smallest team: a whole number, 1 or more.');
         need(Number.isInteger(value.max) && value.max >= value.min && value.max <= 50, 'team.max is the largest team: a whole number from team.min up to 50.');
+      } else if (key === 'patience') {
+        need(typeof value === 'number' && value >= 0 && value <= 720, 'patience is a number of hours from 0 to 720, like 24: how long a meeting waits for an outside agent that stays away. 0 waits for as long as it takes.');
       } else if (key === 'currency') {
         need(typeof value === 'string' && /^[A-Z]{3}$/.test(value), 'currency is a three-letter code, like EUR.');
         const stored = this.store.moneyCurrency();
@@ -255,20 +258,28 @@ export class Harness {
   }
 
   /** The team as the budget seats it: the agents the owner hasn't suspended, in the order they were
-      added, take the seats; the rest wait. Called whenever the budget, the policy or the agents change.
-      Returns who took a seat and who has to wait now. */
+      added, take the seats; the rest wait. One added as `first` sits before the others: in the app that is
+      an outside agent, which takes the seat of the agent the app added last. Called whenever the budget,
+      the policy or the agents change. Returns who took a seat and who has to wait now. */
   seatTeam() {
     const { size } = this.seats();
     const joined = [], left = [];
-    this.agents().filter(a => a.status !== 'suspended').forEach((a, i) => {
+    this.inLine().forEach((a, i) => {
       const status = i < size ? 'active' : 'waiting';
       if (a.status === status) return;
       (status === 'active' ? joined : left).push(a.id);
-      this.store.put('agent', a.id, { ...a, status }, this.now());
+      this.store.put('agent', a.id, { ...a, status, ...(status === 'active' ? { seatedAt: this.now() } : {}) }, this.now());
       this.log(SYSTEM, 'agent.seated', a.id, { status, seats: size });
     });
+    for (const id of joined) this.meeting.join(id);
     if (left.length) this.meeting.sweep();
     return { joined, left };
+  }
+
+  /** The agents in the order they take the seats, without the suspended ones. */
+  inLine() {
+    const line = this.agents().filter(a => a.status !== 'suspended');
+    return [...line.filter(a => a.first), ...line.filter(a => !a.first)];
   }
 
   /** The team for status and the report: who has a seat, who waits, and why it is that size. */
@@ -278,29 +289,48 @@ export class Harness {
     return { seats: s.size, active: ids('active'), waiting: ids('waiting'), suspended: ids('suspended'), why: s.why };
   }
 
-  addAgent(actor, id, { model } = {}) {
+  /** Adds an agent. name: how it is shown, if that isn't its id. outside: an agent the owner brings along,
+      and how it takes part (outside.js). first: it takes a seat before the others. */
+  addAgent(actor, id, { model, name, outside, first = false } = {}) {
     this.requireOwner(actor);
     need(typeof id === 'string' && AGENT_ID.test(id) && ![OWNER, SYSTEM, TEAM].includes(id),
       'An agent id is 2 to 32 lowercase letters, digits and dashes, starting with a letter. "owner", "system" and "team" are taken.');
+    const from = outside ? checkOutside(outside) : null;
+    const shown = clean(name, 60);
     return this.store.tx(() => {
-      const full = this.activeAgents().length >= this.seats().size;
-      const agent = { id, model: clean(model, 80) || 'unknown', status: full ? 'waiting' : 'active', addedAt: this.now() };
+      const ahead = this.inLine().filter(a => !first || a.first).length;
+      const agent = {
+        id, model: clean(model, 80) || 'unknown', status: ahead < this.seats().size ? 'active' : 'waiting', addedAt: this.now(),
+        ...(shown ? { name: shown } : {}), ...(from ? { outside: from } : {}), ...(first ? { first: true } : {}),
+      };
       this.store.insert('agent', id, agent, this.now());
-      this.log(OWNER, 'agent.added', id, { model: agent.model, status: agent.status });
-      this.seatTeam();
-      return this.agent(id);
+      this.log(OWNER, 'agent.added', id, { model: agent.model, status: agent.status, ...(from ? { outside: from.how } : {}) });
+      const { left } = this.seatTeam();
+      if (agent.status === 'active') this.meeting.join(id);
+      return { ...this.agent(id), ...(left.length ? { left } : {}) };
     });
   }
 
-  /** Suspend or reactivate an agent. A meeting no longer waits for a suspended agent, and the first agent
-      waiting for a seat takes its place. A reactivated agent gets its place in line back: if that is
-      within the seats, the agent added last waits instead. */
-  setAgent(actor, id, { status } = {}) {
+  /** Suspend or reactivate an agent, or change what it is called or how an outside agent takes part. A
+      meeting no longer waits for a suspended agent, and the first agent waiting for a seat takes its place.
+      A reactivated agent gets its place in line back: if that is within the seats, the agent added last
+      waits instead. */
+  setAgent(actor, id, { status, name, model, outside } = {}) {
     this.requireOwner(actor);
-    const agent = this.agent(id);
-    need(agent, `There is no agent "${id}".`, 'not_found');
+    need(this.agent(id), `There is no agent "${id}".`, 'not_found');
     if (status !== undefined) need(['active', 'suspended'].includes(status), 'status is active or suspended.');
+    const next = {};
+    if (name !== undefined) { next.name = clean(name, 60); need(next.name, 'An agent needs a name.'); }
+    if (model !== undefined) next.model = clean(model, 80) || 'unknown';
+    if (outside !== undefined) next.outside = checkOutside(outside, this.agent(id).outside);
     return this.store.tx(() => {
+      const was = this.agent(id);
+      const changed = Object.keys(next).filter(k => JSON.stringify(next[k]) !== JSON.stringify(was[k]));
+      if (changed.length) {
+        this.store.put('agent', id, { ...was, ...next }, this.now());
+        this.log(OWNER, 'agent.changed', id, { changed });
+      }
+      const agent = this.agent(id);
       if (status === 'suspended' && agent.status !== 'suspended') {
         this.store.put('agent', id, { ...agent, status }, this.now());
         this.log(OWNER, 'agent.changed', id, { status });
@@ -312,6 +342,47 @@ export class Harness {
       const moved = this.seatTeam();
       return { ...this.agent(id), ...moved };
     });
+  }
+
+  /** Invites an outside agent that connects by itself: adds it if it isn't there yet, and makes it a key of
+      its own. Only the key's hash is kept, so the key can be shown once. Inviting it again gives it a new
+      key, and the old one stops working. */
+  inviteAgent(actor, id, { model } = {}) {
+    this.requireOwner(actor);
+    return this.store.tx(() => {
+      const had = this.agent(id);
+      const added = had ? null : this.addAgent(OWNER, id, { model, outside: { how: 'remote' } });
+      if (had) {
+        need(had.status !== 'suspended', `Agent "${id}" is suspended. Let it take part again first: harness agent activate ${id}`, 'conflict');
+        this.setAgent(OWNER, id, { ...(model ? { model } : {}), ...(had.outside && had.outside.how === 'remote' ? {} : { outside: { how: 'remote' } }) });
+      }
+      const again = !!this.store.get('key', id);
+      const { key, hash } = newKey();
+      this.store.put('key', id, { agent: id, hash, madeAt: this.now() }, this.now());
+      this.log(OWNER, 'agent.invited', id, { again });
+      return { ...this.agent(id), key, again, ...(added && added.left ? { left: added.left } : {}) };
+    });
+  }
+
+  /** The agent a key belongs to, or null. */
+  agentByKey(key) {
+    if (!looksLikeKey(key)) return null;
+    const hash = hashOf(key);
+    const found = this.store.all('key').find(k => k.hash === hash);
+    return found ? this.agent(found.agent) : null;
+  }
+
+  /** The agents that have a key, in the order they were added. */
+  invited() {
+    const keys = new Set(this.store.all('key').map(k => k.agent));
+    return this.agents().filter(a => keys.has(a.id));
+  }
+
+  /** An agent used one of its tools just now. Kept to the minute. */
+  seen(id) {
+    const agent = this.agent(id);
+    if (!agent || (agent.seenAt && Date.parse(this.now()) - Date.parse(agent.seenAt) < 60000)) return;
+    this.store.put('agent', id, { ...agent, seenAt: this.now() }, this.now());
   }
 
   requireOwner(actor, message) {
@@ -361,10 +432,11 @@ export class Harness {
 
   /* ---- overview ---- */
 
-  /** Applies what the clock decides: tests past their days end undecided, and weeks whose data is in are
-      judged for organic growth. Called before every overview. */
+  /** Applies what the clock decides: tests past their days end undecided, weeks whose data is in are judged
+      for organic growth, and meetings go on without an outside agent that stayed away too long. Called
+      before every overview. */
   tick() {
-    return this.store.tx(() => ({ expired: this.experiments.expire(), growth: this.growth.check() }));
+    return this.store.tx(() => ({ expired: this.experiments.expire(), growth: this.growth.check(), excused: this.meeting.goOn() }));
   }
 
   /** The UI kits that bind pages for a PvE (or the business), how to build from them, and, to draft or
@@ -420,7 +492,10 @@ export class Harness {
         ...base,
         approvals: this.approvals.list({ status: 'pending' }).map(a => ({ id: a.id, type: a.type, subject: a.subject, summary: a.summary, requestedBy: a.requestedBy, reasons: a.reasons })),
         team: this.autonomy.team(),
-        agents: this.agents().map(a => (a.status === 'active' ? { ...this.autonomy.level(a.id), status: a.status } : { agent: a.id, status: a.status })),
+        agents: this.agents().map(a => ({
+          ...(a.status === 'active' ? this.autonomy.level(a.id) : { agent: a.id }), status: a.status,
+          ...(a.name ? { name: a.name } : {}), ...(a.outside ? { outside: a.outside.how } : {}), ...(a.seenAt ? { seenAt: a.seenAt } : {}),
+        })),
         meetings,
         toTry: this.made.list({ status: 'trying' }).map(m => ({ made: m.id, title: m.title, measure: m.sheet.measure, next: `When you have tried it: harness made tried ${m.id} --before <number> --after <number>` })),
         toScore: this.meeting.toScore()

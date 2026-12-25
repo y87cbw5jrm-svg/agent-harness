@@ -16,6 +16,8 @@ export function button(act, label, { id = '', kind = '', off = false, pic = '', 
   const extra = Object.entries({ id, ...data }).filter(([, v]) => v !== '').map(([k, v]) => ` data-${k}="${esc(v)}"`).join('');
   return raw(`<button type="button" id="b-${esc([act, id, data.tab, data.day, data.n].filter(x => x !== undefined && x !== '').join('-'))}"${kind ? ` class="${kind}"` : ''} data-act="${act}"${extra}${says ? ` aria-label="${esc(says)}"` : ''}${off ? ' disabled' : ''}>${pic ? icon(pic) : ''}${esc(label)}</button>`);
 }
+/** A link to another site that looks like a button. The viewer opens it outside the page. */
+export const outward = (href, label, kind = '') => html`<a class="btn ${kind}" href="${href}" rel="noopener noreferrer">${raw(icon('out'))}${label}</a>`;
 /** An icon on its colour. Colours have one meaning: what you do, what the team does, real people, a result,
     and each of the three ways on the leverage map. */
 export const tile = (pic, tone = '', done = false) => html`<span class="tile ${tone}">${raw(icon(pic))}${done ? html`<span class="tick">${raw(icon('check'))}</span>` : ''}</span>`;

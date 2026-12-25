@@ -7,13 +7,14 @@
 import { OWNER } from '../src/harness.js';
 import { plural, and } from '../src/util.js';
 import { LIBRARY, ONE_PART } from '../src/workflow.js';
-import { appState, checkDraft, nextStep, todo, questionsAhead, NAMES } from './agents.js';
-import { crew, face, icon, me } from './art.js';
-import { html, raw, button, tile, row, list, pill, fold, line, area, choice, tickbox } from './html.js';
+import { appState, checkDraft, nextStep, todo, questionsAhead, NAMES, STAGE_STEP } from './agents.js';
+import { crew, face, icon, looks, me } from './art.js';
+import { html, raw, button, outward, tile, row, list, pill, fold, line, area, choice, tickbox } from './html.js';
 import { change, costsNothing, sheetCard, sheetFields } from './map.js';
+import { APPS, called, opensAt, placeOf } from './outside.js';
 import {
-  againText, amount, cap, currencyOf, dayText, detailsView, flowView, freedomText, growthViews, habit, localDay, madeList, madeView, meetingView, nameOf, onDay, openTasks, plain, planView,
-  settled, sheetParts, sizeText, standsNow, stepPic, stepsNow, stepView, story, testView, thinkingView, thinView, tidy, todoView, whenText,
+  againText, amount, cap, currencyOf, dayText, detailsView, flowView, freedomText, growthViews, guestsView, habit, localDay, madeList, madeView, meetingView, nameOf, onDay, openTasks, plain, planView,
+  refusalText, roomText, settled, sheetParts, sizeText, standsNow, stepPic, stepsNow, stepView, story, testView, thinkingView, thinView, tidy, todoView, waitText, whenText,
 } from './words.js';
 import { dayForm, filledDays, openDays, sourcesView, typesIn, lateFiles } from './numbers.js';
 
@@ -35,7 +36,7 @@ const TURN = { you: 'Your turn', live: 'Running', paused: 'Paused' };
 export function homeList(items, state) {
   const late = ['slow', 'error'].includes(state) ? html`<p class="small mut">This list may be out of date: your saved businesses can’t be reached right now.</p>` : '';
   /* While the plan is being made there is no team yet, and what an earlier version saved doesn't say. */
-  const top = b => (TURN[b.turn] || b.team ? html`<div class="top">${TURN[b.turn] ? pill(TURN[b.turn], b.turn) : html`<span></span>`}${b.team ? raw(crew(NAMES.slice(0, b.team), '', 5)) : ''}</div>` : '');
+  const top = b => (TURN[b.turn] || b.team ? html`<div class="top">${TURN[b.turn] ? pill(TURN[b.turn], b.turn) : html`<span></span>`}${b.team ? raw(crew([...NAMES.slice(0, b.team - b.guests), ...Array.from({ length: b.guests }, (_, guest) => ({ guest }))], '', 5)) : ''}</div>` : '');
   return html`${late}${items.map(b => html`<article class="card biz-card">${top(b)}
     <div><h3>${b.name || 'A business'}</h3><p>${b.stage}</p></div>
     ${b.profit ? html`<p class="fig"><b>${b.profit}</b> profit in 4 weeks</p>` : ''}
@@ -160,7 +161,7 @@ export function flowStrip(h, ui) {
   const long = stations.length > 5;
   return html`<div class="wrap over"><p>${h.workflow.get().name}</p>${long && !ui.phone ? html`${button('flow-back', '', { pic: 'back', kind: 'round', says: 'Look at earlier steps' })}${button('flow-on', '', { pic: 'back', kind: 'round flip', says: 'Look at later steps' })}` : ''}${changeSteps('flow', 'link')}</div>
     <ol class="flow ${long ? 'long' : ''}" id="line" style="--at:${at};--n:${Math.max(stations.length, 5)}" aria-label="Where this business is">${stations.map((s, i) => html`<li class="${s.state}" ${raw(s.state === 'now' ? 'aria-current="step"' : '')}>${i ? wire(i, s.state) : ''}
-    ${s.state === 'now' ? raw(crew(h.activeAgents().map(a => a.id), mood)) : ''}${s.to ? html`<button type="button" class="node" id="b-flow-${s.id}" data-act="see" data-tab="${s.to[0]}" data-id="${s.to[1] || ''}">${inside(s)}</button>` : html`<div class="node">${inside(s)}</div>`}</li>`)}<li class="into ${at < 3 || long ? 'straight' : ''}" aria-hidden="true"></li></ol>`;
+    ${s.state === 'now' ? raw(crew(looks(h), mood)) : ''}${s.to ? html`<button type="button" class="node" id="b-flow-${s.id}" data-act="see" data-tab="${s.to[0]}" data-id="${s.to[1] || ''}">${inside(s)}</button>` : html`<div class="node">${inside(s)}</div>`}</li>`)}<li class="into ${at < 3 || long ? 'straight' : ''}" aria-hidden="true"></li></ol>`;
 }
 /** The line from the station before: down to every second one, and up again. */
 const wire = (i, state) => raw(`<svg class="wire ${i % 2 ? 'down' : 'up'} ${state === 'next' ? 'later' : ''}" viewBox="0 0 40 32" aria-hidden="true"><path d="${i % 2 ? 'M0 0h9a11 11 0 0 1 11 11v10a11 11 0 0 0 11 11h9' : 'M0 32h9a11 11 0 0 0 11-11v-10a11 11 0 0 1 11-11h9'}"/><circle cx="0" cy="${i % 2 ? 0 : 32}" r="4"/><circle cx="40" cy="${i % 2 ? 32 : 0}" r="4"/></svg>`);
@@ -182,9 +183,26 @@ function goCard(h, ui, next) {
     return html`<section class="card you"><h2>The team stopped halfway</h2><p>${ui.problem}</p>${ui.denied ? '' : row(button('go', 'Try again', { kind: 'primary', pic: 'again', off: !ui.claude }))}
       <p class="small mut">What was done is saved.</p></section>`;
   }
+  const n = questionsAhead(h);
   return html`<section class="card you"><h2>The team can go on</h2><p>Next: ${lowFirst(s.title)}.</p>
     ${row(button('go', 'Let the team go on', { kind: 'primary', pic: 'play', off: !ui.claude }))}
-    <p class="small mut">About ${questionsAhead(h)} questions to Claude, on your own usage. It works by itself until it needs you.</p></section>`;
+    <p class="small mut">${n ? `About ${n} questions to Claude, on your own usage. ` : ''}It works by itself until it needs you.</p></section>`;
+}
+
+/** What an agent in another app is asked now: the owner copies the question, pastes it there and brings the
+    answer back. ui.passed is the question that was copied, ui.refused the answer that couldn't be used. */
+function passCard(h, ui, x) {
+  const v = todoView(h, x), a = h.agent(x.agent), name = called(h, x.agent), place = placeOf(a), link = opensAt(a);
+  const id = `${x.round}:${x.agent}:${x.stage}`;
+  const copied = ui.passed === id, no = ui.refused && ui.refused.id === id ? ui.refused : null;
+  const step = (n, body) => html`<li><span class="letter ${n === (copied ? 2 : 1) ? 'new' : ''}">${n}</span><div>${body}</div></li>`;
+  return html`<section class="card you pass" id="at-${x.agent}"><div class="head">${raw(face(looks(h, [a])[0]))}<div><h2>${v.title}</h2><p>${v.text}</p></div></div>
+    ${stages(stepView(h, { kind: STAGE_STEP[x.stage], round: x.round }))}
+    ${no ? html`<div role="alert" class="apart"><h4>The team can’t use this answer yet</h4><p>${refusalText(h, no.reason)}</p><p>Tell ${name} what is wrong, and paste its new answer below.</p></div>` : ''}
+    <ol class="do">${step(1, no ? button('copy-again', `Copy what to tell ${name}`, { id, pic: 'copy', kind: copied ? '' : 'primary' }) : button('copy-question', copied ? 'Copy the question again' : 'Copy the question', { id, pic: 'copy', kind: copied ? '' : 'primary' }))}
+      ${step(2, html`<p>Paste it in ${place || `the app where ${name} lives`} and send it.</p>${link ? row(outward(link, `Open ${place}`, copied ? 'primary' : '')) : ''}`)}
+      ${step(3, html`${area(`pass-${id}`, 'Paste the whole answer here', '', { rows: 3 })}${row(button('hand-in', 'Hand it in', { id, pic: 'check', kind: copied ? 'primary' : '' }))}`)}</ol>
+    <div class="skip">${button('go-without', `Go on without ${name}`, { id, kind: 'link' })}<p class="small mut">It takes part again in the next meeting.</p></div></section>`;
 }
 
 const versions = t => html`<div class="versions">${t.versions.map((v, i) => html`<div class="version"><p class="role">${letter(v.id, i)}<span>${v.role}</span></p><h4>${v.name}</h4><p>${v.description}</p>
@@ -349,6 +367,7 @@ function todoCard(h, ui, x) {
   if (x.kind === 'made') return madeCard(h, ui, x);
   if (x.kind === 'pitstop') return pitStopCard(h, ui, x);
   if (x.kind === 'try') return tryCard(h, ui, x);
+  if (x.kind === 'outside') return passCard(h, ui, x);
   const v = todoView(h, x);
   const actions = {
     after: () => html`<p class="small mut">Whoever built it can do that. Give them the instructions.</p>${row(button('shown', 'Done', { id: x.id, kind: 'primary', pic: 'check' }), button('copy-after', 'Copy the instructions', { id: x.id, pic: 'copy' }))}`,
@@ -366,7 +385,7 @@ function todoCard(h, ui, x) {
     task: () => html`<ul class="tasks"><li><label><input type="checkbox" id="task-${x.id}" data-task="${x.id}"><span><b>Done</b></span></label></li></ul>`,
   }[x.kind];
   /* A win is worth a moment. */
-  return html`<section class="card you">${x.won ? html`<div class="glow cheer">${raw(crew(h.activeAgents().slice(0, 5).map(a => a.id), 'happy'))}</div>` : ''}<h2>${v.title}</h2>${v.text ? html`<p>${v.text}</p>` : ''}${list(v.points)}${actions ? actions() : ''}</section>`;
+  return html`<section class="card you">${x.won ? html`<div class="glow cheer">${raw(crew(looks(h).slice(0, 5), 'happy'))}</div>` : ''}<h2>${v.title}</h2>${v.text ? html`<p>${v.text}</p>` : ''}${list(v.points)}${actions ? actions() : ''}</section>`;
 }
 
 /** The profit over four weeks, from the numbers that came in. '' while nobody brings the money in. */
@@ -546,7 +565,46 @@ function meetingCard(h, ui, id, first) {
       ${x.votes == null || !m.votes ? '' : html`<span class="score"><i style="width:${(x.votes / most) * 100}%"></i><span>${plural(x.votes, 'vote')}</span></span>`}</li>`)}</ul>` : ''}
     ${m.chances.length ? html`<h3>What they expect</h3><p class="small mut">${m.chanceOf}, on a line from 0 to 100. Each dot is one agent, before they talked${m.chances.some(c => c.after != null) ? '; the mark is what they settled on after' : ''}.</p>
       ${m.chances.map(c => html`<div class="chance"><p><b>${c.title}</b>: ${c.before.low === c.before.high ? c.before.low : `${c.before.low} to ${c.before.high}`} in 100${c.after == null ? '' : `, then ${c.after}`}</p>${strip(c)}${fold(ui, `why-${id}-${m.chances.indexOf(c)}`, 'Why they think so', list(c.reasons))}</div>`)}` : ''}
-    ${m.said.length ? html`<h3>What they said</h3>${list(m.said)}` : ''}${m.outcome ? html`<p><b>${m.outcome}</b></p>` : ''}`, { open: first, cls: 'card' })}</div>`;
+    ${m.said.length ? html`<h3>What they said</h3>${list(m.said)}` : ''}${m.outcome ? html`<p><b>${m.outcome}</b></p>` : ''}
+    ${m.without.length ? html`<p class="small mut">The team went on without ${and(m.without)}.</p>` : ''}`, { open: first, cls: 'card' })}</div>`;
+}
+
+/* ---------- agents from outside ---------- */
+
+/* The two ways an agent from outside takes part here. The first is the owner's work, the second the team's. */
+const WAYS_IN = [
+  ['hand', 'pass', 'you', 'You pass its questions on', 'It lives in another app, like ChatGPT or Gemini. In a meeting you copy three questions to it, and paste its answers here.'],
+  ['instructions', 'plug', 'team', 'It works here by itself', 'You paste the instructions it was made with. It runs on your Claude, like the others.'],
+];
+
+/** An agent from outside, to add or to change: how it takes part first, and then what that needs. id: 'new', or
+    the agent that is changed. */
+function guestForm(h, ui, id, how) {
+  const a = id === 'new' ? null : h.agent(id), was = a ? a.outside : {};
+  const f = k => `out-${id}-${k}`;
+  const room = a ? '' : roomText(h);
+  const about = {
+    hand: () => html`${line(f('name'), 'What is it called?', a ? called(h, id) : '', 'Max')}
+      ${choice(f('app'), 'Where does it live?', a && was.how === 'hand' ? was.app || '' : APPS[0][0], [...APPS.map(([name]) => [name, name === 'Claude' ? 'Claude, in a chat or project of your own' : name]), ['', 'Another app']])}
+      ${line(f('link'), 'Its own link, if it has one', was.link || '', 'https://chatgpt.com/g/…', 'url')}
+      <p class="small mut">Its questions hold your plan, your numbers and what the team made. The company behind that app gets to see them.</p>`,
+    instructions: () => html`${line(f('name'), 'What is it called?', a ? called(h, id) : '', 'Max')}
+      ${area(f('text'), 'Its instructions', was.instructions || '', { rows: 6, place: 'You are a sales coach. You look at every plan through the eyes of someone who has to pay for it.' })}
+      <p class="small mut">The text it was made with, for example as a custom GPT or a Gem. Read it first, because the agent follows it in every meeting. It has at most 8,000 characters.</p>`,
+  }[how];
+  return html`<div class="either" role="group" aria-label="How does it take part?">${WAYS_IN.map(([key, pic, tone, title, text]) => html`<button type="button" id="b-ask-outside:${id}:${key}" data-act="ask" data-id="outside:${id}:${key}" aria-pressed="${String(how === key)}">${tile(pic, tone, how === key)}<span class="about"><b>${title}</b><span>${text}</span></span></button>`)}</div>
+    ${about ? html`<div class="write">${about()}</div>${room ? html`<p>${room}</p>` : ''}${row(button('save-guest', a ? 'Save it' : 'Add it to the team', { id, n: how, kind: 'primary', pic: 'check' }), button('never-mind', 'Never mind'))}` : row(button('never-mind', 'Never mind'))}`;
+}
+
+/** The agents from outside, and the form to add one, where the owner asked for it. */
+function guestsPart(h, ui) {
+  const [what, id, how = ''] = ui.asking.split(':');
+  const asked = what === 'outside' ? id : '';
+  const guests = guestsView(h);
+  return html`${asked === 'new' ? html`<section class="card you" id="add-guest"><h2>Add an agent from outside</h2><p>It follows the same rules and gets the same votes as the others. The team weighs what it says, and never takes orders from it.</p>${guestForm(h, ui, 'new', how)}</section>` : ''}
+    ${guests.length ? html`<section class="card"><h2>From outside</h2><ul class="guests">${guests.map(g => html`<li id="at-${g.id}"><div class="head">${raw(face(looks(h, [h.agent(g.id)])[0]))}<div><div class="named"><h3>${g.name}</h3>${pill(g.state, g.tone)}</div><p>${g.text}</p>${g.record ? html`<p class="small mut">${g.record}</p>` : ''}</div></div>
+      ${asked === g.id ? guestForm(h, ui, g.id, how) : row(...(g.asked ? [button('see', 'See its question', { tab: 'today', id: g.id, kind: 'primary' })] : []), button('change-guest', 'Change', { id: g.id, says: `Change ${g.name}` }),
+    g.off ? button('guest-back', 'Bring it back', { id: g.id, says: `Bring ${g.name} back` }) : button('guest-off', 'Take it off the team', { id: g.id, says: `Take ${g.name} off the team` }))}</li>`)}</ul></section>` : ''}`;
 }
 
 /** One thing the team made, to read, copy, change or put aside. */
@@ -568,11 +626,13 @@ function madeFold(h, ui, id) {
 
 function fullLog(h, ui) {
   if (!ui.opened.log) return '';
-  return html`<div class="scroll"><table class="log"><thead><tr><th>When</th><th>Who</th><th>What</th><th>About</th></tr></thead><tbody>${h.store.events({ limit: 1000 }).map(e => html`<tr><td>${new Date(e.at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}</td><td>${e.actor === OWNER ? 'you' : e.actor}</td><td>${e.type.replace('.', ' ').replace(/_/g, ' ')}</td><td>${e.subject}</td></tr>`)}</tbody></table></div>`;
+  const who = id => (id === OWNER ? 'you' : (h.agent(id) || {}).name || id);
+  return html`<div class="scroll"><table class="log"><thead><tr><th>When</th><th>Who</th><th>What</th><th>About</th></tr></thead><tbody>${h.store.events({ limit: 1000 }).map(e => html`<tr><td>${new Date(e.at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}</td><td>${who(e.actor)}</td><td>${e.type.replace('.', ' ').replace(/_/g, ' ')}</td><td>${who(e.subject)}</td></tr>`)}</tbody></table></div>`;
 }
 
 export function teamView(h, ui) {
-  const agents = h.activeAgents().map(a => a.id);
+  const agents = h.activeAgents(), faces = looks(h), waits = waitText(h);
+  const tags = new Map(guestsView(h).map(g => [g.id, g.tag]));
   const t = h.autonomy.team(), p = h.policy();
   const next = p.levels.find(l => l.level === t.earned + 1);
   const rounds = h.meeting.all().map(r => r.id).reverse();
@@ -580,10 +640,11 @@ export function teamView(h, ui) {
   const mood = ui.busy && ui.busy.kind === 'run' ? 'busy' : h.stopped() ? 'asleep' : '';
   const made = madeList(h, { all: ui.more.made });
   const tests = h.workflow.has('test');
-  return html`<section class="card us"><div><h2>${agents.length ? plural(agents.length, 'agent') : 'The team'}</h2><p>${sizeText(h)}</p>
+  return html`<section class="card us"><div><h2>${agents.length ? plural(agents.length, 'agent') : 'The team'}</h2><p>${sizeText(h)}${waits ? ` ${waits}` : ''}</p>
       <p class="mut small">Nobody is in charge. They decide everything together, and nobody sees who said what.</p></div>
-    ${agents.length ? html`<ul class="faces ${mood}">${agents.map((id, i) => html`<li>${raw(face(id, i, agents.length))}<span>${cap(id)}</span></li>`)}</ul>` : ''}</section>
-    <div class="two"><div class="main"><section class="card"><h2>The steps they take</h2>
+    <div>${agents.length ? html`<ul class="faces ${mood}">${agents.map((a, i) => html`<li>${raw(face(faces[i], i, agents.length))}<span>${called(h, a.id)}</span>${tags.has(a.id) ? html`<span class="tag">${tags.get(a.id)}</span>` : ''}</li>`)}</ul>` : ''}
+      ${ui.asking.startsWith('outside:new') ? '' : row(button('ask', 'Add an agent from outside', { id: 'outside:new', pic: 'plus' }))}</div></section>
+    <div class="two"><div class="main">${guestsPart(h, ui)}<section class="card"><h2>The steps they take</h2>
         <ol class="steps">${stepsNow(h).map(s => html`<li>${stepTile(s)}<span class="about"><b>${s.name}</b>${s.type === 'make' ? html`<span class="tag">${habit(s, tests)}</span>` : ''}</span>${pill(s.label, s.tone)}</li>`)}</ol>${row(changeSteps('team'))}</section>
       ${made.ids.length ? html`<h2>What they made</h2>${made.ids.map(id => madeFold(h, ui, id))}
         ${made.earlier ? button('more', ui.more.made ? 'Show less' : `Show ${plural(made.earlier, 'earlier one')}`, { id: 'made', kind: 'link' }) : ''}` : ''}
@@ -709,7 +770,7 @@ export const tabBar = (tab, n) => TABS.map(([id, label]) => html`<button type="b
 /* How a business goes, for someone who starts one: the same stations as in its flow. */
 const HOW = [
   ['plan', 'you', 'You', 'Make a plan with Claude', 'The problem you solve, what customers want, what must never go wrong and what it may cost.'],
-  ['meet', 'team', 'The team', 'Decides what to try', 'The agents hold meetings: each proposes something, they vote, and they go ahead with the best chance. A bigger budget gets a bigger team.'],
+  ['meet', 'team', 'The team', 'Decides what to try', 'The agents hold meetings: each proposes something, they vote, and they go ahead with the best chance. A bigger budget gets a bigger team, and you can add agents of your own.'],
   ['yes', 'you', 'You', 'Say yes before anything starts', 'You get instructions for building it, for yourself, for someone you know or for Claude in a new chat.'],
   ['people', 'live', 'Real people', 'Try the versions', 'At the end of each day you fill in how many came, how many paid, and how much.'],
   ['win', 'good', 'The numbers', 'Decide which one wins', 'What really works stays, and profit counts most. Then the team picks the next thing to try.'],

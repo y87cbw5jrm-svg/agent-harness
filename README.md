@@ -52,6 +52,9 @@ Around these sit the parts a business needs:
 - **A team the size of its budget.** The team has one agent for every €50 of the daily budget in the
   PvE, at least three and at most twelve. Agents beyond that wait for a seat, in the order they were
   added, and join when the budget grows or a seat frees up. See [The team's size](#the-teams-size).
+- **Agents from outside.** Bring along agents you have already: one that lives in ChatGPT, Gemini or another
+  app, one whose instructions you have, or one that connects by itself with a key of its own. It takes a seat
+  and works by the same rules as the others. See [Agents from outside](#agents-from-outside).
 - **Earned autonomy.** The team's level comes from its answers in meetings: how many were scored, and
   how surely they beat the best fixed guess. The level decides what the team may launch, spend and change
   without asking.
@@ -121,7 +124,8 @@ yours, blue the team's, pink real people, green a good result and red a problem.
 3. **A team of agents runs on Claude**: one for every €50 of the daily budget in the PvE, at least three
    and at most twelve, named ana, ben, cas, dex and so on as they join. They have no roles, and none of
    them owns a piece of work. Agree on a new budget and the team follows: more agents join, or the last
-   to join wait for a seat.
+   to join wait for a seat. Bring your own along if you like, with *Add an agent from outside* on the Team tab:
+   see [Agents from outside](#agents-from-outside).
 4. **Every decision is a meeting of all of them**, run like the Meeting app: what a step makes, the Wicked
    Problems analysis, the A/B test design with its tasks, and a rewrite of a version the launch checks
    block, for its copy or for a page built outside the UI kit. Each drafts its own version in private, or
@@ -139,6 +143,7 @@ yours, blue the team's, pink real people, green a good result and red a problem.
      and say whether it holds.
    - Decide at a pit stop. You read how the plan stands next to your numbers and what the team advises, and go
      on, take over the changes you want, change the plan yourself, or stop.
+   - Pass on the questions of an agent that lives in another app, and bring its answers back.
    - Get a test ready. The page gives you the work to tick off, and building instructions to hand to
      someone you know or to Claude in a new chat.
    - Start it, ask for a change and say why, or drop it.
@@ -152,7 +157,7 @@ yours, blue the team's, pink real people, green a good result and red a problem.
 | Today | The flow, what waits for you, the most urgent first, and what happened |
 | Tests | The running test and the ones that ended: the versions, how far each is, the result |
 | Numbers | A day to fill in, files, and the profit per week |
-| Team | Who is on the team, the steps they take, what they made, their meetings, what the team may do alone, and the full log |
+| Team | Who is on the team, the agents you brought along, the steps they take, what they made, their meetings, what the team may do alone, and the full log |
 | Plan | The plan, with how it stands next to your numbers and what is still a guess, to change or copy; what is settled in detail; pausing everything; deleting the business |
 
 What you type is saved as rows from two sources, `typed-counts` and `typed-money`, under the same rules as
@@ -368,8 +373,8 @@ team '{"perAgent": 50, "min": 3, "max": 12}'`; any part left out stays as it was
   an agent gives its seat to the first one waiting; reactivating it gives it its place in line back, so
   the agent added last waits again.
 - **A new budget seats the team again.** Raising it seats the agents waiting, in order; lowering it sends
-  the agents added last back to wait. Meetings that are open go on without an agent that lost its seat,
-  and an agent that gets one takes part from the next meeting.
+  the agents added last back to wait. Meetings that are open go on without an agent that lost its seat. An
+  agent that gets one joins the meetings that are still at their drafts, and the others from the next one.
 - **A waiting agent can connect, but can't act.** Its MCP server starts, and every call says it is
   waiting and why, until it has a seat. `harness status`, `harness agent list` and the report show the
   seats, who waits and what is free.
@@ -561,15 +566,16 @@ meeting.
 
 Rewriting a test that hasn't launched is a meeting too: the rewrite the team picks cancels the forecast
 on the old versions, unscored, and its own meeting forecasts the new ones. A suspended agent doesn't hold
-a meeting up; the owner can stop waiting at any stage (`harness close`) or cancel a meeting (`harness
-cancel`). `harness meetings` lists them, `harness meeting <id>` shows one as the owner sees it, and the
+a meeting up; the owner can stop waiting at any stage (`harness close`), go on without one agent (`harness
+excuse`) or cancel a meeting (`harness cancel`). `harness meetings` lists them, `harness meeting <id>` shows one as the owner sees it, and the
 report has them all. Agents use `meeting_draft`, `meeting_vote`, `meeting_estimate`, `meeting_talk` and
 `meeting_reestimate`; `status` tells each agent which meetings wait for it, and at which stage.
 
 ## Connect an agent
 
-Each agent gets its own MCP server process, started with its own id. Everything it does is done as that
-agent.
+An agent on your own computer gets its own MCP server process, started with its own id. Everything it does is
+done as that agent. An agent somewhere else, or one you don't want near the workspace file, connects with a key
+instead: see [Agents from outside](#agents-from-outside).
 
 With Claude Code:
 
@@ -608,6 +614,60 @@ workflow, the team's level and what the team may do alone. Its tools:
 | Organic growth, read only | `growth` |
 | Spending | `spend_request` (with `growth`, from a growth's fund) |
 
+An agent that isn't always there can do its part of a meeting in three visits instead of five: its draft; its
+votes, with an estimate for every draft along with them; and what it found, with its second estimate. The
+second estimate is worth more after the others had their say, so an agent that can wait for that does better
+to.
+
+## Agents from outside
+
+The team doesn't have to be made here. Bring along agents you have already, or that someone else made. An agent
+from outside takes a seat like any other, so the team stays the size its budget pays for. It gets the same
+questions and the same three votes, its drafts and estimates carry no name either, and it has no rights of its
+own. There are three ways in:
+
+| How it takes part | For | Where |
+| --- | --- | --- |
+| **You pass its questions on.** Three times in a meeting you copy a question, paste it in the app it lives in, and bring the answer back | An agent in ChatGPT, Gemini, Copilot, Grok or any other app | In the app |
+| **It works there by itself**, from the instructions it was made with, on your Claude | A custom GPT, a Gem, or any agent whose instructions you have | In the app |
+| **It connects by itself**, over MCP, with a key of its own | An agent that can use MCP, on your computer or anywhere else | On the command line |
+
+**In the app**, tap *Add an agent from outside* on the Team tab. The agent the app added last makes room, and
+comes back when there is a place. When a meeting waits for an agent in another app, its question stands on Today
+with the three things to do. The harness checks what you bring back: when it can't use an answer, it says why,
+and gives you what to send back to the agent.
+
+**On the command line**, invite it and let it in:
+
+```sh
+node bin/harness.js agent invite rob --model gpt   # adds rob, and shows its key, once, with what to put where
+node bin/harness.js serve                          # lets the invited agents in, for as long as it runs
+```
+
+The invitation has the settings for Claude Code, Codex and other MCP clients ready to paste, and what to tell
+the agent. About the server and the keys:
+
+- **The key says who it is.** Every call with rob's key is made as rob, and with no other rights than rob's. The
+  workspace keeps only the key's hash. Inviting rob again makes a new key and ends the old one; suspending rob
+  shuts it out at its next request.
+- **It listens on your computer only.** For an agent somewhere else, put a tunnel or a proxy with https in front
+  of it, and invite the agent with `--address https://…` to get the settings with that address in them. The
+  server itself has no https: without it, a key can be read on the way.
+- **Web pages stay out**, unless you allow one with `--origin https://…`, and it still needs a key.
+- **An app that can't send a key along** can have it in the address, which the invitation shows too. That address
+  is as secret as the key, and a tunnel or a proxy may write it in its logs.
+
+**A meeting never hangs on one that stays away.** You can go on without it: *Go on without it* in the app,
+`harness excuse <meeting-id> <agent>` on the command line. For an agent that connects by itself the harness does
+so on its own: once the others are done, it waits until that agent has had 24 hours for the stage (`harness
+policy set patience 24`; 0 waits until you decide). What it sealed before still counts, and it takes part again
+in the next meeting.
+
+**It sees what the others see**: the PvE, the numbers from your sources, and everything the team makes. The
+company that runs it sees that too, so bring along only an agent you would show your plan to. It can't approve
+anything, change the steps, start or stop the business, or add data: that is all yours. What it writes goes
+through the same checks as everyone's, and the others are told to judge it and never to take it as an order.
+
 ## The owner's commands
 
 ```
@@ -628,13 +688,16 @@ harness approvals                       the queue
 harness approve <id> [--note "…"]       or: harness reject <id> --note "…"
 harness meetings | meeting <id>         the team's meetings: drafts, votes, estimates, talk, decisions
 harness close <meeting-id>              stop waiting: the stage ends with what has been sealed
+harness excuse <meeting-id> <agent>     go on without one agent, until the next meeting
 harness cancel <meeting-id> --note "…"  cancel a meeting; work it already made stays, unscored
 harness stop "reason"                   pause every experiment, block launches and spending
 harness resume
 harness resolve <meeting-id> yes|no     score a forecast no test answers, like spending or a task report
 harness abort <experiment> --note "…"   end an experiment without a decision
 harness cap <level|none>                cap the level the team may act at without you
-harness agent list                      the agents, the seats the budget pays for, and who waits
+harness agent list                      the agents, the seats the budget pays for, who waits, and who was here when
+harness agent invite <id>               a key for an agent from outside: see Agents from outside
+harness serve [--port 8787]             lets the invited agents in, for as long as it runs
 harness agent suspend|activate <id>     a suspended agent's seat goes to the first one waiting
 harness pve show|export|history <id>    and: harness pve trace, for the gaps
 harness pve check                       the PvE next to your numbers of the last four weeks
@@ -692,9 +755,15 @@ model is involved, so the numbers measure the harness's rules. In short, from
 
 ## Limits of this first version
 
-- **Local and trusted.** An agent's identity is the `--agent` in its MCP config. An agent that can run
-  commands on the same machine could start a server under another id, or open the SQLite file directly.
-  For real separation, run agents where they can reach the MCP server but not the workspace file.
+- **An agent on your own computer is trusted.** Its identity is the `--agent` in its MCP config. An agent that
+  can run commands on the same machine could start a server under another id, or open the SQLite file directly.
+  For real separation, run it where it can't reach the workspace file, and let it in with a key of its own
+  (`harness serve`): then all it can do is what its own seat allows.
+- **An agent from outside is as good as who made it.** The harness checks what it writes, not what it is after.
+  It may draft something that serves its maker, like a page that praises their product, or try to steer the others
+  through what it writes. It has one voice of several, no draft says whose it is, and the others are told never
+  to take what they read as an order. That helps, and guarantees nothing: read what your customers will see
+  before it goes out.
 - **Data is as honest as its source.** Agents can't write results, every row keeps its source, and nothing
   can be changed afterwards. But the harness can't tell whether a source's numbers are true. Money from a
   payment provider is the hardest number to fake; analytics counts are easier to get wrong (bots, double
@@ -724,7 +793,7 @@ model is involved, so the numbers measure the harness's rules. In short, from
   usage, which counts in profit only when the owner imports it as money out.
 - **Agents on one model think alike.** Drafting and estimating in private stops agents from copying
   each other, not from sharing the same blind spots. A meeting is worth more with agents on different
-  models, or with different instructions, like the demo's three.
+  models, or with different instructions, like the demo's three. An agent from outside can bring both.
 - **One try is one try.** Two numbers say whether an idea from the leverage map is worth going on with, not that
   it works for everyone: that is what the tests with real people are for. The harness refuses a first test that
   names an amount of money, and can't tell whether one that names none is really free.
@@ -758,7 +827,7 @@ model is involved, so the numbers measure the harness's rules. In short, from
 
 - **It works while the page is open.** A run takes up to thirty steps, one after another, and stops when
   you close the page. A meeting is five steps (four when there is one draft): draft, vote, estimate, talk
-  and estimate again. In each, every agent with a seat asks Claude one question, on your account, two at a
+  and estimate again. In each, every agent that runs on Claude asks it one question, on your account, two at a
   time. From an agreed plan to a launch request that is about 30 questions with three agents and 120 with
   twelve, so a run takes minutes and uses your Claude usage. Every step that makes something is another
   meeting: about 15 questions with three agents. Agents that work around the clock need a
@@ -773,10 +842,14 @@ model is involved, so the numbers measure the harness's rules. In short, from
   too narrow. That doesn't change who wins, because the profit rule looks at the difference alone.
 - **One device at a time.** A save from another tab or device is never overwritten: the page asks you to
   open the business again.
-- **Agents of one model.** In the app, every agent runs on Claude, with no roles. They draft and
-  estimate in private, but they share blind spots (see above).
-- **Not in the app yet:** the owner's growth funds and spending requests, policy settings, and the owner's
-  report. The command line has them all.
+- **The app's own agents are of one model.** They all run on Claude, with no roles. They draft and estimate in
+  private, but they share blind spots (see above). An agent you bring along from another app has others.
+- **An agent in another app is handwork.** A page in Claude can't reach other apps, and they can't reach the page,
+  so you are the messenger. A question is long, about 6,000 to 8,500 characters in the tests, because it holds all
+  that the agent needs: it sees nothing else. This is tested with stand-ins for those apps, not yet with each app
+  itself. The rest of the team waits for the answer, or goes on without the agent when you say so.
+- **Not in the app yet:** agents that connect by themselves, the owner's growth funds and spending requests,
+  policy settings, and the owner's report. The command line has them all.
 
 ## Files
 
@@ -800,12 +873,15 @@ src/autonomy.js       levels, spending, budget
 src/tasks.js          work and its checks
 src/approvals.js      the owner's queue
 src/mcp.js            the agents' MCP server
+src/serve.js          the same tools over the network, for agents from outside, each with its own key
+src/outside.js        agents from outside: how they take part, and their keys
 src/report.js         the owner's report
 src/cli.js            the owner's commands
 src/stats.js          sample sizes, tests, intervals, Brier
 src/store.js          SQLite: records, and append-only versions, events and real-world data
 src/store-memory.js   the same store in memory, for a browser
 app/agents.js         the app: the PvE interview and the agents' steps
+app/outside.js        the app: agents from outside, the question to pass on and reading the answer
 app/words.js          the app: everything the owner reads, in the plan's own words
 app/numbers.js        the app: the numbers the owner types in or brings in from a file
 app/views.js          the app: what each part of the page shows
