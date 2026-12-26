@@ -22,6 +22,8 @@ export const outward = (href, label, kind = '') => html`<a class="btn ${kind}" h
     and each of the three ways on the leverage map. */
 export const tile = (pic, tone = '', done = false) => html`<span class="tile ${tone}">${raw(icon(pic))}${done ? html`<span class="tick">${raw(icon('check'))}</span>` : ''}</span>`;
 export const row = (...buttons) => html`<div class="row">${buttons}</div>`;
+/** A short form in the place of the button that opened it. */
+export const askForm = (act, id, ...fields) => html`<div class="write">${fields}</div>${row(button(act, 'Save it', { id, kind: 'primary', pic: 'check' }), button('never-mind', 'Never mind'))}`;
 export const list = (points, cls = 'points') => (points && points.length ? html`<ul class="${cls}">${points.map(p => html`<li>${p}</li>`)}</ul>` : '');
 export const pill = (label, tone) => html`<span class="pill ${tone}">${label}</span>`;
 /** A part that folds away. It stays as the owner left it. */

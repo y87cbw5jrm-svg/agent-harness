@@ -20,6 +20,8 @@
    - paidTest: the first test ana makes for an idea from the leverage map costs money, so the harness
      refuses it and the app asks again.
    - paidIdeas: n: of the ideas for an owner without one, the first n have a test that costs money.
+   - lossModel: in the first business model ana makes, every customer costs more than they pay, so the harness
+     refuses it and the app asks again.
    - pit: what the team advises at a pit stop: go_on, unless it says change or stop.
    - loose: the plan and the advice of a pit stop as a model writes them when it doesn't look closely: wishes
      without an id or with one twice, "Go on" for go_on, a change without its wrapping, ids with "business:".
@@ -160,6 +162,14 @@ const PARTS = {
   'Where the business stands': 'People find the planner and start the free trial. Most of them still stop when it ends.',
   'What we made, next to the plan': 'The guided first week answers what people want most. Nobody has asked them yet whether they would miss it.',
   'How the team works': 'We were too sure about the last test, and we need longer than we thought to write a page.',
+  'What they get back': 'Two hours every week, and no more talk about dinner at five o’clock. Most would spend them with the children.',
+  'How it reaches them': 'Schools and sports clubs tell parents about it in the letter they send anyway. Parents try it on their phone and pay there.',
+  'How you stay in touch': 'A new plan every Sunday, and an answer the same day when they write.',
+  'What they pay for, and how': 'For every month that a new plan is there on Sunday. They pay less than one bag of forgotten groceries.',
+  'What it runs on': 'What families like to eat already, and recipes the owner may use. The planner itself is there.',
+  'What has to be done': 'The agents make the plans every week. The owner answers what people write, about two hours a week.',
+  'Who else does part of it': 'Schools and clubs tell parents. They get a page with quick dinners for evenings with practice. If they stop, parents still tell each other.',
+  'What it costs to run': 'A place for the website and the fee on each payment. No ads before families pay.',
 };
 
 /* What the team advises at a pit stop, and what becomes different in the plan. */
@@ -182,6 +192,23 @@ const sheetOf = me => (me === 'cas'
   ? { way: 'coordinate', uses: ['interest'], before: 'Everyone shops alone', after: 'One shop for the street', minutes: 90, measure: { what: 'trips to the shop in one week', better: 'less', least: 2, percent: false }, saves: { what: 'trips to the shop', use: 'An evening at home', amount: null, every: 'week', worth: null, source: '' }, costs: [] }
   : { way: 'inform', uses: ['knowledge', 'time'], before: 'A list in any order', after: 'One walk through the shop', minutes: 60, measure: { what: 'minutes in the shop for the same ten things', better: 'less', least: '15%' }, saves: { what: 'minutes in the shop', use: 'Eat with the children', amount: '15', every: 'week', worth: null, source: 'one trip the owner timed' }, costs: [{ what: 'A map of every shop', amount: null, every: 'month' }, { what: 'Someone who keeps the maps right', amount: 200, every: 'month' }] });
 
+/* The sums of a business model, by where the agent starts, so that no two are the same. The second is written
+   loosely: signs in the amounts, and the words people use for how often. */
+const pays = { what: 'Subscription', amount: 6, every: 'month', source: 'the plan' }, fee = { what: 'Fee on a payment', amount: 2, every: 'share', source: 'the price list of the bank' }, site = { what: 'A place for the website', amount: 10, every: 'month', source: 'the bill of last month' };
+const tell = { text: 'Schools put it in the letter they send to parents.', part: 'channels', find: 'Ask the head of one school this week.' }, ahead = { text: 'Families pay before their first plan is there.', part: 'income', find: 'Ask five families to pay for next month today.' };
+const MODELS = {
+  have: { title: 'A plan every Sunday', shape: 'direct', per: 'family', income: [pays], each: [fee], fixed: [site], hours: 2, must: [ahead, tell] },
+  people: { title: 'Dinner, decided for you', shape: 'People pay for what they get', per: 'one family', income: [{ ...pays, amount: '€6', every: 'monthly' }], each: [{ ...fee, amount: '2%', every: 'of what they pay' }, { what: 'Help by email', amount: 'unknown', every: 'a month', source: '' }], fixed: [{ ...site, amount: '€10', every: 'per month' }], hours: '3 hours', must: [ahead, { text: 'They still use it after two months', part: 'contact', find: 'Look who opens the plan on Sunday.' }] },
+  offer: { title: 'Shops pay for a place on the list', shape: 'sides', per: 'shop', income: [{ what: 'A place on the list', amount: 25, every: 'month', source: 'what a shop pays for the letter of the school' }], each: [fee], fixed: [site], hours: 4, must: [{ text: 'Shops pay to be on the list', part: 'income', find: 'Ask two shops for one month.' }, tell] },
+  money: { title: 'Free for nine in ten', shape: 'free', per: 'family that pays', income: [pays], each: [fee, { what: 'Families who use it for nothing', amount: 1, every: 'month', source: 'ten free families for each one that pays, at €0.10' }], fixed: [site], hours: 2, must: [ahead, { text: 'One in ten families pays', part: 'income', find: 'Count it among the first fifty.' }] },
+};
+/* It leaves out what the owner found out not to be true once the harness says so. */
+const modelFrom = (start, loss, t) => {
+  const { title, ...m } = MODELS[start], no = (/The owner found out that “([^”]+)” isn’t true\. Make/.exec(t) || [])[1];
+  if (no) m.must = [...m.must.filter(x => x.text !== no), { text: 'Clubs pay for all their families at once.', part: 'income', find: 'Ask the board of one club.' }];
+  return { start, ...m, ...(loss ? { each: [{ what: 'A cook', amount: 9, every: 'month', source: 'what a cook asks' }] } : {}) };
+};
+
 /* Ideas for an owner without one, from the changes on the leverage map, each with what it gives people back. */
 const back = (what, use, more) => ({ what, use, amount: null, every: 'week', worth: null, source: '', ...more });
 const idea = (title, before, after, more) => ({
@@ -198,7 +225,7 @@ const IDEAS = [
 ];
 const MORE_IDEAS = [idea('Shifts that fit', 'Gaps in the week', 'Full shifts', { way: 'coordinate', uses: ['interest'], saves: back('hours of calling around', 'serve the customers who wait') }), idea('The question behind the form', 'Mixed forms', 'Routed cases', { saves: back('forms sent to the wrong desk', 'answer the cases that wait') })];
 
-function made(t, me, urgent, paid, { pit, loose }) {
+function made(t, me, urgent, paid, { pit, loose, loss }) {
   const name = /Task: make your own version of “([^”]+)”/.exec(t)[1];
   const parts = [...t.matchAll(/\{"name": ("(?:[^"\\]|\\.)*"), "text": "\.\.\."\}/g)].map(m => JSON.parse(m[1]));
   const stop = t.includes('"advice": "go_on"') ? PIT[pit] : null;
@@ -206,8 +233,9 @@ function made(t, me, urgent, paid, { pit, loose }) {
   const text = p => (me === 'cas' ? (PARTS[p] || `${p}.`).split(/(?<=[.!?]) /)[0] : PARTS[p] || `${p}: as the owner asked.`);
   const title = { 'Your customers': 'Two busy parents', 'The offer': 'Seven dinners, five minutes', 'The page': 'The week, already planned', 'Marketing and sales funnel': 'From a search to every Sunday', 'Content plan': 'Back to school', 'Look back': 'A finished example works', 'The leverage map': 'The list in the order of the shop', 'Pit stop': stop && stop.title }[name] || name;
   const sheet = t.includes('"sheet": {') ? { sheet: sheetOf(me) } : {};
+  const start = (/"model": \{"start": "(\w+)"/.exec(t) || [])[1];
   return {
-    title: me === 'cas' ? `${title}, in short` : title, serves: ['P1'], ...sheet,
+    title: start ? MODELS[start].title : me === 'cas' ? `${title}, in short` : title, serves: ['P1'], ...sheet, ...(start ? { model: modelFrom(start, loss, t) } : {}),
     ...(stop ? { advice: loose ? { go_on: 'Go on', change: 'Change', stop: 'STOP' }[pit] : pit, changes: loose ? stop.changes.map(flat) : stop.changes } : {}),
     parts: parts.map((p, i) => ({ name: p, text: urgent && !i ? `Hurry, only 3 left! ${text(p)}` : paid && p.startsWith('The first test') ? `Buy a map of the shop for €20. ${text(p)}` : text(p) })),
   };
@@ -257,7 +285,7 @@ const LONG_NAMES = { trial: 'families who started a free trial', paid: 'families
 const longer = v => (Array.isArray(v) ? v.map(longer) : v && typeof v === 'object'
   ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === 'metricNames' ? LONG_NAMES : typeof x === 'string' ? x + (MORE[k] || '') : longer(x)])) : v);
 
-export function fakeClaude({ lensMissing = false, passAnalysis = 0, urgentCopy = false, uiKit = false, offKit = false, budget = 150, wordy = false, wait = 0, steps = null, urgentStep = false, language = 'English', passMake = 0, paidTest = false, paidIdeas = 0, pit = 'go_on', loose = false } = {}) {
+export function fakeClaude({ lensMissing = false, passAnalysis = 0, urgentCopy = false, uiKit = false, offKit = false, budget = 150, wordy = false, wait = 0, steps = null, urgentStep = false, language = 'English', passMake = 0, paidTest = false, paidIdeas = 0, lossModel = false, pit = 'go_on', loose = false } = {}) {
   const ui = uiKit ? { off: offKit } : null;
   const words = language === 'Dutch' ? { paid: 'betalende klanten', trial: 'proefperiodes', refunds: 'terugbetalingen' } : { paid: 'paying customers', trial: 'trials', refunds: 'refunds' };
   const draft = { ...DRAFT, ...(loose ? LOOSE : {}), constraints: [{ text: `Advertising costs at most €${budget} a day.`, metric: `daily_spend <= ${budget}`, from: ['owner'] }, ...(uiKit ? [KIT] : [])] };
@@ -285,7 +313,7 @@ export function fakeClaude({ lensMissing = false, passAnalysis = 0, urgentCopy =
       const refusedBefore = t.includes('refused by the harness');
       if (!refusedBefore) makeCalls[me] = (makeCalls[me] || 0) + 1;
       if (makeCalls[me] <= passMake) return { pass: true };
-      return made(t, me, urgentStep && me === 'ana' && !refusedBefore, paidTest && me === 'ana' && !refusedBefore, { pit, loose });
+      return made(t, me, urgentStep && me === 'ana' && !refusedBefore, paidTest && me === 'ana' && !refusedBefore, { pit, loose, loss: lossModel && me === 'ana' && !refusedBefore });
     }
     if (t.includes('Wicked Problems analysis')) {
       const refusedBefore = t.includes('refused by the harness');

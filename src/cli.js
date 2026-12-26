@@ -10,6 +10,7 @@ import { ADVICE_ON } from './pitstop.js';
 import { formatKit } from './ui.js';
 import { WORK, EVIDENCE_KINDS } from './meeting.js';
 import { WAYS, SOURCES, CHANGES, PROCESSES, PAID, SEARCH, USEFUL_TEST, EXAMPLE, VALUE, EVERY, low, ruleText, savesOf, savesTitle, trialText } from './leverage.js';
+import { AIM, BLOCKS, EACH_EVERY, FOUND, QUESTIONS, SHAPES, SHARE, STARTS, WHAT_IFS, firstGuess, knownText, methodText, modelText, standing } from './model.js';
 import { HOW as OUTSIDE, PORT, HOST, PATH, LOCAL } from './outside.js';
 import { KINDS } from './documents.js';
 import { DocumentFolder, asFile, write } from './document-folder.js';
@@ -59,6 +60,8 @@ The workflow: the steps the team takes, plugged together like building blocks
   harness made [<id>]                          what the team made and works from, or one of them in full
   harness made use <id> | back <id> --note "…" | drop <id>   say yes, have it made again, or go on without it
   harness made export <id> --out file.md       to change it yourself; then: harness made write <step> <file.md>
+  harness made others <step>                   the other drafts of the team’s last meeting on a step; and to use one of
+                                               them after all: harness made choose <step> <draft>
 
 The pit stop: after every test the team holds everything against the PvE and advises you
   harness workflow add pitstop                 or a workflow that has it: harness workflow use wishes-first
@@ -93,6 +96,16 @@ The leverage map: start from what is there already, at zero cost
                                                what they get back, the best other thing they would do with it, and
                                                what that is worth to them. What you leave out stays as it is
   harness made worth <id> none --source "…"    they have no other use for it, so it saves them nothing yet
+
+The business model: how it all fits together, and earns money
+  harness model                                how to make one: its nine parts, where to start, the ways to earn, and
+                                               what to ask of it
+  harness workflow use model-first             a workflow that starts with it; or: harness workflow add model
+  harness made learned <id> <n> heard|seen --source "…"
+                                               what you found out about the n-th thing that has to be true for it to
+                                               work: people told you so, or the numbers show it
+  harness made learned <id> <n> wrong --source "…"
+                                               it isn’t true: the team makes another model, which can’t rest on it
 
 Real-world data: only this counts as progress, and profit is the gold standard
   harness source add <id> --kind <kind> --provides a,b [--note "…"]
@@ -158,6 +171,7 @@ function statusText(s, h) {
   }
   for (const t of s.toTry) lines.push(`  ${t.made}  try once   “${t.title}”`, `      · Measure ${t.measure.what}, before and after. It has to go ${ruleText(t.measure)}.`, `      · ${READ(t.made)}. Then: harness made tried ${t.made} --before <number> --after <number>`, `      · Ask the people who need it: “${t.ask}” Then: harness made worth ${t.made} heard --source "who said it"`);
   if (!s.approvals.length && !s.toTry.length) lines.push('  nothing');
+  if (s.toFindOut) lines.push(`Find out first, because the business model ${s.toFindOut.made} rests on it:`, `  ${[`${s.toFindOut.text.replace(/\.$/, '')}.`, s.toFindOut.find].filter(Boolean).join(' ')}`, `      · ${s.toFindOut.next}`);
   const t = s.team;
   lines.push('', `The team: level ${t.level} ${t.name}${t.cappedByOwner ? ` (capped by you; it earned ${t.earned})` : t.cap != null ? ` (cap ${t.cap})` : ''}. ${t.record.resolved} answers scored, skill ${skill(t.record.skill)}. Alone: ${t.limits.dailySpend} ${t.limits.currency} a day${t.limits.launchAlone ? ', launches' : ''}${t.limits.changePvesBelowBusinessAlone ? ', tightens PvEs below the business one' : ''}${!t.limits.dailySpend && !t.limits.launchAlone ? ': everything waits for you' : ''}.`);
   if (t.next) lines.push(`  Next level, ${t.next.name}: ${t.next.needs}.`);
@@ -240,9 +254,14 @@ function libraryText(steps, sets) {
 const TRY = m => `Try it once: measure ${m.sheet.measure.what}, before and after. It has to go ${ruleText(m.sheet.measure)}. Then: harness made tried ${m.id} --before <number> --after <number>${(savesOf(m) || { known: 'guess' }).known === 'guess' ? `\nAsk the people who need it: “${VALUE.ask}” Then: harness made worth ${m.id} heard --source "who said it"` : ''}`;
 /** Where something the team made is, and at a pit stop what was decided. */
 const madeState = m => (m.decision ? `${m.decision.by === OWNER ? 'you' : 'the team'} decided to ${ADVICE_ON[m.decision.what]}` : m.status === 'waiting' && m.review ? 'you decide' : MADE_STATE[m.status] || m.status);
-const madeLine = m => `${m.id.padEnd(8)} ${m.name}: “${m.title}”  ${madeState(m)}${m.by === OWNER ? ', written by you' : ''}`;
+const madeLine = m => `${m.id.padEnd(8)} ${m.name}: “${m.title}”  ${madeState(m)}${m.by === OWNER ? `, ${m.chosen ? 'chosen' : 'written'} by you` : ''}`;
+/** What the owner had better find out first about a business model the team works with. */
+const FIND = m => {
+  const x = m.model && ['waiting', 'in_use'].includes(m.status) && firstGuess(m);
+  return x ? `\nFind out first: ${[`${x.text.replace(/\.$/, '')}.`, x.find].filter(Boolean).join(' ')}\nThen: harness made learned ${m.id} ${x.n + 1} heard|seen|wrong --source "who said it, or which numbers show it"` : '';
+};
 /** What was made, as text the owner can change in an editor and hand back with made write. */
-const madeMarkdown = m => [`# ${m.title}`, ...m.parts.map(p => `## ${p.name}\n\n${p.text}`), ...(m.sheet ? [`## ${SHEET}\n\n${sheetMarkdown(m.sheet, savesOf(m))}`] : [])].join('\n\n') + '\n';
+const madeMarkdown = m => [`# ${m.title}`, ...m.parts.map(p => `## ${p.name}\n\n${p.text}`), ...(m.sheet ? [`## ${SHEET}\n\n${sheetMarkdown(m.sheet, savesOf(m))}`] : []), ...(m.model ? [`## ${SUMS}\n\n${modelMarkdown(m.model)}`] : [])].join('\n\n') + '\n';
 
 /* The test sheet of an idea in such a file: a line for each thing. */
 const SHEET = 'Test sheet';
@@ -253,11 +272,14 @@ const sheetMarkdown = (s, saves) => [
   ...(saves ? [`- gives back: ${cell(saves.what)} | ${known(saves.amount)} | ${EVERY[saves.every]}`, `- best other use: ${saves.use || 'none'}`, `- worth to them: ${known(saves.worth)}`, `- how you know: ${[saves.known, saves.source && cell(saves.source)].filter(Boolean).join(' | ')}`] : []),
   ...s.costs.map(c => `- later cost: ${cell(c.what)} | ${known(c.amount)} | ${EVERY[c.every]}`),
 ].join('\n');
+const cells = v => (v || '').split('|').map(x => x.trim()), number = x => (!x || /^unknown$/i.test(x) ? null : x);
+/** The lines of such a list: [name, what it says]. */
+const linesIn = text => text.split('\n').map(l => /^\s*[-*]\s*([a-z ]+?)\s*:\s*(.*?)\s*$/i.exec(l)).filter(Boolean).map(([, k, v]) => [k.toLowerCase(), v]);
 function readSheet(text) {
-  const lines = text.split('\n').map(l => /^\s*[-*]\s*([a-z ]+?)\s*:\s*(.*?)\s*$/i.exec(l)).filter(Boolean).map(([, k, v]) => [k.toLowerCase(), v]);
+  const lines = linesIn(text);
   const get = k => (lines.find(x => x[0] === k) || [])[1];
   const rule = /^([\d.]+)\s*(%)?\s*(\w+)/.exec(get('it holds from') || '') || [];
-  const cells = v => (v || '').split('|').map(x => x.trim()), number = x => (!x || /^unknown$/i.test(x) ? null : x), often = x => Object.keys(EVERY).find(k => EVERY[k] === x) || x;
+  const often = x => Object.keys(EVERY).find(k => EVERY[k] === x) || x;
   const [what, amount, every = ''] = cells(get('gives back')), [how, source] = cells(get('how you know')), none = /^none$/i.test(get('best other use') || '');
   return {
     way: get('way'), uses: (get('runs on') || '').split(',').map(x => x.trim()).filter(Boolean), before: get('before'), after: get('after'), minutes: Number(get('minutes')),
@@ -270,10 +292,31 @@ function readSheet(text) {
   };
 }
 
+/* The sums of a business model in such a file: a line for each amount, and one for each thing that has to be
+   true. What comes of them isn't in it, because the harness works that out. */
+const SUMS = 'The sums';
+const modelMarkdown = m => {
+  const row = key => x => `- ${key}: ${[cell(x.what), x.amount == null ? 'unknown' : `${x.amount}${x.every === SHARE ? '%' : ''}`, EACH_EVERY[x.every], ...(x.source ? [cell(x.source)] : [])].join(' | ')}`;
+  return [
+    `- starts from: ${m.start}`, `- earns: ${m.shape}`, `- who pays: ${m.per}`, ...m.income.map(row('pays')), ...m.each.map(row('costs')), ...m.fixed.map(row('costs anyway')),
+    `- your hours a week: ${known(m.hours)}`, ...m.must.map(x => `- has to be true: ${[cell(x.text), x.part, cell(x.find)].join(' | ')}`),
+  ].join('\n');
+};
+function readModel(text) {
+  const lines = linesIn(text), all = k => lines.filter(x => x[0] === k).map(x => x[1]), get = k => all(k)[0];
+  /* €6, 1,10 and 2% are what people write. */
+  const amount = x => number((x || '').replace(/^[€$£]\s*|\s*%$/g, '').replace(/^(\d+),(\d{1,2})$/, '$1.$2'));
+  const rows = k => all(k).map(cells).map(([what, sum, every = '', source]) => ({ what, amount: amount(sum), every: Object.keys(EACH_EVERY).find(e => EACH_EVERY[e] === every.toLowerCase()) || every, source }));
+  return {
+    start: get('starts from'), shape: get('earns'), per: get('who pays'), income: rows('pays'), each: rows('costs'), fixed: rows('costs anyway'), hours: number(get('your hours a week')),
+    must: all('has to be true').map(cells).map(([text, part, find]) => ({ text, part, find })),
+  };
+}
+
 /** The owner's own version, read back: a title, and a heading for each part. A heading that names no part
     is text. */
 function readMade(text, step) {
-  const names = [...step.parts, ...(step.sheet ? [SHEET] : [])];
+  const names = [...step.parts, ...(step.sheet ? [SHEET] : []), ...(step.model ? [SUMS] : [])];
   const out = { title: '', parts: [] };
   for (const line of text.replace(/^\uFEFF/, '').split(/\r?\n/)) {
     const title = /^#\s+(.+)/.exec(line), part = /^##\s+(.+?)\s*$/.exec(line);
@@ -285,8 +328,16 @@ function readMade(text, step) {
   if (names.length === 1 && !out.parts.length) out.parts.push({ name: names[0], text: text.replace(/^#\s+.+/m, '').trim() });
   const at = step.sheet ? out.parts.findIndex(p => p.name === SHEET) : -1;
   if (at >= 0) out.sheet = readSheet(out.parts.splice(at, 1)[0].text);
+  const sums = step.model ? out.parts.findIndex(p => p.name === SUMS) : -1;
+  if (sums >= 0) out.model = readModel(out.parts.splice(sums, 1)[0].text);
   return out;
 }
+
+/** The other drafts of the team's last meeting on a step, in full. */
+const othersText = (step, all, currency) => all.map(({ id, draft, votes }) => [
+  `${id}  “${draft.title}”${votes == null ? '' : `, ${plural(votes, 'vote')}`}`, ...(draft.model ? [`  ${modelText(draft, currency)}`] : []),
+  ...draft.parts.map(p => `  ${p.name}: ${p.text.replace(/\n/g, '\n  ')}`), `  To use this one: harness made choose ${step} ${id}`,
+].join('\n')).join('\n\n');
 
 /** The leverage map, or one of its three ways. */
 function leverageText(only) {
@@ -579,6 +630,12 @@ export async function run(argv) {
     show(o.json ? { question: SEARCH, ways: WAYS, sources: SOURCES, changes: CHANGES, processes: PROCESSES, paid: PAID, example: EXAMPLE } : leverageText(rest[0]), o.json);
     return 0;
   }
+  /* So does how to make a business model. */
+  if (cmd === 'model') {
+    show(o.json ? { question: AIM, parts: BLOCKS, starts: STARTS, shapes: SHAPES, whatIfs: WHAT_IFS, questions: QUESTIONS }
+      : `${methodText({ terms: true })}\n\nTo make one with the team: harness workflow use model-first, or harness workflow add model\nThe method is that of Business Model Generation, by Alexander Osterwalder, Yves Pigneur and others (2010), in our own words.`, o.json);
+    return 0;
+  }
   if (!fs.existsSync(file)) throw new HarnessError('not_found', `No workspace at ${file}. Run "harness init" first, or pass --db.`);
   if (cmd === 'mcp') {
     if (!o.agent) throw new HarnessError('invalid', 'Say which agent this server is for: harness mcp --agent <id>');
@@ -750,7 +807,7 @@ export async function run(argv) {
         break;
       }
       case 'made': {
-        const one = id => { if (!id) throw new HarnessError('invalid', 'harness made <id> | use <id> | tried <id> --before 40 --after 31 | skip <id> | worth <id> heard|seen|none --source "…" | decide <id> go_on|change|own|stop | back <id> --note "…" | drop <id> | export <id> --out file.md | write <step> <file.md>'); return id; };
+        const one = id => { if (!id) throw new HarnessError('invalid', 'harness made <id> | use <id> | tried <id> --before 40 --after 31 | skip <id> | worth <id> heard|seen|none --source "…" | decide <id> go_on|change|own|stop | back <id> --note "…" | drop <id> | export <id> --out file.md | write <step> <file.md> | others <step> | choose <step> <draft> | learned <id> <n> heard|seen|wrong --source "…"'); return id; };
         /* What was measured or told, as numbers: anything else is refused, and so is a missing one. */
         const n = x => { if (o[x] == null) return undefined; if (!String(o[x]).trim() || !Number.isFinite(Number(o[x]))) throw new HarnessError('invalid', `--${x} is a number.`); return Number(o[x]); };
         if (a === 'list' || !a) {
@@ -769,16 +826,25 @@ export async function run(argv) {
           if (!['heard', 'seen', 'none'].includes(c)) throw new HarnessError('invalid', 'harness made worth <id> heard|seen --source "who said it, or which numbers show it" [--gives "crane hours"] [--amount 6] [--every week] [--use "…"] [--worth 270], or harness made worth <id> none --source "…"');
           const m = h.made.worth(OWNER, one(b), { known: c === 'seen' ? c : 'heard', none: c === 'none', source: o.source, what: o.gives, amount: n('amount'), every: o.every, use: o.use, worth: n('worth') });
           show(o.json ? m : sentence(`${m.id}  ${savesTitle(m.trial)}: ${h.made.saves(m, { you: true })}`), o.json);
-        } else if (['use', 'tried', 'skip', 'back', 'drop', 'write'].includes(a)) {
+        } else if (a === 'learned') {
+          /* What has to be true is counted from 1 here, as it is printed. */
+          const how = rest[3], n = Number(c) - 1;
+          if (!FOUND.includes(how)) throw new HarnessError('invalid', 'harness made learned <id> <n> heard|seen|wrong --source "who said it, or which numbers show it"');
+          const m = h.made.learned(OWNER, one(b), n, { known: how, source: o.source }), x = standing(m)[n];
+          show(o.json ? m : `${m.id}  ${x.text.replace(/\.$/, '')}. ${sentence(knownText(x, { you: true }))}\n${m.status === 'sent_back' ? 'The team makes another model, one that doesn’t rest on this.' : madeLine(m)}${FIND(m)}`, o.json);
+        } else if (a === 'others') {
+          const step = /^made-\d+$/.test(one(b)) ? h.made.get(b).step : h.made.stepOf(b).id, all = h.made.others(step);
+          show(o.json ? all : othersText(step, all, h.policy().currency) || 'There is no other draft of it.', o.json);
+        } else if (['use', 'tried', 'skip', 'back', 'drop', 'write', 'choose'].includes(a)) {
           const m = a === 'use' ? h.made.use(OWNER, one(b)) : a === 'back' ? h.made.back(OWNER, one(b), o.note) : a === 'drop' ? h.made.drop(OWNER, one(b))
             : a === 'tried' ? h.made.tried(OWNER, one(b), { before: n('before'), after: n('after'), minutes: n('minutes'), note: o.note }) : a === 'skip' ? h.made.skip(OWNER, one(b))
-              : h.made.save(OWNER, one(b), readMade(fs.readFileSync(one(c), 'utf8'), h.made.stepOf(b)));
-          show(o.json ? m : `${madeLine(m)}${a === 'tried' ? `\n${trialText(m, { you: true })}` : m.status === 'trying' ? `\n${TRY(m)}` : ''}`, o.json);
+              : a === 'choose' ? h.made.choose(OWNER, one(b), one(c)) : h.made.save(OWNER, one(b), readMade(fs.readFileSync(one(c), 'utf8'), h.made.stepOf(b)));
+          show(o.json ? m : `${madeLine(m)}${a === 'tried' ? `\n${trialText(m, { you: true })}` : m.status === 'trying' ? `\n${TRY(m)}` : m.model ? `\n${modelText(m, h.policy().currency)}${FIND(m)}` : ''}`, o.json);
         } else {
           const m = h.made.get(a === 'show' ? one(b) : a);
           /* A pit stop is about the whole PvE, and comes with the facts it was decided on. */
           const about = m.review ? (m.status === 'waiting' ? `\n${DECIDE(m)}` : '') : m.serves.length ? `\nServes ${m.serves.join(', ')}` : '';
-          show(o.json ? m : `${madeLine(m)}${about}${m.note ? `\nYou asked: ${m.note}` : ''}${m.status === 'trying' ? `\n${TRY(m)}` : ''}\n\n${h.made.text(m.id, { you: true })}${m.facts ? `\n${factsText(h.pitstop.lines(m.facts)).join('\n')}` : ''}`, o.json);
+          show(o.json ? m : `${madeLine(m)}${about}${m.note ? `\nYou asked: ${m.note}` : ''}${m.status === 'trying' ? `\n${TRY(m)}` : ''}${FIND(m)}\n\n${h.made.text(m.id, { you: true })}${m.facts ? `\n${factsText(h.pitstop.lines(m.facts)).join('\n')}` : ''}`, o.json);
         }
         break;
       }

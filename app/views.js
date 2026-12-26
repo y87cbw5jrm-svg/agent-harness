@@ -11,9 +11,10 @@ import { LIBRARY, ONE_PART } from '../src/workflow.js';
 import { appState, checkDraft, nextStep, todo, questionsAhead, NAMES, STAGE_STEP } from './agents.js';
 import { crew, face, icon, looks, me } from './art.js';
 import { CLOSING, besideIt, docsCard, goOnRow, newsCard, readIt, testDocs } from './documents.js';
-import { html, raw, button, outward, tile, row, list, pill, fold, line, area, choice, tickbox } from './html.js';
+import { html, raw, askForm, button, outward, tile, row, list, pill, fold, line, area, choice, tickbox } from './html.js';
 import { VALUE, savesOf } from '../src/leverage.js';
 import { change, costsNothing, sheetCard, sheetFields, worthBlock, worthFields } from './map.js';
+import { besidePlan, modelFields, modelView, restsCard, whatIfs } from './model.js';
 import { APPS, called, opensAt, placeOf } from './outside.js';
 import {
   againText, amount, cap, currencyOf, dayText, detailsView, flowView, freedomText, growthViews, guestsView, habit, localDay, madeList, madeView, meetingView, nameOf, onDay, openTasks, plain, planView,
@@ -83,9 +84,6 @@ export const permission = ui => (ui.granted ? '' : html`<p class="small permissi
 const items = (xs, more) => xs.map(x => html`<li><b>${x.text}</b>${x.measure ? html`<span>${x.measure}</span>` : ''}${x.kit ? html`<span>${x.kit}</span>` : ''}${more(x)}${x.asked ? html`<span class="mut">${x.asked}</span>` : ''}${x.check ? html`<span class="mut">How to check: ${x.check}</span>` : ''}</li>`);
 const part = (pic, tone, title, body) => html`<section class="part">${tile(pic, tone)}<div><h3>${title}</h3>${body}</div></section>`;
 const points = (pic, tone, title, xs, more = () => '') => (xs.length ? part(pic, tone, title, html`<ul class="items">${items(xs, more)}</ul>`) : '');
-
-/** A short form in the place of the button that opened it. */
-const askForm = (act, id, ...fields) => html`<div class="write">${fields}</div>${row(button(act, 'Save it', { id, kind: 'primary', pic: 'check' }), button('never-mind', 'Never mind'))}`;
 
 /** Something customers want. In the agreed plan the owner says of a guess what they found out about it. */
 function wish(ui, w, agreed) {
@@ -249,21 +247,21 @@ function askWorth(h, ui, m) {
     worthFields(f, s.known, currencyOf(h)), area(f('source'), 'Who said it, or which numbers show it?', '', { rows: 2, place: 'The planner, after a day with the new order' }));
 }
 
-const partsOf = (h, m, worth = '') => (m.sheet ? sheetCard(m, h.now(), worth) : html`<div class="paper"><h3>${m.title}</h3>${m.parts.map(p => html`${m.parts.length > 1 ? html`<h4>${p.name}</h4>` : ''}<p>${p.text}</p>`)}</div>`);
+const partsOf = (h, ui, m, worth = '') => (m.sheet ? sheetCard(m, h.now(), worth) : m.business ? modelView(h, ui, m) : html`<div class="paper"><h3>${m.title}</h3>${m.parts.map(p => html`${m.parts.length > 1 ? html`<h4>${p.name}</h4>` : ''}<p>${p.text}</p>`)}</div>`);
 const servesText = m => (m.serves.length ? html`<p class="small mut">It serves this in your plan: ${and(m.serves.map(lowFirst))}.</p>` : '');
 
 /** What the owner writes instead of the team: a title and every part, starting from what was made last. */
 function writeForm(h, step) {
   const s = h.made.stepOf(step), last = h.made.latest(step);
   const text = (name, i) => (last && ((last.parts.find(p => p.name === name) || last.parts[i] || {}).text)) || '';
-  return html`<div class="write">${line(`w-${step}-title`, 'Title', last ? last.title : '')}${s.parts.map((name, i) => area(`w-${step}-${i}`, name, text(name, i), { rows: s.sheet ? 2 : 4 }))}${s.sheet ? sheetFields(step, last && last.sheet && { ...last.sheet, saves: savesOf(last) }, currencyOf(h)) : ''}</div>
+  return html`<div class="write">${line(`w-${step}-title`, 'Title', last ? last.title : '')}${s.parts.map((name, i) => area(`w-${step}-${i}`, name, text(name, i), { rows: s.sheet || s.model ? 2 : 4 }))}${s.sheet ? sheetFields(step, last && last.sheet && { ...last.sheet, saves: savesOf(last) }, currencyOf(h)) : ''}${s.model ? modelFields(step, last && last.model, currencyOf(h)) : ''}</div>
     ${row(button('write-made', s.sheet ? 'Save it' : 'Save it and use it', { id: step, kind: 'primary', pic: 'check' }), button('never-mind', 'Never mind'))}`;
 }
 
 /** What the owner can do with something that was made, or the question that one of those asks first. */
 function madeActions(ui, m, buttons) {
   if (ui.asking === `change:${m.id}`) {
-    return html`${area(`change-${m.id}`, 'What should be different?', '')}${row(button('back-made', 'Send it back to the team', { id: m.id, kind: 'primary' }), button('never-mind', 'Never mind'))}`;
+    return html`${area(`change-${m.id}`, 'What should be different?', '')}${m.business ? whatIfs(ui, m.id) : ''}${row(button('back-made', 'Send it back to the team', { id: m.id, kind: 'primary' }), button('never-mind', 'Never mind'))}`;
   }
   if (ui.asking === `drop:${m.id}`) {
     const waits = m.status !== 'in_use', idea = m.sheet && waits;
@@ -279,7 +277,7 @@ const writeIt = (step, label, about = '') => button('ask', label, { id: `write:$
 function madeCard(h, ui, x) {
   const v = todoView(h, x), m = madeView(h, x.id);
   if (ui.asking === `write:${m.step}`) return html`<section class="card you"><h2>Change ${m.thing}</h2><p>${m.sheet ? 'You try yours once, and the team builds on it when it holds.' : 'The team works from yours as soon as you save it.'}</p>${writeForm(h, m.step)}</section>`;
-  return html`<section class="card you"><h2>${v.title}</h2><p>${v.text}</p>${partsOf(h, m, askWorth(h, ui, m))}${servesText(m)}
+  return html`<section class="card you"><h2>${v.title}</h2><p>${v.text}</p>${partsOf(h, ui, m, askWorth(h, ui, m))}${servesText(m)}
     ${m.chance == null ? '' : html`<p>The team gives it a chance of ${m.chance} in 100 that ${m.sheet ? 'your test shows it helps' : 'you use it as it is'}.</p>${button('see', 'See how they decided', { tab: 'team', id: m.meeting, kind: 'link' })}`}
     ${madeActions(ui, m, [button('use-made', m.sheet ? 'I’ll try it' : 'Use it', { id: m.id, kind: 'primary', pic: 'check' }), askChange(m), writeIt(m.step, 'Change it yourself'), button('ask', m.sheet ? 'Drop the idea' : 'Go on without it', { id: `drop:${m.id}`, kind: 'link' })])}
     ${m.seen ? html`<p class="small mut">The agents can’t put it online themselves. After your yes you find it under Team, to copy.</p>` : ''}</section>`;
@@ -302,7 +300,7 @@ function tryCard(h, ui, x) {
         : html`<div class="write"><div class="pairs"><div>${line(f('before'), 'Before the change', '', '', 'decimal')}</div><div>${line(f('after'), 'After the change', '', '', 'decimal')}</div></div>
             <div class="pairs"><div>${line(f('minutes'), 'Minutes it took you, if you know', '', '', 'numeric')}</div></div>${area(f('note'), 'What did you notice? You can leave this empty.', '', { rows: 2 })}</div>
           ${row(button('tried', 'See what it says', { id: m.id, kind: 'primary', pic: 'on' }), askChange(m), writeIt(m.step, 'Change it yourself'), button('ask', 'Skip the test', { id: `skip:${m.id}` }), button('ask', 'Drop the idea', { id: `drop:${m.id}`, kind: 'link' }))}`}
-    ${worthBlock(m.sheet, askWorth(h, ui, m))}${fold(ui, `sheet-${m.id}`, 'The whole idea', partsOf(h, m))}</section>`;
+    ${worthBlock(m.sheet, askWorth(h, ui, m))}${fold(ui, `sheet-${m.id}`, 'The whole idea', partsOf(h, ui, m))}</section>`;
 }
 
 /** How the business, the plan and the team are doing at a pit stop, in a line each. */
@@ -343,7 +341,7 @@ function pitStopCard(h, ui, x) {
 }
 
 /** A pit stop to read back: what was advised, on what, and what was decided. */
-const pastStop = (h, ui, m) => html`${threeOf(m.stop)}${partsOf(h, m)}
+const pastStop = (h, ui, m) => html`${threeOf(m.stop)}${partsOf(h, ui, m)}
   ${m.stop.changes.length ? html`<h3>What it advised to change</h3>${swaps(m, m.stop, false)}` : ''}${m.stop.own ? html`<p>You changed the plan in your own words.</p>` : ''}${m.stop.note ? html`<p>You said: “${m.stop.note}”</p>` : ''}
   ${fold(ui, `stands-${m.id}`, 'How everything in your plan stood', standList(m.stop.stands))}`;
 
@@ -446,7 +444,7 @@ export function todayView(h, ui) {
       : html`<section class="card"><h2>Nothing waits for you</h2><p>The team has done what it can for now.</p></section>`);
   }
   const growth = growthViews(h).map(g => html`<section class="card"><h2>${g.title}</h2><p>${g.text}</p><p class="small mut">${g.next}</p></section>`);
-  return html`<div class="two today"><div class="main">${first}${cards}</div><div class="side">${newsCard(h, waits)}${growth}${storyView(h, ui)}</div></div>`;
+  return html`<div class="two today"><div class="main">${first}${cards}</div><div class="side">${newsCard(h, waits)}${restsCard(h, ui)}${growth}${storyView(h, ui)}</div></div>`;
 }
 
 /* ---------- tests ---------- */
@@ -624,7 +622,7 @@ function guestsPart(h, ui) {
 /** One thing the team made, to read, copy, change or put aside. */
 function madeFold(h, ui, id) {
   const m = madeView(h, id);
-  const title = html`<span class="meet-title"><span>${pill(m.label, m.tone)}</span><b>${m.title}</b><span class="mut">${m.named ? (m.mine ? 'Written by you' : 'A step of your own') : `${cap(m.thing)}${m.mine ? ', written by you' : ''}`}</span></span>`;
+  const title = html`<span class="meet-title"><span>${pill(m.label, m.tone)}</span><b>${m.title}</b><span class="mut">${m.named ? (m.mine ? cap(m.by) : 'A step of your own') : `${cap(m.thing)}${m.mine ? `, ${m.by}` : ''}`}</span></span>`;
   const copy = button('copy-made', 'Copy it', { id, pic: 'copy' });
   const again = m.plugged && !m.stop ? [askChange(m), writeIt(m.step, 'Change it yourself', id)] : [];
   const actions = {
@@ -633,8 +631,8 @@ function madeFold(h, ui, id) {
     trying: [button('see', 'Fill in what you measured', { tab: 'today', kind: 'primary' }), copy],
     dropped: again, replaced: [copy], failed: [copy],
   }[m.status] || [];
-  return html`<div id="at-${id}">${fold(ui, id, title, ui.asking === `write:${m.step}:${id}` ? writeForm(h, m.step) : html`${m.stop ? pastStop(h, ui, m) : partsOf(h, m, askWorth(h, ui, m))}${servesText(m)}
-    ${m.note ? html`<p>You asked for a change: “${m.note}”</p>` : ''}${m.stale ? html`<p>Your plan has changed since. Ask for a change if this no longer fits it.</p>` : ''}
+  return html`<div id="at-${id}">${fold(ui, id, title, ui.asking === `write:${m.step}:${id}` ? writeForm(h, m.step) : html`${m.stop ? pastStop(h, ui, m) : partsOf(h, ui, m, askWorth(h, ui, m))}${servesText(m)}
+    ${m.note ? html`<p>You asked for a change: “${m.note}”</p>` : ''}${m.stale ? html`<p>Your plan has changed since. Ask for a change if this no longer fits it.</p>` : ''}${m.outgrown ? html`<p>The business model has changed since, so the team makes this again.</p>` : ''}
     ${actions.length ? madeActions(ui, m, actions) : ''}${m.meeting ? html`<p>${button('see', 'How the team decided on it', { tab: 'team', id: m.meeting, n: id, kind: 'link' })}</p>` : ''}`, { cls: 'card' })}</div>`;
 }
 
@@ -768,7 +766,7 @@ export function planTab(h, ui) {
   return html`<div class="two"><div class="main">${ui.phone ? docsCard(h) : ''}<section class="legend"><h2>${p.title}</h2>${planBody(h, ui)}
       ${row(button('reopen', 'Change the plan', { pic: 'edit', off: off || !ui.claude }), button('copy-plan', 'Copy the plan', { pic: 'copy' }))}
       <p class="small mut">Version ${p.version}. You agreed on it ${when(p.agreedAt, h.now())}.</p></section></div>
-    <div class="side">${ui.phone ? '' : docsCard(h)}${thin.length ? html`<section class="card"><h2>Good to know</h2>${list(thin)}<p>Fill it in with Claude, under “Change the plan”.</p></section>` : ''}
+    <div class="side">${ui.phone ? '' : docsCard(h)}${besidePlan(h)}${thin.length ? html`<section class="card"><h2>Good to know</h2>${list(thin)}<p>Fill it in with Claude, under “Change the plan”.</p></section>` : ''}
       <section class="card"><h2>What the plan does</h2><p>It is the programme of requirements (<span lang="nl">programma van eisen</span>). It starts from the problem and what customers want. Everything the team does has to serve something in it, and it never breaks what must be true or a fixed limit.</p><p>It grows with what you find out, and only you can change it.</p></section>
       <section class="card">${h.stopped() ? html`<h2>${h.documents.closed() ? 'The project is closed' : 'Everything is paused'}</h2>${goOnRow(h, button('docs-end', 'Close the project', { kind: 'link' }))}`
     : html`<h2>Pause everything</h2><p>Every test stops counting, and the team does nothing until you let it go on.</p>${row(button('pause', 'Pause everything', { pic: 'pause' }), button('docs-end', 'Close the project', { kind: 'link' }))}`}</section>

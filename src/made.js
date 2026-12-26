@@ -13,16 +13,24 @@
    learned. That outcome scores the team's forecast, so here too only the real world counts. What the idea is
    worth to people, the opportunity cost it saves, is a guess until the owner fills in what they said.
 
+   A business model (model.js) says what has to be true for it to work, and that is a guess too until the
+   owner finds out. What isn't true sends the model back: the team makes another one, with what the owner
+   found out, and nothing that turned out wrong can be in it again. What the team made for the old model
+   follows, step by step.
+
    A pit stop (pitstop.js) comes with advice: go on, change the PvE, or stop. The owner doesn't use it but
    decides on it, and what the owner decides is carried out at once: the changes the owner takes over make
    one new version of the PvE, and stop pauses everything. */
 import { need, clean, list, dayOf, plural, sentence, OWNER, SYSTEM, TEAM } from './util.js';
 import { checkCopy } from './rules.js';
 import { VALUE, checkSheet, checkSaves, judge, savesOf, savesText, sheetLines, trialText } from './leverage.js';
+import { FOUND, MODEL, QUESTIONS, carried, checkModel, foundOut, modelLines, modelText, startFor } from './model.js';
 import { ADVICE_ON } from './pitstop.js';
 import { SECTIONS } from './pve.js';
 
 const DAY = 86400000;
+/** Whether what a step makes goes with the business model: the offer does, and looking back on a test doesn't. */
+const follows = s => !(s.sheet || s.model || s.review || s.needsTest);
 /** The longest a part may be, in characters. */
 export const PART_MAX = 3000;
 
@@ -58,6 +66,43 @@ export class Made {
     return this.inUse().find(m => m.sheet) || null;
   }
 
+  /** The business model the team works from, or null. */
+  model() {
+    return this.inUse().find(m => m.model) || null;
+  }
+
+  /** What the owner found out about everything a business model ever rested on. */
+  found() {
+    return foundOut(this.list({ step: MODEL }));
+  }
+
+  /** Whether something the team made goes with a business model that was given up since, in a step after it.
+      What the owner wrote, and what the owner put right in a model, the owner looks after. */
+  outgrown(m) {
+    if (!m.goesWith || m.by !== TEAM) return false;
+    if (m.status === 'replaced') return this.latest(m.step).id === m.id; /* letGo took it back */
+    if (m.status !== 'waiting' && !(m.status === 'in_use' && this.model())) return false;
+    const order = this.h.workflow.get().order.map(s => s.id), models = this.list({ step: MODEL });
+    return order.indexOf(m.step) >= order.indexOf(MODEL)
+      && models.slice(models.findIndex(x => x.id === m.goesWith)).some((x, i) => x.status === 'sent_back' || (i > 0 && (x.by === TEAM || x.chosen) && !!x.usedAt));
+  }
+
+  /** What still waits for a yes when its business model is given up isn't worth the owner's time any more: the
+      team makes it again for the next model. Nobody can tell whether the owner would have used it. */
+  letGo() {
+    for (const m of this.list({ status: 'waiting' })) {
+      if (!this.outgrown(m)) continue;
+      const note = 'The business model it goes with was given up.';
+      for (const r of this.h.meeting.linkedTo('made', m.id)) this.h.meeting.void(SYSTEM, r.id, note, { replaced: true });
+      this.settle(m, false, note, 'replaced');
+    }
+  }
+
+  /** Where an agent starts its own business model. By turns, so that the drafts of one meeting differ. */
+  startOf(agent) {
+    return startFor(this.h.activeAgents().findIndex(a => a.id === agent), this.list({ step: MODEL }).length);
+  }
+
   /** Whether a step has something to make now: { due, why }, { waiting } for the owner's yes or { trying }
       while the owner tries it, and what it made last. Something new is due after every test, or a week after
       the last one came into use, when the step says so, and when an idea didn't hold. early: it needs a test
@@ -68,6 +113,7 @@ export class Made {
     if (last.status === 'waiting') return { due: false, waiting: last.id, made: last.id };
     if (last.status === 'trying') return { due: false, trying: last.id, made: last.id };
     if (last.status === 'sent_back' || last.status === 'failed') return { due: true, why: last.status, made: last.id };
+    if (this.outgrown(last)) return { due: true, why: 'model', made: last.id };
     if (step.repeat === 'round') {
       const due = this.h.workflow.has('test') && last.round < rounds;
       return { due, made: last.id, ...(due ? { why: 'again' } : {}) };
@@ -88,14 +134,29 @@ export class Made {
     return this.h.store.tx(() => {
       const s = this.stepOf(step);
       const last = this.latest(s.id);
-      const d = this.check({ serves: last ? last.serves : [], ...input, sheet: input.sheet || (last && last.sheet && { ...last.sheet, saves: savesOf(last) }) }, s, { owner: true });
+      const d = this.check({ serves: last ? last.serves : [], ...input, sheet: input.sheet || (last && last.sheet && { ...last.sheet, saves: savesOf(last) }), model: input.model || (last && last.model) || {} }, s, { owner: true });
       const open = this.h.meeting.openOn('make', s.id);
       if (open) this.h.meeting.void(SYSTEM, open.id, 'The owner made it, so the team doesn’t have to.', { changed: true });
       if (last && ['waiting', 'trying'].includes(last.status)) this.settle(last, false, 'The owner changed it.', 'replaced');
-      const m = this.insert(d, s, OWNER);
+      const m = this.insert(d, s, OWNER, input.chosen ? { chosen: true } : {});
       const tested = last && last.status === 'in_use' && last.trial && JSON.stringify(last.sheet.measure) === JSON.stringify(m.sheet.measure);
       return tested ? this.putInUse(this.update(m, { trial: last.trial }), OWNER) : this.accept(m, s, OWNER);
     });
+  }
+
+  /** The other drafts of the team's last meeting on a step, next to what came of it: [{ id, draft, votes }]. */
+  others(step) {
+    const last = this.latest(step), met = this.h.meeting.all().filter(r => r.work && r.work.kind === 'make' && r.work.subject === step && ['answered', 'resolved'].includes(r.state)).pop();
+    const says = d => JSON.stringify([d.title, d.parts]);
+    return met && last ? this.h.meeting.view(OWNER, met.id).drafts.filter(d => d.draft && says(d.draft) !== says(last)).map(({ id, draft, votes }) => ({ id, draft, votes })) : [];
+  }
+
+  /** The owner uses one of those instead of the one the team chose. */
+  choose(actor, step, draft) {
+    this.h.requireOwner(actor, 'Only the owner can use another draft than the one the team chose.');
+    const s = this.stepOf(step), all = this.others(s.id), x = all.find(d => d.id === draft);
+    need(x, all.length ? `The other drafts of “${s.name}” are ${all.map(d => `${d.id} (“${d.draft.title}”)`).join(', ')}.` : `There is no other draft of “${s.name}”.`, 'not_found');
+    return this.save(OWNER, s.id, { ...x.draft, chosen: true });
   }
 
   /** The step, as it is in the workflow, or as it was when it made something before it was taken out. */
@@ -133,15 +194,21 @@ export class Made {
       const wrong = checkCopy([title, ...parts.map(p => p.text)].join('\n'));
       need(!wrong.length, wrong.join(' '));
     }
-    return { title, parts, serves, ...(s.sheet ? { sheet: checkSheet(input.sheet, parts, { owner }) } : {}), ...(s.review ? { review: this.h.pitstop.check(input) } : {}) };
+    return { title, parts, serves, ...(s.sheet ? { sheet: checkSheet(input.sheet, parts, { owner }) } : {}), ...(s.model ? { model: this.checkModel(input.model, owner) } : {}), ...(s.review ? { review: this.h.pitstop.check(input) } : {}) };
   }
 
-  insert(d, s, by) {
-    const root = this.h.pve.root();
+  /** The sums of a business model, held against the plan's budget and what the owner found out. */
+  checkModel(raw, owner) {
+    const budget = this.h.autonomy.budget();
+    return checkModel(raw, { owner, currency: this.h.policy().currency, limit: budget && budget.limit, wrong: this.found().filter(x => x.known === 'wrong').map(x => x.text) });
+  }
+
+  insert(d, s, by, more = {}) {
+    const root = this.h.pve.root(), model = follows(s) ? this.model() : null;
     const id = `made-${this.h.store.next('made')}`;
-    const m = { id, step: s.id, name: s.name, ...d, by, status: 'made', round: this.h.workflow.rounds(), pveVersion: root ? root.version : null, createdAt: this.h.now(), ...(s.review ? { facts: this.h.pitstop.facts() } : {}) };
+    const m = { id, step: s.id, name: s.name, ...d, ...(d.model ? { learned: carried(d.model, this.found()) } : {}), ...(model ? { goesWith: model.id } : {}), by, ...more, status: 'made', round: this.h.workflow.rounds(), pveVersion: root ? root.version : null, createdAt: this.h.now(), ...(s.review ? { facts: this.h.pitstop.facts() } : {}) };
     this.h.store.insert('made', id, m, m.createdAt);
-    this.h.log(by, 'made.saved', id, { step: s.id, name: s.name, title: d.title });
+    this.h.log(by, 'made.saved', id, { step: s.id, name: s.name, title: d.title, ...more });
     return m;
   }
 
@@ -165,6 +232,7 @@ export class Made {
     for (const old of this.list({ step: m.step, status: 'in_use' })) if (old.id !== m.id) this.update(old, { status: 'replaced', replacedAt: this.h.now() });
     const now = this.update(this.get(m.id), { status: 'in_use', usedAt: this.h.now() });
     this.h.log(by, 'made.used', m.id, { step: m.step, name: m.name });
+    if (m.model) this.letGo();
     return now;
   }
 
@@ -184,7 +252,7 @@ export class Made {
       reasons: s.sheet ? [`You try it once before the team builds on it: about ${m.sheet.minutes} minutes of your time, and no money.`,
         sentence(`${VALUE.name}: ${this.saves(m, { you: true })}`)]
         : s.review ? ['You decide: go on, change the plan or stop.', ...m.review.changes.map((c, i) => `${i + 1}. ${c.text} Why: ${c.why}`)]
-          : [`“${s.name}” waits for your yes before the team works from it.`],
+          : [...(m.model ? [modelText(m, this.h.policy().currency)] : []), `“${s.name}” waits for your yes before the team works from it.`],
     });
     this.update(m, { status: 'waiting', approval: approval.id });
     return { kind: 'made', id: m.id, waiting: approval.id, note: s.review ? `${m.id}: the team advises to ${ADVICE_ON[m.review.advice]}, and the owner decides.` : `${m.id}, “${m.title}”, waits for the owner’s yes.` };
@@ -199,17 +267,25 @@ export class Made {
       : last.status === 'sent_back' ? `The owner sent ${last.id} back: ${last.note}`
         : last.status === 'failed' ? `The last idea, ${last.id}, “${last.title}”, was tried and dropped. ${trialText(last)} Find another, with what that test showed.`
           : s.sheet ? `The last idea is ${last.id}, “${last.title}”. Find another change, or a better way to make that one.`
-            : last.decision ? `At the last one, ${last.id}, the owner decided to ${ADVICE_ON[last.decision.what]}. Look at what has happened since.`
+            : this.outgrown(last) ? `The last one is ${last.id}, which goes with an earlier business model: keep what still fits, and change what doesn’t.`
+              : last.decision ? `At the last one, ${last.id}, the owner decided to ${ADVICE_ON[last.decision.what]}. Look at what has happened since.`
               : `The last one is ${last.id}: make it better with what is known now.`;
     const facts = s.review ? this.h.pitstop.lines() : null;
     /* A step that works for customers starts from what the change is worth to them. */
     const idea = s.sheet || s.review ? null : this.idea();
+    /* What a step makes goes with the business model, when there is one. */
+    const model = follows(s) ? this.model() : null, found = s.model ? this.found() : [];
+    const told = wrong => found.filter(x => (x.known === 'wrong') === wrong).map(x => `“${x.text.replace(/\.$/, '')}” (${x.source})`).join('; ');
     return {
-      question: s.sheet ? 'Which change does the owner try first, at no cost?' : s.review ? 'What does the team advise the owner at this pit stop: go on, change the plan or stop?' : `What does the team make in “${s.name}”?`,
+      question: s.sheet ? 'Which change does the owner try first, at no cost?' : s.model ? 'Which business model does the team work from?' : s.review ? 'What does the team advise the owner at this pit stop: go on, change the plan or stop?' : `What does the team make in “${s.name}”?`,
       context: [
         s.task, `Its parts: ${s.parts.join('; ')}.`, before,
         idea ? `The team builds on ${idea.id}, the change “${idea.sheet.before} → ${idea.sheet.after}”. ${sentence(`${VALUE.name}: ${this.saves(idea)}`)} Say what people get back from it. A price leaves them clearly better off: it takes a share of what the change is worth to them, and never all of it. A number that is still a guess is no promise, so customers don’t read it.` : '',
+        model ? `The team works from the business model ${model.id}, “${model.title}”. ${modelText(model, this.h.policy().currency)} What this step makes goes with it: the same people, the same way to earn. What is still a guess is no promise.` : '',
+        told(false) ? `The owner found out that this is true: ${told(false)}.` : '',
+        told(true) ? `The owner found out that this isn’t true, so no model rests on it: ${told(true)}.` : '',
         s.review ? 'The owner decides on the advice.' : '',
+        s.review && this.model() ? `Hold the business model against the facts too. Ask of it: ${QUESTIONS.join(' ')}` : '',
         s.seen ? 'Customers will read it: no urgency or scarcity, and no shaming.' : '',
         s.ask && !s.review ? `It waits for the owner’s yes before ${s.sheet ? 'the owner tries it' : 'the team works from it'}.` : '',
         s.sheet ? 'What the owner measures decides whether the team builds on it.' : '',
@@ -323,6 +399,27 @@ export class Made {
     });
   }
 
+  /** What the owner found out about something a business model rests on: people told the owner (known: heard,
+      with who as source), the numbers show it (seen, with which), or it isn't true (wrong, with how the owner
+      knows). n is which one, from 0. What isn't true sends the model back to the team, as long as the step is
+      in the workflow. */
+  learned(actor, id, n, { known, source } = {}) {
+    this.h.requireOwner(actor, 'Only the owner says what turned out to be true: people told the owner, or the numbers show it.');
+    return this.h.store.tx(() => {
+      const m = this.get(id);
+      need(m.model, `${id} isn’t a business model: there is nothing it rests on to fill in.`, 'conflict');
+      need(['waiting', 'in_use'].includes(m.status), `The team doesn’t work with ${id} any more.`, 'conflict');
+      const x = m.model.must[n];
+      need(x, m.model.must.length ? `${id} names ${plural(m.model.must.length, 'thing')} that ${m.model.must.length === 1 ? 'has' : 'have'} to be true: pick ${m.model.must.length === 1 ? 'that one' : `from 1 to ${m.model.must.length}`}.` : `${id} doesn’t say what has to be true.`);
+      need(FOUND.includes(known), 'Say what you found out: heard (they told you so), seen (the numbers show it) or wrong (it isn’t true).');
+      source = clean(source, 300);
+      need(source, known === 'heard' ? 'Say who told you.' : known === 'seen' ? 'Say which numbers show it.' : 'Say how you found out.');
+      this.h.log(OWNER, 'made.learned', id, { step: m.step, name: m.name, text: x.text, known, source });
+      const now = this.update(m, { learned: { ...m.learned, [n]: { known, source, at: this.h.now() } } });
+      return known === 'wrong' && this.h.workflow.has(m.step) ? this.back(OWNER, id, `“${x.text.replace(/\.$/, '')}” isn’t true. ${source}`) : now;
+    });
+  }
+
   /** The opportunity cost an idea saves, in words. */
   saves(m, { you = false } = {}) {
     return savesText(savesOf(m), this.h.policy().currency, { you });
@@ -358,7 +455,9 @@ export class Made {
     return this.h.store.tx(() => {
       this.h.log(OWNER, 'made.sent_back', id, { step: m.step, name: m.name, note });
       this.untried(id, `The owner sent ${id} back before trying it.`);
-      return this.update(m, { status: 'sent_back', note, endedAt: this.h.now() });
+      const now = this.update(m, { status: 'sent_back', note, endedAt: this.h.now() });
+      if (m.model) this.letGo();
+      return now;
     });
   }
 
@@ -395,7 +494,7 @@ export class Made {
   /** One made thing as text, for whoever reads it or hands it on. */
   text(id, { you = false } = {}) {
     const m = this.get(id);
-    const sheet = sheetLines(m, this.h.policy().currency, { you }).map(([what, text]) => `${what}: ${text}`).join('\n');
+    const sheet = [...sheetLines(m, this.h.policy().currency, { you }), ...modelLines(m, this.h.policy().currency, { you })].map(([what, text]) => `${what}: ${text}`).join('\n');
     const advice = m.review ? [`The advice: ${ADVICE_ON[m.review.advice]}.${m.decision ? ` Decided: ${ADVICE_ON[m.decision.what]}.` : ''}`, ...m.review.changes.map((c, i) => `${i + 1}. ${c.text} Why: ${c.why}`)].join('\n') : '';
     return [m.title, ...(sheet ? [sheet] : []), ...(advice ? [advice] : []), ...m.parts.map(p => (m.parts.length > 1 ? `${p.name}\n${p.text}` : p.text))].join('\n\n');
   }

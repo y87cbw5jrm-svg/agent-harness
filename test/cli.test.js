@@ -68,7 +68,7 @@ test('the workflow on the command line: plugged together, shared, and what the t
   try {
     assert.match(run('workflow').out, /^Test and learn\n {2}1\. {2}understand {2}Understand the problem: now\n[\s\S]*\n {2}\+ {3}growth {6}Watch for growth: beside the others\n[\s\S]*\nNext: “Understand the problem”: the team drafts an analysis\./);
     const list = run('workflow', 'list').out;
-    assert.match(list, /\n {2}✓ understand {2}Understand the problem: .*\n {4}offer {7}The offer: /);
+    assert.match(list, /\n {2}✓ understand {2}Understand the problem: .*\n {4}model {7}The business model: .*\n {4}offer {7}The offer: /);
     assert.match(list, /\n {4}new-business {4}New business: .*\n +Your customers → The offer → The page → Test with real people → Watch for growth\n/);
 
     /* A step of the owner's own in the second place, with what the team should know: one change, so one undo. */

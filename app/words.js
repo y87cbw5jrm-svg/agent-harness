@@ -10,6 +10,7 @@ import { speaker, common, cap, localDay, noon, addDays } from '../src/plain.js';
 import { ENDED } from '../src/experiments.js';
 import { LEVERAGE, WAYS, PARTS, sourceOf, costText, judge, laterText, low as lowered, ruleText, backText, eachText, savesOf, savesTitle, unknownText, worthText } from '../src/leverage.js';
 import { PIT_STOP } from '../src/pitstop.js';
+import { MODEL, STARTS, modelText, standing } from '../src/model.js';
 import { ACTIVE, appState, checkDraft, looseDoc, nextStep, todo, turns, keeps } from './agents.js';
 import { called, placeOf, recordOf, roomFor } from './outside.js';
 
@@ -75,7 +76,7 @@ export function kitText(ui) {
 /* What customers want: how much it matters to them, and how anyone knows. */
 const MATTERS = { high: 'Matters most', normal: '', low: 'Nice to have' };
 const KNOWN_BY = { heard: ['They said so', 'good'], seen: ['The numbers show it', 'good'], guess: ['Still a guess', ''] };
-const bare = s => s.replace(/[.]$/, '');
+export const bare = s => s.replace(/[.]$/, '');
 
 /** Who asks for something in the plan: customers, with what they want, the owner or the law. */
 function askedBy(from, wishes) {
@@ -232,7 +233,7 @@ export function stopView(h, m) {
   const cur = f.money.currency, all = f.numbers.length;
   const count = (...states) => f.numbers.filter(r => states.includes(r.state)).length;
   const wrong = count('broken', 'worse'), unknown = count('unknown'), wishes = f.wishes.heard.length + f.wishes.seen.length + f.wishes.guess.length, guesses = f.wishes.guess.length;
-  const fits = m.status === 'waiting' ? h.pitstop.fits(review) : null;
+  const rests = f.model ? standing(f.model).filter(x => x.known === 'guess').length : 0, fits = m.status === 'waiting' ? h.pitstop.fits(review) : null;
   const doc = h.pve.at('business', f.version) || h.pve.root();
   return {
     advice: review.advice, advises: ADVICE[review.advice], at: f.at,
@@ -246,7 +247,7 @@ export function stopView(h, m) {
       small: [
         unknown && unknown < all ? `${unknown} of the ${all} things in it ${unknown > 1 ? 'aren’t' : 'isn’t'} known yet.` : '',
         !guesses ? '' : guesses < wishes ? `${guesses} of the ${wishes} things customers want ${guesses > 1 ? 'are' : 'is'} still a guess.` : 'What customers want is still a guess.',
-        gainText(f.idea, cur),
+        gainText(f.idea, cur), rests ? `The business model still rests on ${plural(rests, 'guess', 'guesses')}.` : '',
       ].filter(Boolean).join(' '),
     },
     team: {
@@ -274,7 +275,7 @@ function planChanged(h, version) {
    its name. */
 const MAKES = {
   [LEVERAGE]: ['What to try first, at no cost', 'the idea'],
-  customers: ['Who your customers are', 'the picture of your customers'], offer: ['What the offer says', 'the offer'],
+  customers: ['Who your customers are', 'the picture of your customers'], [MODEL]: ['Which business model to work from', 'the business model'], offer: ['What the offer says', 'the offer'],
   funnel: ['How people find you and buy', 'the marketing and sales funnel'], pages: ['What the page says', 'the page'],
   content: ['What to post this week', 'the content plan'], ads: ['Where and how to advertise', 'the advertising plan'],
   service: ['How to help customers', 'the customer service guide'], lookback: ['What the last test taught', 'the look back'],
@@ -303,8 +304,8 @@ const MADE = {
 /** How long something takes: 45 minutes, or 2.5 hours. */
 export const timeText = minutes => (minutes < 90 ? plural(minutes, 'minute') : `${num(Math.round(minutes / 30) / 2)} hours`);
 
-/* How anyone knows what a change is worth to people. */
-const WORTH_BY = { guess: ['A guess so far', ''], heard: ['They told you', 'good'], seen: ['The numbers show it', 'good'] };
+/* How anyone knows what a change is worth to people, or that something a business model rests on is true. */
+export const WORTH_BY = { guess: ['A guess so far', ''], heard: ['They told you', 'good'], seen: ['The numbers show it', 'good'] };
 const OPEN = ['waiting', 'trying', 'in_use'];
 
 /** What an idea is worth to people, as the owner reads it: the opportunity cost it saves. known: what the owner
@@ -345,12 +346,13 @@ export function madeView(h, id) {
   const chance = met ? h.meeting.view(OWNER, met.id).decision : null;
   const [label, tone] = m.decision ? (m.decision.by === OWNER ? DECIDED[m.decision.what] : ['The team went on', 'good']) : m.review && m.status === 'waiting' ? ['You decide', 'you'] : MADE[m.status] || ['', ''];
   return {
-    id, step: m.step, thing: thing(h, m.step), title: m.title, named: quoted(m.title) === thing(h, m.step), /* a title that only says the step's name */ parts: m.parts, label, tone, status: m.status, mine: m.by === OWNER,
+    id, step: m.step, thing: thing(h, m.step), title: m.title, named: quoted(m.title) === thing(h, m.step), /* a title that only says the step's name */ parts: m.parts, label, tone, status: m.status, mine: m.by === OWNER, by: m.by === OWNER ? (m.chosen ? 'chosen by you' : 'written by you') : '',
     when: m.usedAt || m.createdAt, note: m.status === 'sent_back' ? m.note : '',
     chance: chance ? chance.chance : null, meeting: met ? met.id : null,
     serves: m.review ? [] : m.serves.map(ref => h.pve.resolve(ref)).filter(f => f && f.item && f.item.text).map(f => f.item.text.replace(/[.]$/, '')),
     plugged: h.workflow.has(m.step), seen: !!(h.workflow.known(m.step) || {}).seen,
     stale: m.status === 'in_use' && !m.review && planChanged(h, m.pveVersion), sheet: sheetView(m, h.policy().currency), stop: m.review ? stopView(h, m) : null,
+    business: m.model ? { model: m.model, learned: m.learned } : null, outgrown: h.made.outgrown(m),
   };
 }
 
@@ -440,6 +442,8 @@ const REASONS = [
   [/^saves\.amount /, () => 'Fill in how much they get back as a number, or leave it empty while nobody knows.'],
   [/^saves\.worth /, () => 'Fill in what it is worth to them as a number, or leave it empty while nobody knows.'],
   [/^measure\.what /, () => 'Say what you count or measure, before and after.'],
+  [/^The amount of (“.+”) is a number/, (h, m) => `Fill in the amount for ${m[1]} as a number, or leave it empty while nobody knows it.`],
+  [/^hours is how much of the owner’s time/, () => 'Fill in how many hours a week it takes you: a number up to 168. Or leave it empty.'],
   [/^measure\.least /, () => 'Fill in the smallest change that counts: a number above 0.'],
   [/^The cost of (“.+”) is a number/, (h, m) => `Fill in what ${m[1]} costs as a number, or leave it empty while nobody knows.`],
   [/^There is no JSON object in this answer/, () => 'It isn’t in the form that the team can read, or a part of it is missing.'],
@@ -598,6 +602,7 @@ function proposalOf(h, kind, d) {
   if (kind === 'analysis') return [d.title || d.question, d.conclusion];
   if (kind === 'experiment') return [d.title, d.variants.slice(1).map(v => `${v.name}: ${v.description || v.copy}`).join(' ')];
   if (kind === 'make' && d.review) return [d.title, `The advice: ${ADVICE[d.review.advice]}. ${start(d.parts[d.parts.length - 1].text, 240)}`];
+  if (kind === 'make' && d.model) return [d.title, `${d.model.start ? `It starts from ${lowered(STARTS[d.model.start].name)}. ` : ''}${modelText(d, h.policy().currency)}`];
   if (kind === 'make') return [d.title, d.sheet ? `${d.sheet.before} → ${d.sheet.after}. ${d.sheet.saves ? `What people get back: ${lowered(backText(d.sheet.saves))}. ` : ''}${start(sheetParts(d).test, 240)}` : start(d.parts.map(p => p.text).join(' ').replace(/\s+/g, ' '), 280)];
   if (kind === 'revision') return [and(d.variants.slice(1).map(v => v.name)), d.variants.slice(1).map(v => (v.copy ? `“${v.copy}”` : v.description)).join(' ')];
   return [d.title || d.purpose || d.description || 'A proposal', d.reason || d.note || ''];
@@ -776,6 +781,7 @@ export function todoView(h, x) {
       return { title: 'The team couldn’t agree', text: `They met ${x.tries} times about ${quoted(low(workTitle(h, kind, rest.join(':'))))} and didn’t go ahead.`, points };
     }
     case 'made': return h.made.get(x.id).sheet ? { title: 'Read the idea the team found', text: 'If you say yes, you try it once. What you measure then decides whether the team builds on it.', points: [] }
+      : h.made.get(x.id).model ? { title: 'Read the business model', text: 'The agents drafted a few that really differ, and chose this one. If you say yes, what they make after it goes with it.', points: [] }
       : { title: `Read ${thing(h, x.step)}`, text: 'The team made it. Nothing is done with it until you say yes.', points: [] };
     case 'outside': {
       const { work } = h.meeting.get(x.round), name = called(h, x.agent);
@@ -898,7 +904,7 @@ export function flowView(h, { step = null, asks = false } = {}) {
     }
     const m = h.made.list({ step: s.id, status: 'in_use' }).pop() || h.made.latest(s.id);
     stations.push({
-      id: s.id, by: 'team', state, done: m && m.decision ? [m.decision.by === OWNER ? 'You decided' : 'The team decided', `To ${ADVICE[m.decision.what]}`] : m ? [m.status === 'dropped' ? 'Put aside' : m.trial && m.trial.held ? 'You tried it, and it holds' : m.by === OWNER ? 'You wrote' : m.sheet ? 'The team found' : 'The team made', m.title] : null,
+      id: s.id, by: 'team', state, done: m && m.decision ? [m.decision.by === OWNER ? 'You decided' : 'The team decided', `To ${ADVICE[m.decision.what]}`] : m ? [m.status === 'dropped' ? 'Put aside' : m.trial && m.trial.held ? 'You tried it, and it holds' : m.by === OWNER ? (m.chosen ? 'You chose' : 'You wrote') : m.sheet ? 'The team found' : 'The team made', m.title] : null,
       now: about || (q && q.waiting ? (s.review ? 'Decide how to go on' : `Read ${thing(h, s.id)}`) : q && q.trying ? 'Try the idea once' : next.why === 'later' ? `Again ${onDay(next.next, today)}` : s.name),
       on: ['Your turn', 'you'], next: ['The team', s.name], to: ['team', m && m.id],
     });
@@ -983,7 +989,8 @@ const EVENTS = {
   'approval.requested': (h, e) => (e.data.type === 'launch' ? { text: `The team asked you to start ${expName(h, e.data.subject)}` } : null),
   'approval.approved': (h, e) => ({ launch: { text: `You started ${expName(h, e.data.subject)}`, to: ['tests', e.data.subject] }, made: { text: `You said yes to ${madeThing(h, e.data.subject)}`, to: ['team', e.data.subject] } }[e.data.type]),
   'approval.rejected': (h, e) => (['launch', 'made'].includes(e.data.type) ? { text: `You sent ${e.data.type === 'made' ? madeThing(h, e.data.subject) : expName(h, e.data.subject)} back to the team`, detail: e.data.note ? `“${e.data.note}”` : '' } : null),
-  'made.saved': (h, e) => (e.actor === OWNER ? { text: `You wrote ${titled(h, e.data.step, e.data.title)}`, to: ['team', e.subject] } : null),
+  'made.saved': (h, e) => (e.actor === OWNER ? { text: `You ${e.data.chosen ? 'chose' : 'wrote'} ${titled(h, e.data.step, e.data.title)}`, to: ['team', e.subject] } : null),
+  'made.learned': (h, e) => ({ text: `${{ heard: 'People told you that this is true', seen: 'The numbers show that this is true', wrong: 'You found out that this isn’t true' }[e.data.known]}: ${quoted(bare(e.data.text))}`, detail: e.data.source ? stop(e.data.source) : '', tone: e.data.known === 'wrong' ? 'bad' : '', to: ['team', e.subject] }),
   'made.tried': (h, e) => { const m = h.made.get(e.subject); return { text: `You tried ${quoted(m.title)}, and it ${e.data.held ? 'holds' : 'doesn’t hold'}`, detail: judge(m.sheet.measure, e.data.before, e.data.after).text, tone: e.data.held ? 'good' : 'bad', to: ['team', e.subject] }; },
   'made.decided': (h, e) => ({
     text: e.actor === OWNER ? { go_on: 'You decided at the pit stop to go on', change: 'You changed the plan at the pit stop', stop: 'You decided at the pit stop to stop' }[e.data.what] : 'The team went on after a pit stop',

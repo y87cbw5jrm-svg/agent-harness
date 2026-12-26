@@ -19,6 +19,7 @@ import { PitStop, ADVICE_ON } from './pitstop.js';
 import { Documents } from './documents.js';
 import { checkLaunch } from './rules.js';
 import { ADVICE, catalog, formatKit } from './ui.js';
+import { firstGuess, modelText } from './model.js';
 import { HOW, checkOutside, newKey, hashOf, looksLikeKey } from './outside.js';
 
 export { HarnessError, OWNER, SYSTEM, TEAM, DEFAULT_POLICY, ALWAYS_OWNER, SOURCE_KINDS, FRESH_DAYS, GROWTH, HOW, checkLaunch };
@@ -137,7 +138,7 @@ export class Harness {
     this.meeting.on('make', {
       question: step => this.made.forMeeting(step),
       check: (input, step) => this.made.check(input, step),
-      summary: d => `${d.title}: ${d.sheet ? `${d.sheet.before} → ${d.sheet.after}. ` : ''}${d.review ? `${sentence(`Advice: ${ADVICE_ON[d.review.advice]}`)} ${d.review.changes.map(c => c.text).join(' ')} ` : ''}${d.parts.map(p => p.text).join(' ')}`,
+      summary: d => `${d.title}: ${d.sheet ? `${d.sheet.before} → ${d.sheet.after}. ` : ''}${d.model ? `${modelText(d, cur())} ` : ''}${d.review ? `${sentence(`Advice: ${ADVICE_ON[d.review.advice]}`)} ${d.review.changes.map(c => c.text).join(' ')} ` : ''}${d.parts.map(p => p.text).join(' ')}`,
       /* An idea with a test sheet is tried in the real world, and that answers its forecast. The advice of
          a pit stop is answered by what the owner decides. */
       forecast: d => (d.sheet ? 'The chance that the first test shows it helps' : d.review ? 'The chance that the owner follows this advice' : 'The chance that the owner uses it without changes'),
@@ -510,6 +511,7 @@ export class Harness {
     };
     const meetings = this.meeting.list(actor).filter(r => ['draft', 'vote', 'round1', 'talk', 'round2'].includes(r.state));
     if (actor === OWNER) {
+      const find = this.toFindOut();
       return {
         ...base,
         approvals: this.approvals.list({ status: 'pending' }).map(a => ({ id: a.id, type: a.type, subject: a.subject, summary: a.summary, requestedBy: a.requestedBy, reasons: a.reasons })),
@@ -521,6 +523,7 @@ export class Harness {
         meetings,
         documents: { made: this.documents.all().length, fresh: this.documents.news().map(d => ({ id: d.id, name: d.name, title: d.title, day: d.day })), closed: !!this.documents.closed() },
         toTry: this.made.list({ status: 'trying' }).map(m => ({ made: m.id, title: m.title, measure: m.sheet.measure, ask: VALUE.ask, next: `When you have tried it: harness made tried ${m.id} --before <number> --after <number>`, worth: `When the people who need it told you: harness made worth ${m.id} heard --source "who said it"` })),
+        ...(find ? { toFindOut: find } : {}),
         toScore: this.meeting.toScore()
           .map(r => ({ meeting: r.id, question: r.question, next: `When you know the answer: harness resolve ${r.id} yes|no` })),
       };
@@ -534,6 +537,12 @@ export class Harness {
       alwaysOwner: ALWAYS_OWNER,
       next: this.nextFor(meetings.filter(r => r.waitingForYou)),
     };
+  }
+
+  /** What the owner had better find out first about the business model the team works from, or null. */
+  toFindOut() {
+    const m = this.made.model(), x = m && firstGuess(m);
+    return x ? { made: m.id, title: m.title, n: x.n + 1, text: x.text, find: x.find, next: `When you know: harness made learned ${m.id} ${x.n + 1} heard|seen|wrong --source "who said it, or which numbers show it"` } : null;
   }
 
   /** What an agent does now, in words: its meetings, then the step of the owner's workflow that is due. */

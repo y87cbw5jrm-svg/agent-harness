@@ -9,7 +9,8 @@ import { Harness, HarnessError } from './harness.js';
 import { checkLaunch } from './rules.js';
 import { LENSES } from './lenses.js';
 import { STRENGTH } from './understand.js';
-import { WAYS, SOURCES, EVERY, MAX_MINUTES, mapText } from './leverage.js';
+import { WAYS, SOURCES, EVERY, MAX_MINUTES, low, mapText } from './leverage.js';
+import { BLOCKS, EACH_EVERY, MAX_ROWS, MUSTS, SHAPES, SHARE, STARTS, knownText, methodText, modelLines, reallyText } from './model.js';
 import { SECTIONS, WISHES, FIELDS, IMPORTANCE, KNOWN } from './pve.js';
 import { ADVICE_ON, MAX_CHANGES } from './pitstop.js';
 import { toMarkdown } from './document-files.js';
@@ -114,6 +115,27 @@ const sheet = z.object({
   costs: z.array(z.object({ what: z.string(), amount: z.number().min(0).nullable().optional().describe('null while nobody knows it'), every: z.enum(Object.keys(EVERY)).optional() })).optional()
     .describe('What it may cost later, only if the test shows it helps. The owner sees these apart from the test'),
 });
+/* The sums of a business model: what one customer pays and costs, what it costs anyway, and what all of it rests on. */
+const lines = (every, about) => z.array(z.object({
+  what: z.string().describe('What the amount is for, in a few words'),
+  amount: z.number().min(0).nullable().optional().describe('null while nobody knows it. Never make one up'),
+  every: z.enum(Object.keys(every)).optional().describe('How often. A month when you leave it out'),
+  source: z.string().optional().describe('Where the amount comes from: the PvE, the owner’s own numbers, or a public source by its name. An amount without one is refused'),
+})).max(MAX_ROWS).describe(about);
+const businessModel = z.object({
+  start: z.enum(Object.keys(STARTS)).describe('Where this model starts. business_model says where you start in this meeting'),
+  shape: z.enum(Object.keys(SHAPES)).describe('How it earns: the way that brings in most'),
+  per: z.string().describe('Who pays, one of them, in one or two words, like "household"'),
+  income: lines(EVERY, 'What one of them pays'),
+  each: lines(EACH_EVERY, `What one of them costs, only because they are there. With every "${SHARE}" the amount is a percentage of what they pay, like the fee on a payment`).optional(),
+  fixed: lines(EVERY, 'What it costs anyway, also when nobody comes. It stays within the budget in the PvE').optional(),
+  hours: z.number().min(0).max(168).nullable().optional().describe('The owner’s own time in a week, in hours. null while nobody knows it'),
+  must: z.array(z.object({
+    text: z.string().describe('What has to be true, in one sentence that can turn out wrong'),
+    part: z.enum(BLOCKS.map(b => b.id)).optional().describe('The part of the model it is about'),
+    find: z.string().describe('How the owner can find out this week, for nothing if that can be done'),
+  })).min(MUSTS.min).max(MUSTS.max).describe('What has to be true for it to work, the most important first: only what would sink it. All of it is a guess until the owner finds out'),
+});
 const evidence = z.object({
   kind: z.enum(['data', 'past', 'doc', 'exp']).describe('data: data or a result; past: a past outcome; doc: a document; exp: experience only'),
   source: z.string().optional(),
@@ -168,6 +190,18 @@ function handler(fn) {
   };
 }
 
+/** What an agent reads before it drafts a business model: how to make one, where this agent starts, the model the
+    team works from, and what the owner found out so far. */
+function modelNow(h, me) {
+  const id = h.made.startOf(me), now = h.made.model(), found = h.made.found(), { currency } = h.policy();
+  return [
+    methodText(),
+    `Where you start this time: ${id}, ${low(STARTS[id].name)}. ${STARTS[id].what}`,
+    now ? [`The team works from ${now.id}, “${now.title}”.`, ...modelLines(now, currency).map(([what, text]) => `${what}: ${text}`), reallyText(now.model, h.data.payers(), currency)].filter(Boolean).join('\n') : 'The team doesn’t work from a business model now.',
+    found.length ? ['What the owner found out:', ...found.map(x => `- ${x.text.replace(/\.$/, '')}. ${knownText(x)}`)].join('\n') : '',
+  ].filter(Boolean).join('\n\n');
+}
+
 export function createServer(h, agentId) {
   /* An agent waiting for a seat may start its server: each call is refused until it has one. */
   if ((h.agent(agentId) || {}).status !== 'waiting') h.requireAgent(agentId);
@@ -193,14 +227,17 @@ export function createServer(h, agentId) {
     {}, () => h.workflow.view(), read);
   tool('leverage_map', 'The leverage map',
     'Where to look for a change worth making that costs almost nothing: three ways to use what is there already (redirect, coordinate, inform), the sources of free leverage, changes to get good at with what each gives people back and a first test for each, how to count the opportunity cost a change saves, where else the same change helps, and what still costs something. Read it before you draft the leverage step: start from the change you are most curious about, and find who needs it.', {}, () => mapText(), read);
+  tool('business_model', 'The business model',
+    'How to make a business model: the nine parts, which have to fit each other; where you start in this meeting, because models from the same place look alike; the ways to earn, each with what to watch; questions that get you away from how everyone does it; and what to ask of a model before anything is built on it. Then the model the team works from now, with its sums and what is still a guess, and what the owner found out about earlier ones. Read it before you draft the business model step, and whenever a choice depends on how the business earns money.', {}, () => modelNow(h, me), read);
   tool('make_draft', 'Draft what a step makes',
-    'Draft your version of what a step of the workflow asks for: every part of it, in full and ready to use. Your draft is sealed in the team’s meeting on that step, where every agent drafts its own; the team picks one and forecasts whether the owner would use it as it is. The team works from its pick at once, or after the owner’s yes when the step waits for it. If the owner sends it back, the step is due again, with what the owner wants different. The leverage step also takes a sheet. It says what opportunity cost the idea saves, because that is the value it creates: what people get back, and the best other thing they would do with it. The owner tries its test once, for free, and what is measured decides whether the team builds on the idea. There the forecast is the chance that the test shows it helps. A pit stop also takes your advice and, with the advice change, the changes to the business PvE: start from pve_check. There the forecast is the chance that the owner follows the advice.',
+    'Draft your version of what a step of the workflow asks for: every part of it, in full and ready to use. Your draft is sealed in the team’s meeting on that step, where every agent drafts its own; the team picks one and forecasts whether the owner would use it as it is. The team works from its pick at once, or after the owner’s yes when the step waits for it. If the owner sends it back, the step is due again, with what the owner wants different. The leverage step also takes a sheet. It says what opportunity cost the idea saves, because that is the value it creates: what people get back, and the best other thing they would do with it. The owner tries its test once, for free, and what is measured decides whether the team builds on the idea. There the forecast is the chance that the test shows it helps. The business model step also takes a model: its sums, and what has to be true for it to work. A pit stop also takes your advice and, with the advice change, the changes to the business PvE: start from pve_check. There the forecast is the chance that the owner follows the advice.',
     {
       step: z.string().describe('The step, like offer, funnel or own-1: see workflow'),
       title: z.string().describe('What this version is, in a few words'),
       parts: z.array(z.object({ name: z.string().describe('The part, as the step names it'), text: z.string() })).min(1).describe('Every part the step asks for'),
       serves: z.array(ref).optional().describe('What in the PvE it serves. Only a pit stop leaves it out: that is about all of it'),
       sheet: sheet.optional().describe('Only for the leverage step: the test sheet of the idea'),
+      model: businessModel.optional().describe('Only for the business model step: its sums. The harness works out what is left of them, so leave that out of your text'),
       advice: z.enum(Object.keys(ADVICE_ON)).optional().describe(`Only for a pit stop: ${Object.entries(ADVICE_ON).map(([k, v]) => `${k}, ${v}`).join('; ')}`),
       changes: z.array(z.object({
         why: z.string().describe('Which numbers or which customers ask for it'),

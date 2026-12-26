@@ -101,6 +101,19 @@ export function meet(h, kind, subject = '', { drafts = {}, pick, p = 50, probs =
   return h.meeting.view(OWNER, id);
 }
 
+/** The sums of a business model: families who pay every month for a meal plan that is there on Sunday. */
+export const model = (more = {}) => ({
+  start: 'people', shape: 'direct', per: 'family',
+  income: [{ what: 'Subscription', amount: 6, every: 'month', source: 'the plan' }],
+  each: [{ what: 'Fee on a payment', amount: 2, every: 'share', source: 'the price list of the bank' }],
+  fixed: [{ what: 'A place for the website', amount: 10, every: 'month', source: 'the bill of last month' }],
+  hours: 2,
+  must: [
+    { text: 'Families would rather pay €6 a month than plan their meals themselves.', part: 'income', find: 'Ask five families to pay for next month today.' },
+    { text: 'Schools let us tell parents about it', part: 'channels', find: 'Ask the head of one school.' },
+  ], ...more,
+});
+
 /** The test sheet of an idea from the leverage map: a shopping list in the order of the shop. */
 export const sheet = (more = {}) => ({
   way: 'inform', uses: ['knowledge', 'time'], before: 'A list in any order', after: 'A list in the order of the shop', minutes: 40,
@@ -111,7 +124,7 @@ export const sheet = (more = {}) => ({
 
 /** A version of what a step of the workflow makes, with every part filled in. */
 export const version = (h, step, more = {}) => ({
-  title: `The ${step}`, serves: ['business:P1'], ...(h.workflow.known(step).sheet ? { sheet: sheet() } : {}), ...(h.workflow.known(step).review ? { advice: 'go_on' } : {}),
+  title: `The ${step}`, serves: ['business:P1'], ...(h.workflow.known(step).sheet ? { sheet: sheet() } : {}), ...(h.workflow.known(step).model ? { model: model() } : {}), ...(h.workflow.known(step).review ? { advice: 'go_on' } : {}),
   parts: h.workflow.known(step).parts.map(name => ({ name, text: `${name}: for busy families who plan their meals on Sunday.` })), ...more,
 });
 

@@ -12,12 +12,13 @@
    No agent writes a document and no AI is asked, so they cost nothing and say nothing that isn't in the
    record. A document that can't be made never stops the work: the harness tries again at the next change. */
 import { Writer } from './document-write.js';
-import { KINDS, PHASES, partName, whenMade } from './document-words.js';
+import { KINDS, PHASES, oftenWord, partName, whenMade } from './document-words.js';
 import { asks, wishesOf, SECTIONS } from './pve.js';
 import { ENDED } from './experiments.js';
 import { PIT_STOP } from './pitstop.js';
 import { speaker, guessLanguage, localDay } from './plain.js';
-import { table } from './paper.js';
+import { SHARE } from './model.js';
+import { say, table } from './paper.js';
 import { need, clean, list, OWNER, SYSTEM, TEAM } from './util.js';
 
 const HOUR = 3600000, DAY = 24 * HOUR;
@@ -377,7 +378,22 @@ export class Documents {
     const m = this.h.store.get('made', id);
     if (!m) return [{ type: 'p', text: s.t('This text isn’t kept any more.', 'Deze tekst is niet meer bewaard.') }];
     const parts = but ? m.parts.slice(0, -but) : m.parts;
-    return parts.flatMap(p => [parts.length > 1 ? { type: 'head', text: partName(m.step, p.name, s.lang) } : null, ...p.text.split(/\n{2,}/).map(text => ({ type: 'text', text }))]);
+    return [...parts.flatMap(p => [parts.length > 1 ? { type: 'head', text: partName(m.step, p.name, s.lang) } : null, ...p.text.split(/\n{2,}/).map(text => ({ type: 'text', text }))]), ...(m.model ? this.sums(m.model, s) : [])];
+  }
+
+  /** The amounts of a business model, each with where it comes from, and what has to be true for it to work. What is
+      left of them stands with what the project is for. */
+  sums({ income, each, fixed, hours, must }, s) {
+    const { t } = s, part = (name, ...texts) => (texts.length ? [{ type: 'head', text: name }, ...texts.map(text => ({ type: 'text', text }))] : []);
+    const amount = x => (x.amount === null ? t('nobody knows how much yet', 'nog niemand weet hoeveel') : x.every === SHARE ? t(`${s.num(x.amount)}% of what they pay`, `${s.num(x.amount)}% van wat die betaalt`) : `${s.money(x.amount)} ${oftenWord(x.every, s.lang)}`);
+    const rows = xs => (xs.length ? [xs.map(x => `${x.what}: ${amount(x)}${x.source ? ` (${x.source.replace(/\.$/, '')})` : ''}`).join('\n')] : []);
+    return [
+      ...part(t('What one customer pays', 'Wat één klant betaalt'), ...rows(income)),
+      ...part(t('What one customer costs', 'Wat één klant kost'), ...rows(each)),
+      ...part(t('What it costs anyway', 'Wat het sowieso kost'), ...rows(fixed)),
+      ...part(t('What it asks of the owner', 'Wat het van de opdrachtgever vraagt'), ...(hours === null ? [] : [s.some(hours, 'About one hour a week|About # hours a week', 'Ongeveer één uur per week|Ongeveer # uur per week')])),
+      ...part(t('What has to be true for it to work', 'Wat er waar moet zijn om het te laten werken'), ...must.map((x, i) => `${i + 1}. ${say(x.text, x.find)}`)),
+    ];
   }
 
   /** Every document of the project up to a moment. */

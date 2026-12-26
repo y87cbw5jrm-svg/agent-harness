@@ -16,10 +16,12 @@ import { addOutside, bringBack, called, changeOutside, inMeeting, placeOf, takeO
 import { crew, icon, me, sprite } from './art.js';
 import { plain, planCopy, brief, afterBrief, story, turnOf, whereText, whenText, testView, onDay, localDay, madeList } from './words.js';
 import { fieldOf, mapView, mapWay, newMap, pickedView, readSheet, readWorth, worthField } from './map.js';
+import { countOf, countView, modelField, readModel } from './model.js';
 import { parseNumber, typeIn, typesIn, keepTyping, saveDay, wouldEnd, oddities, savedText, importFile, expectFile, exampleFile, openDays } from './numbers.js';
 import { Saver, SaveConflict } from './persist.js';
 import { TABS, blocksView, chatView, draftView, editorView, flowStrip, homeList, howView, permission, profitText, profitView, tabBar, waitingCount } from './views.js';
 import { judge } from '../src/leverage.js';
+import { MODEL, WHAT_IFS } from '../src/model.js';
 
 const $ = id => document.getElementById(id);
 const clock = () => new Date().toISOString();
@@ -186,13 +188,20 @@ function draw(id, view) {
   const range = inside && at.selectionStart != null ? [at.selectionStart, at.selectionEnd] : null;
   el.innerHTML = text;
   el.drawn = text;
-  for (const f of el.querySelectorAll('[data-keep]')) if (f.id in typed) f[f.type === 'checkbox' ? 'checked' : 'value'] = typed[f.id];
+  for (const f of el.querySelectorAll('[data-keep]')) if (f.id in typed) { f[f.type === 'checkbox' ? 'checked' : 'value'] = typed[f.id]; if (f.dataset.count) tally(f); }
   if (!inside) return true;
   if ($(inside) && !$(inside).disabled) {
     $(inside).focus({ preventScroll: true });
     if (range) try { $(inside).setSelectionRange(...range); } catch { /* not every field has a selection */ }
   } else if (el.tabIndex === -1) el.focus({ preventScroll: true });
   return true;
+}
+
+/** What is left of a business model with as many customers as its slider says. */
+function tally(slider) {
+  const id = slider.dataset.count, { model } = h.made.get(id), n = Number(slider.value), currency = h.policy().currency;
+  $(`with-${id}`).innerHTML = String(countView(model, n, currency));
+  slider.setAttribute('aria-valuetext', countOf(model, n, currency).says);
 }
 
 function show(view) {
@@ -645,7 +654,9 @@ function writeMade(step) {
   const empty = parts.findIndex(p => !p.text);
   if (!title) missing(`w-${step}-title`, 'Give it a title.');
   else if (empty >= 0) missing(`w-${step}-${empty}`, s.parts.length > 1 ? `Fill in “${s.parts[empty]}” too.` : 'Write the text first.');
-  else if (act(() => h.made.save(OWNER, step, { title, parts, ...(s.sheet ? { sheet: readSheet(step, { field, ticked, number: parseNumber }) } : {}) }), { at: refusal => fieldOf(step, refusal) })) {
+  else if (act(() => h.made.save(OWNER, step, {
+    title, parts, ...(s.sheet ? { sheet: readSheet(step, { field, ticked, number: parseNumber }) } : {}), ...(s.model ? { model: readModel(step, (h.made.latest(step) || {}).model, { field, number: parseNumber }) } : {}),
+  }), { at: refusal => (s.model ? modelField(step, refusal, field) : fieldOf(step, refusal)) })) {
     forget(`w-${step}-`);
     toast(h.made.latest(step).status === 'trying' ? 'Saved. Now try it once.' : 'Saved. The team works from yours now.');
     return true;
@@ -885,6 +896,22 @@ const ACTIONS = {
     else if (act(() => h.made.back(OWNER, d.id, why))) { delete typed[`change-${d.id}`]; if (ui.tab === 'today') toTop(); }
   },
   'drop-made': d => act(() => h.made.drop(OWNER, d.id)),
+  /* a business model */
+  'found-must': d => {
+    const [id, n] = d.id.split(':'), f = k => `must-${id}-${n}-${k}`, how = field(f('how')), source = field(f('source')), redo = how === 'wrong' && h.workflow.has(MODEL);
+    if (!how) missing(f('how'), 'Choose what you found out.');
+    else if (!source) missing(f('source'), { heard: 'Say who told you.', seen: 'Say which numbers show it.', wrong: 'Say how you found out.' }[how]);
+    else if (act(() => h.made.learned(OWNER, id, Number(n), { known: how, source }))) {
+      forget(f(''));
+      toast(redo ? 'Saved. The team makes another one, that doesn’t rest on it.' : 'Saved. The team knows it now.');
+      if (redo && ui.tab === 'today') toTop();
+    }
+  },
+  'use-draft': d => {
+    if (act(() => h.made.choose(OWNER, MODEL, d.id))) { toast(`The team works from “${h.made.latest(MODEL).title}” now.`); if (ui.tab === 'today') toTop(); }
+  },
+  'what-if': d => { const id = `change-${d.id}`, was = field(id); $(id).value = typed[id] = `${was ? `${was}\n` : ''}${WHAT_IFS[d.n]}`; keepTyped(); $(id).focus(); },
+  'add-model': () => { openSteps(); plugIn(MODEL); },
   'write-made': d => { if (writeMade(d.id) && ui.tab === 'today') toTop(); },
   'copy-made': d => copy(h.made.text(d.id, { you: true })),
   /* a pit stop: n is what the owner decides */
@@ -971,7 +998,7 @@ const ACTIONS = {
     ui.asking = d.id;
     render();
     const [what, about, how] = d.id.split(':');
-    $({ close: 'close-ask', change: `change-${about}`, write: `w-${about}-title`, file: 'file-from', wish: `wish-${about}-how`, check: `check-${about}-holds`, outside: how ? `out-${about}-name` : `b-ask-outside:${about}:hand` }[what] || 'b-never-mind')?.focus();
+    $({ close: 'close-ask', change: `change-${about}`, write: `w-${about}-title`, file: 'file-from', wish: `wish-${about}-how`, must: `must-${about}-${how}-how`, check: `check-${about}-holds`, outside: how ? `out-${about}-name` : `b-ask-outside:${about}:hand` }[what] || 'b-never-mind')?.focus();
   },
   'never-mind': () => { ui.asking = ''; ui.odd = []; render(); },
   'send-back': d => {
@@ -1129,6 +1156,7 @@ document.addEventListener('input', e => {
   if (e.target === $('idea') && !e.target.value.trim() && picked) pick(null); /* other words, so another idea */
   if (!e.target.matches('[data-keep]')) return;
   if (e.target.id === 'map-words') ui.map.words = e.target.value;
+  if (e.target.dataset.count) tally(e.target);
   typed[e.target.id] = e.target.type === 'checkbox' ? e.target.checked : e.target.value;
   if (ui.odd.length && e.target.matches('[data-day]')) { ui.odd = []; render(); } /* the question was about the old number */
 });

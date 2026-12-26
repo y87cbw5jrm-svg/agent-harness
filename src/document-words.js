@@ -1,6 +1,7 @@
 /* Words the project documents use more than once, each in English and in Dutch: what a document is called and
    which question it answers, what every step of the workflow is and delivers, and the names of its parts. */
 import { LIBRARY } from './workflow.js';
+import { SHAPES } from './model.js';
 
 /** The six phases of a project, the way Grit orders them in Projectmanagement. */
 export const PHASES = [
@@ -57,6 +58,10 @@ const STEPS = {
     en: ['Understanding the problem', 'Finds out what is really going on before anything is tried, and which explanations are worth testing.', 'An analysis, with the explanations in the order to test them'],
     nl: ['Het probleem begrijpen', 'Zoekt uit wat er echt aan de hand is voordat er iets geprobeerd wordt, en welke verklaringen een test waard zijn.', 'Een analyse, met de verklaringen in de volgorde waarin ze getest worden'],
   },
+  model: {
+    en: ['The business model', 'Works out how the business makes something people need, gets it to them and has something left of what they pay.', 'A business model with its sums, and with what has to be true for it to work'],
+    nl: ['Het bedrijfsmodel', 'Werkt uit hoe het bedrijf iets maakt wat mensen nodig hebben, dat bij hen brengt en iets overhoudt van wat zij betalen.', 'Een bedrijfsmodel met de sommen erbij, en met wat er waar moet zijn om het te laten werken'],
+  },
   offer: {
     en: ['The offer', 'Writes down what people get, what it costs and why they would say yes.', 'The offer, the way a customer reads it'],
     nl: ['Het aanbod', 'Schrijft op wat mensen krijgen, wat het kost en waarom ze ja zouden zeggen.', 'Het aanbod, zoals een klant het leest'],
@@ -109,6 +114,7 @@ export function stepWords(step, lang) {
 const PARTS = {
   leverage: ['Wat er nu gebeurt', 'Wat er mogelijk wordt', 'Wie het nodig heeft, en waar die vastloopt', 'Wat het werk al doet, voor niets', 'De eerste test, zonder kosten', 'Wiens toestemming of spullen het nodig heeft', 'Wie zou betalen om het te herhalen, en op welke voorwaarden'],
   customers: ['Wie ze zijn', 'Wat ze gedaan willen krijgen', 'Wat hen tegenhoudt', 'Waar ze te vinden zijn', 'De woorden die ze gebruiken', 'Wat nog een aanname is, en hoe dat uit te zoeken is'],
+  model: ['Voor wie het is', 'Wat ze terugkrijgen', 'Hoe het bij hen komt', 'Hoe het contact blijft', 'Waar ze voor betalen, en hoe', 'Waar het op draait', 'Wat er gedaan moet worden', 'Wie er ook een deel van doet', 'Wat het kost om het te laten draaien'],
   offer: ['Wat je krijgt', 'Voor wie het is', 'Wat het kost', 'Waarom dit', 'Als het niets voor je is'],
   funnel: ['Hoe mensen het bedrijf vinden', 'Wat ze als eerste zien', 'De eerste kleine stap', 'Hoe ze beslissen om te kopen', 'Na de aankoop', 'Hoe ze terugkomen en het verder vertellen', 'De zwakste stap, en wat daar te testen is'],
   pages: ['Kop', 'Eerste regels', 'Hoe het werkt', 'Wat het kost', 'Vragen die mensen stellen', 'De knop'],
@@ -118,6 +124,16 @@ const PARTS = {
   lookback: ['Wat we verwachtten', 'Wat de cijfers zeggen', 'Waar we ernaast zaten', 'Wat we nu anders doen', 'Wat we hierna proberen'],
   pitstop: ['Hoe het bedrijf ervoor staat', 'Wat we maakten, naast het plan', 'Hoe het team werkt', 'Wat we adviseren, en waarom'],
 };
+
+/** How often an amount comes back, in the reader's language. */
+export const oftenWord = (every, lang) => ({ once: ['once', 'één keer'], day: ['a day', 'per dag'], week: ['a week', 'per week'], month: ['a month', 'per maand'], year: ['a year', 'per jaar'] }[every] || ['', ''])[lang === 'nl' ? 1 : 0];
+
+/* The ways a business can earn (model.js), in Dutch. */
+const SHAPES_NL = {
+  direct: 'Mensen betalen voor wat ze krijgen', focus: 'Eén ding, heel goed gedaan', niche: 'Van veel dingen een beetje',
+  sides: 'Twee groepen die elkaar nodig hebben', free: 'Voor de meeste mensen gratis', open: 'Samen met anderen',
+};
+export const shapeName = (id, lang) => (!id ? '' : lang === 'nl' ? SHAPES_NL[id] : SHAPES[id].name);
 
 /** The name of a part of what was made in a step, in the reader's language. */
 export function partName(step, name, lang) {

@@ -1,7 +1,7 @@
 /* Every kind of moment a project document can be about. Each case makes a business that is at that moment, with
    its documents in English (en) or Dutch (nl), and returns it. */
 import { atPitStop, working, started, clock } from './business.js';
-import { workspace, readyTest, designTest, feed, makes, DAY } from './helpers.js';
+import { workspace, readyTest, designTest, feed, makes, model, version, DAY } from './helpers.js';
 import { OWNER } from '../src/harness.js';
 
 /* ---- a business from the app ---- */
@@ -39,12 +39,22 @@ const holds = (h, found) => {
   h.made.tried(OWNER, id, { before: 40, after: 30, minutes: 55 });
   if (found) h.made.worth(OWNER, id, { known: 'heard', source: 'Three parents, after their trip', ...found });
 };
-/** Then the plan changes, a test runs, the team holds a pit stop, and the owner ends the project. */
-const builds = (lang, found) => {
+/** The team works out a business model, and the owner says yes to it. more: what is different in its sums. */
+const earns = (h, more = {}) => {
+  h.workflow.use(OWNER, 'model-first');
+  makes(h, 'customers');
+  return h.made.use(OWNER, makes(h, 'model', { model: model(more) }).id);
+};
+/** Then the plan changes, a test runs, the team holds a pit stop, and the owner ends the project. first: what the
+    team makes before that, when it isn't a change from the leverage map. */
+const builds = (lang, found, first) => {
   const { h, clock: c } = onLine(lang);
-  h.workflow.use(OWNER, 'zero');
-  h.workflow.plug(OWNER, 'pitstop');
-  holds(h, found);
+  if (first) first(h);
+  else {
+    h.workflow.use(OWNER, 'zero');
+    h.workflow.plug(OWNER, 'pitstop');
+    holds(h, found);
+  }
   c.advance(1);
   const d = structuredClone(h.pve.root());
   h.pve.put(OWNER, { ...d, requirements: [...d.requirements, { id: '', text: 'Works on every phone sold since 2020.', check: 'Try it on three old phones.' }] }, {});
@@ -135,6 +145,43 @@ export const CASES = {
       if (a) h.approvals.decide(OWNER, a.id, 'approve');
     }
     c.advance(1);
+    h.tick();
+    return h;
+  },
+  /* the team works from a business model: one of the things it rests on is true, and the other a guess; or the owner
+     fills in one of their own, for a sale at a time or with amounts nobody knows yet */
+  earns: lang => builds(lang, null, h => {
+    const m = earns(h, { each: [{ what: 'Fee on a payment', amount: 2, every: 'share', source: 'the price list of the bank' }, { what: 'A welcome letter', amount: 4, every: 'once', source: 'the printer' }] });
+    h.made.learned(OWNER, m.id, 0, { known: 'heard', source: 'Four of the five parents I asked' });
+  }),
+  sale: lang => builds(lang, null, h => {
+    h.workflow.use(OWNER, 'model-first');
+    h.made.save(OWNER, 'model', { ...version(h, 'model'), model: { shape: 'niche', per: 'customer', income: [{ what: 'A book with recipes', amount: 24, every: 'once' }], each: [{ what: 'Print and post', amount: 9.5, every: 'once' }], fixed: [{ what: 'A stall on the market', amount: 60 }], must: ['People buy a book with recipes'] } });
+  }),
+  open: lang => builds(lang, null, h => {
+    h.workflow.use(OWNER, 'model-first');
+    h.made.save(OWNER, 'model', { ...version(h, 'model'), model: { per: 'customer', income: [{ what: 'Subscription', amount: null }] } });
+  }),
+  /* the same in a workflow without a test: the model stands in an appendix in full */
+  worked: lang => {
+    const { h, clock: c } = onLine(lang);
+    h.workflow.use(OWNER, 'content');
+    h.workflow.plug(OWNER, 'model');
+    for (const step of ['customers', 'model', 'content']) {
+      makes(h, step);
+      const a = h.approvals.list({ status: 'pending' })[0];
+      if (a) h.approvals.decide(OWNER, a.id, 'approve');
+    }
+    c.advance(1);
+    h.tick();
+    return h;
+  },
+  /* only a business model: there is nothing for customers to see yet */
+  alone: lang => {
+    const { h } = onLine(lang);
+    h.workflow.use(OWNER, 'model-first');
+    for (const step of ['customers', 'offer', 'pages', 'test', 'pitstop', 'growth']) h.workflow.unplug(OWNER, step);
+    h.made.use(OWNER, makes(h, 'model', { model: model() }).id);
     h.tick();
     return h;
   },

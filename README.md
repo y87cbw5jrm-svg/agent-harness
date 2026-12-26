@@ -14,7 +14,7 @@ owner's data sources (payments, analytics, ads), never from the agents. Profit i
 out in those sources. A version that makes less profit per customer than the current one can't win, and
 a test without measured profit ends undecided: nobody wins, and nobody's forecast is scored.
 
-It combines five methods:
+It combines six methods:
 
 | Method | In the harness |
 | --- | --- |
@@ -23,6 +23,7 @@ It combines five methods:
 | **Wicked Problems** | Understand before acting. An analysis needs a three-level cause map, all nine lenses, at least two competing explanations that each predict something the others don't, and a test order. The explanations, in that order, become the next experiments. One of the lenses is the minority rule: a few who won't bend can decide for everyone else, as when one strict eater picks the restaurant for the table. The report and the app show the owner what the team found through it. |
 | **Meeting** | How the team decides every piece of work. Each agent drafts its own version in private, or passes. The drafts open together without names and everyone votes; the draft with the most votes and one drawn at random go on the agenda. Each agent seals the chance that each works, they talk about the gap, seal again, and the team goes ahead with the one it gives the better chance. Every forecast gets a Brier score when reality answers it. See [Meetings](#meetings). |
 | ***Projectmanagement*** and ***Rapportagetechniek*** | A project goes through six phases, and at every milestone the harness makes the document that belongs there, from the project proposal to the final report. Which ones follows the book by Roel Grit. How they are written, for readers with little time, follows the one by Rien Elling and others. See [Project documents](#project-documents). |
+| ***Business Model Generation*** | How it all fits together and earns money, after the book by Alexander Osterwalder, Yves Pigneur and others, as an extra step. Every agent drafts another model, the harness does the sums, and you find out what has to be true for it to work. See [The business model](#the-business-model). |
 
 Around these sit the parts a business needs:
 
@@ -144,6 +145,7 @@ yours, blue the team's, pink real people, green a good result and red a problem.
      without it. All of it can be copied, and changed later.
    - Try an idea from the leverage map once, and fill in what you measured before and after. Ask the people
      who need it what they would do with what they get back, and fill that in too.
+   - Find out what has to be true for your business model to work, and fill in what you heard or saw.
    - Ask customers what they want, and fill in what they told you. Look now and then at what no number shows,
      and say whether it holds.
    - Decide at a pit stop. You read how the plan stands next to your numbers and what the team advises, and go
@@ -167,7 +169,7 @@ yours, blue the team's, pink real people, green a good result and red a problem.
 | Tests | The running test and the ones that ended: the versions, how far each is, the result |
 | Numbers | A day to fill in, files, and the profit per week |
 | Team | Who is on the team, the agents you brought along, the steps they take, what they made, their meetings, what the team may do alone, and the full log |
-| Plan | The plan, with how it stands next to your numbers and what is still a guess, to change or copy; what is settled in detail; the project documents, and closing the project; pausing everything; deleting the business |
+| Plan | The plan, with how it stands next to your numbers and what is still a guess, to change or copy; what is settled in detail; the business model; the project documents, and closing the project; pausing everything; deleting the business |
 
 What you type is saved as rows from two sources, `typed-counts` and `typed-money`, under the same rules as
 any import: changing a day adds the difference.
@@ -273,6 +275,7 @@ learn*, which works at once.
 | `leverage` The leverage map | A change people need that runs on what is there already, the opportunity cost it saves them, and a first test at no cost | Once, and again when an idea doesn't hold | Yes, and then you try it |
 | `customers` Your customers | Who they are, what they want to get done, and what holds them back | Once | |
 | `understand` Understand the problem | A Wicked Problems analysis: of the business, and of every finding | When there is something to understand | |
+| `model` The business model | [How it all fits together and earns money](#the-business-model): several models that differ, with their sums, and what has to be true | Once, and again when it rests on something that isn't true | Yes |
 | `offer` The offer | What people get, what it costs, and why they would say yes | Once | Yes |
 | `funnel` Marketing and sales funnel | Every stage from never having heard of you to coming back, each with a number to watch, and the weakest one | Once | |
 | `pages` The page | The text of your page, ready to put online | Once | Yes |
@@ -293,6 +296,7 @@ learn*, which works at once.
 | `funnel` | funnel, understand, test, lookback, growth |
 | `content` | customers, content, growth |
 | `quick-tests` | test, growth |
+| `model-first` | customers, model, offer, pages, test, pitstop, growth: the business model first |
 
 ```sh
 harness workflow                              # the steps, where each is, and what comes next
@@ -408,6 +412,85 @@ harness made skip made-1                      # or go on without the test
 ```
 
 In the app, the map is on the first screen, for anyone without an idea.
+
+## The business model
+
+How does a business make something people need, get it to them, and have something left of what they pay? The step
+`model` works that out before you build anything. It is an extra step. Without it everything works as before. With
+it the PvE still leads, the team still decides in meetings without roles, and only real numbers count.
+
+It follows *Business Model Generation* by Alexander Osterwalder, Yves Pigneur and others (Wiley, 2010,
+ISBN 978-0-470-87641-1). In the harness's words, with the chapters where the book has it:
+
+| The book | The harness |
+| --- | --- |
+| A business model is nine choices that hang together (*Canvas*) | The nine parts below. When one changes, the agents look at the others again |
+| Make several quite different models before you choose one, each from another place to start (*Design*) | Every agent drafts one in private, from its own place to start: what is there already, what people need, a new offer, or another way to earn |
+| Ask *what if*, to get away from how everyone in the trade does it (*Design*) | Eight such questions, for the agents, and for you when you ask for a change |
+| Many models follow a few patterns (*Patterns*) | Six ways to earn, to try out on the same business, each with what to watch |
+| Go from a sketch to the sums, and then to real customers (*Design*) | The harness does the sums, and the model says what has to be true for it to work. You find that out, and the tests decide |
+| Keep judging a model, also when the world around it changes (*Strategy*) | Six questions, which come back at every [pit stop](#the-workflow), next to what people really paid |
+
+| | The part | Its usual name |
+| --- | --- | --- |
+| **The people** | Who it is for | Customer segments |
+| | What they get back | Value propositions |
+| | How it reaches them | Channels |
+| | How you stay in touch | Customer relationships |
+| **The work** | What it runs on | Key resources |
+| | What has to be done | Key activities |
+| | Who else does part of it | Key partnerships |
+| **The money** | What they pay for, and how | Revenue streams |
+| | What it costs to run | Cost structure |
+
+### The sums
+
+An agent never does the sums. A model says which amounts it counts on and where each comes from, and the harness
+works out the rest. Take a planner for family dinners:
+
+| | | Where it comes from |
+| --- | --- | --- |
+| One family pays | €6 a month | The plan |
+| One family costs | 2% of what they pay, for the payment | The price list of the bank |
+| **What is left of that** | **€5.88 a month** | |
+| It costs anyway | €10 a month, for the website | The bill of last month |
+| **It pays for itself** | **From 2 paying customers on** | |
+
+- **An amount nobody knows stays open**, and so does every sum that needs it.
+- **Something has to be left.** An agent's draft in which every customer costs more than they pay is refused.
+- **Your time counts.** The model says how many hours a week it takes you. In the app you slide to a number of
+  customers, and see what is left in a month and for each of those hours.
+- **A price takes a share of what it is worth to people**, never all of it. For a change from the
+  [leverage map](#what-a-change-is-worth), the app shows how big that share is.
+
+### How the team makes one
+
+1. **Every agent drafts another model**, and the team picks one in a [meeting](#meetings).
+2. **You say yes**, ask for a change, write your own, or take another draft than the one the team picked.
+3. **You find out what has to be true.** Each model names two to five things it can't work without, and how to find
+   out about each. They are guesses until people told you so or the numbers show it, and only you fill that in. When
+   one turns out not to be true, the team makes another model, one that doesn't rest on it.
+4. **What comes after it goes with it**: the offer, the page and every other step. When the team makes another
+   model, it makes those again too.
+5. **It is held against what happens.** At a pit stop and in the [project documents](#project-documents), what
+   people really paid stands next to what the model counts on.
+
+```sh
+harness model                                 # how to make one, with a question for each part
+harness workflow use model-first              # or: harness workflow add model
+harness made learned made-2 1 heard --source "Four of the five parents I asked"
+harness made learned made-2 2 wrong --source "The head of the school said no"
+harness made others model                     # the drafts the team didn't pick
+harness made choose model draft-9bfc8693      # work from one of those instead
+harness made export made-2 --out model.md     # change the text and the sums in an editor
+harness made write model model.md
+```
+
+In the app, you plug it in from the *Plan* tab, or with *Change the steps*.
+
+Nothing is copied from the book. The harness doesn't use the drawing the book is known for, the *Business Model
+Canvas* of [Strategyzer](https://www.strategyzer.com/legal/usage-of-our-tools): it has a layout and words of its own,
+and has no ties with its makers.
 
 ## Project documents
 
@@ -708,7 +791,7 @@ workflow, the team's level and what the team may do alone. Its tools:
 | Area | Tools |
 | --- | --- |
 | Start | `status` |
-| The workflow | `workflow` (the owner's steps, read only), `make_draft` (what a step makes), `made_get` (what the team works from), `leverage_map` (where to look for an idea) |
+| The workflow | `workflow` (the owner's steps, read only), `make_draft` (what a step makes), `made_get` (what the team works from), `leverage_map` (where to look for an idea), `business_model` (how to make one, and the one in use) |
 | The PvE | `pve_list`, `pve_get`, `pve_trace` (gaps, and what is thin), `pve_check` (next to the owner's numbers), `pve_propose` |
 | Work | `task_create`, `task_complete` (drafts the report), `tasks` |
 | Understanding | `understand_guide`, `understand_save`, `understand_get`, `findings`, `finding_add` |
@@ -789,6 +872,9 @@ harness made [<id>]                     what the team made in them; and: made us
 harness leverage [<way>]                the leverage map: ideas that start at zero cost
 harness made tried <id> --before 40 --after 31   what you measured when you tried an idea; or: made skip <id>
 harness made worth <id> heard|seen|none --source "…"   the opportunity cost it saves people, as they told you
+harness model                           how to make a business model: see The business model
+harness made learned <id> <n> heard|seen|wrong --source "…"   whether what a business model rests on is true
+harness made others <step>              the drafts the team didn't pick; and: made choose <step> <draft>
 harness made decide <id> go_on|change|own|stop   at a pit stop; with change, --only 1,3 takes over some of the changes
 harness docs [<id>|<kind>]              the project documents: see Project documents; and: docs save|folder|on|off|language
 harness docs close [--note "…"]         end the project: everything stops, and the final report is made
@@ -909,6 +995,10 @@ model is involved, so the numbers measure the harness's rules. In short, from
 - **What a change is worth is what a few people say.** The harness keeps a guess apart from what people told you,
   but it can't tell whether they would really do that other thing, or pay for the change. The tests with real
   people show that.
+- **A business model counts on what is filled in.** The sums are right, but the amounts are as good as where they
+  come from. They look at one customer and one month: they know nothing about how fast customers come, how many
+  leave, or taxes. Guesses you haven't checked can sink a model with perfect sums. The tests and what people really
+  paid show whether it works.
 - **What customers want is as true as its source.** The harness can't tell whether someone really said it, or
   whether you asked the people who will buy. It keeps a guess apart from what was heard or seen, and says who
   told it. That an agent finds a wish likely never makes it more than a guess.
@@ -979,6 +1069,7 @@ src/workflow.js       the workflow: the library of steps, the owner's order, wha
 src/made.js           what the team makes in a step, and the owner's answer to it
 src/pitstop.js        the pit stop: the PvE next to the numbers, what is settled, the team's advice
 src/leverage.js       the leverage map, the test sheet of an idea, the opportunity cost it saves, and what a trial says
+src/model.js          the business model: its nine parts, how it earns, its sums and what has to be true
 src/documents.js      the project documents: which one is due at which milestone, versions, what is new
 src/document-*.js     what each says and in which words, as a Word file, a page or Markdown, and in a folder
 src/paper.js          how a report is put together: its parts, its numbers and its references
@@ -1008,6 +1099,7 @@ app/numbers.js        the app: the numbers the owner types in or brings in from 
 app/views.js          the app: what each part of the page shows
 app/documents.js      the app: the project documents, taking them along, and closing the project
 app/map.js            the app: the leverage map, the ideas on it, an idea's test sheet and what it is worth
+app/model.js          the app: the business model, its sums, and what to find out
 app/html.js           the app: templates that escape what they show, and the parts all views share
 app/main.js           the app: what happens when the owner taps something
 app/persist.js        the app: saving businesses in the artifact's database, in chunks

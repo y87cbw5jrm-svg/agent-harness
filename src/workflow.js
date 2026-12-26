@@ -8,6 +8,8 @@
                  One of them, the leverage map, makes an idea with a test at no cost, which the owner tries
                  once before anything is built on it (leverage.js). Another, the pit stop, holds the plan
                  against what happened and advises the owner to go on, change the plan or stop (pitstop.js).
+                 The business model comes with sums, which the harness does, and with what has to be true for
+                 it to work (model.js).
    A step of the last type is text, never code: a name, what to make, and the parts it must have. So an
    owner can make one in a minute and share it, and it can't do more than ask the team for a text.
 
@@ -20,6 +22,7 @@
 import { need, fail, clean, list, and, OWNER, SYSTEM } from './util.js';
 import { ENDED } from './experiments.js';
 import { LEVERAGE, PARTS } from './leverage.js';
+import { MODEL, MODEL_PARTS } from './model.js';
 import { PIT_STOP, PIT_PARTS } from './pitstop.js';
 
 export const REPEATS = { once: 'once', round: 'again after every test', week: 'every week' };
@@ -50,6 +53,10 @@ export const LIBRARY = [
     ['Who they are', 'What they want to get done', 'What holds them back', 'Where to find them', 'The words they use', 'What we still guess, and how to find out']),
   { id: 'understand', type: 'understand', rank: 20, group: 'understand', name: 'Understand the problem',
     what: 'Finds out what is really going on before anything is tried, and which explanations are worth testing.' },
+  make(MODEL, 25, 'make', 'The business model',
+    'How it all fits together and earns money. The team drafts models that really differ, each with its sums, and you see what has to be true for the best one to work.',
+    'Work out the business model: who it is for, what they get back, how it reaches them, what they pay for, what it runs on, what has to be done and what it costs. The nine parts have to fit each other. The plan leads: its price, its promises, its limits and its budget stay as they are. Make a model that differs from the one everybody thinks of first, so that the team can choose from several. Start with what is there already and costs nothing to use, and let customers pay for what comes later. Write each part in two or three concrete sentences. The sums hold the amounts, each with where it comes from, and an amount nobody knows stays open. Then say what has to be true for this model to work, what would sink it first, and how the owner can find that out this week, for nothing.',
+    MODEL_PARTS, { ask: true, model: true }),
   make('offer', 30, 'make', 'The offer',
     'What people get, what it costs, and why they would say yes.',
     'Write the offer of this business the way a customer reads it. The price, the promises and the limits in the plan stay as they are.',
@@ -99,6 +106,7 @@ export const SETS = [
   { id: 'funnel', name: 'Marketing and sales funnel', what: 'Draw the whole way to a sale, test the weakest stage first, and look back after every test.', steps: ['funnel', 'understand', 'test', 'lookback', 'growth'] },
   { id: 'content', name: 'Found without ads', what: 'Know your customers, make a content plan every week, and put more towards what grows by itself.', steps: ['customers', 'content', 'growth'] },
   { id: 'quick-tests', name: 'Quick tests', what: 'Straight from the plan to a test, and to the next one after that.', steps: ['test', 'growth'] },
+  { id: 'model-first', name: 'Business model first', what: 'Work out how it earns money before you build it, and check what has to be true. Then the offer, the page and tests, with a pit stop after every test.', steps: ['customers', MODEL, 'offer', 'pages', 'test', PIT_STOP, 'growth'] },
 ];
 
 const idsOf = steps => steps.map(s => s.id).join(' ');
@@ -476,9 +484,9 @@ export class Workflow {
         if (s.waiting) return yours(s.waiting);
         if (s.trying) return { step: s.id, wait: 'owner', text: on(s, `the owner tries ${s.trying} once and fills in what was measured.`, `try ${s.trying} once, and fill in what you measured.`) };
         if (s.due) {
-          const back = s.why === 'sent_back' ? this.h.made.get(s.made).note : '', failed = s.why === 'failed';
-          return { step: s.id, kind: 'make', subject: s.id, text: on(s, `draft your version (make_draft, step "${s.id}").${back ? ` The owner sent ${s.made} back: ${back}` : failed ? ` ${s.made} was tried and dropped: find another idea.` : ''}`,
-            back ? `the team makes it again. You sent ${s.made} back: ${back}` : failed ? `the team looks for another idea, because ${s.made} didn’t hold.` : 'the team makes it.') };
+          const back = s.why === 'sent_back' ? this.h.made.get(s.made).note : '', failed = s.why === 'failed', old = s.why === 'model';
+          return { step: s.id, kind: 'make', subject: s.id, text: on(s, `${s.model ? 'read business_model, and then ' : ''}draft your version (make_draft, step "${s.id}").${back ? ` The owner sent ${s.made} back: ${back}` : failed ? ` ${s.made} was tried and dropped: find another idea.` : old ? ` ${s.made} goes with an earlier business model: make it fit the one in use now.` : ''}`,
+            back ? `the team makes it again. You sent ${s.made} back: ${back}` : failed ? `the team looks for another idea, because ${s.made} didn’t hold.` : old ? 'the team makes it again, because the business model changed.' : 'the team makes it.') };
         }
       } else if (s.type === 'understand') {
         const w = this.h.understand.work();

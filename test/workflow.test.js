@@ -31,7 +31,8 @@ test('every step that comes with the harness is complete, and every ready-made w
   for (const s of LIBRARY) {
     assert.ok(s.name && s.what && s.rank && s.group, s.id);
     if (s.type !== 'make') continue;
-    assert.ok(s.task.length <= 1000 && s.parts.length >= 1 && s.parts.length <= MAX_PARTS && s.repeat in REPEATS, s.id);
+    /* A business model always has its nine parts. */
+    assert.ok(s.task.length <= 1000 && s.parts.length >= 1 && s.parts.length <= (s.model ? 9 : MAX_PARTS) && s.repeat in REPEATS, s.id);
     assert.equal(new Set(s.parts).size, s.parts.length, s.id);
     /* What customers read waits for the owner's yes, until the owner turns that off. */
     if (s.seen) assert.equal(s.ask, true, s.id);

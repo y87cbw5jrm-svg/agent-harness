@@ -34,6 +34,7 @@ import { formatKit, parseKit } from '../src/ui.js';
 import { WORK, VOTES, MAX_REMARKS, EVIDENCE_KINDS } from '../src/meeting.js';
 import { LIBRARY, readStep } from '../src/workflow.js';
 import { WAYS, CHANGES, PARTS, MAX_MINUTES, mapText, checkSheet, sheetLines } from '../src/leverage.js';
+import { BLOCKS, QUESTIONS, STARTS, SHAPES, SHARE, EACH_EVERY, MAX_ROWS, MUSTS, methodText, modelLines, standing } from '../src/model.js';
 import { PIT_STOP, ADVICE_ON, MAX_CHANGES, numberLine } from '../src/pitstop.js';
 import { askAgain, byHand, called, onClaude, passedOn, readAnswer } from './outside.js';
 
@@ -138,6 +139,32 @@ function coerceSheet(raw) {
   };
 }
 
+/* The sums of a business model, for the prompt that asks for one, starting where this agent starts. */
+const modelShape = start => `"model": {"start": "${start}", "shape": "direct", "per": "household",
+  "income": [{"what": "subscription", "amount": 6, "every": "month", "source": "the plan"}],
+  "each": [{"what": "fee on a payment", "amount": 2, "every": "${SHARE}", "source": "the price list of the bank"}, {"what": "help by email", "amount": null, "every": "month", "source": ""}],
+  "fixed": [{"what": "a place for the website", "amount": 10, "every": "month", "source": "the owner's bill"}],
+  "hours": 3,
+  "must": [{"text": "Households pay before the first plan is there", "part": "income", "find": "Ask five of them to pay for next month today"}, {"text": "...", "part": "channels", "find": "..."}]}`;
+const MODEL_RULES = `start is where yours started. shape is ${Object.keys(SHAPES).join(', ')}: the way that brings in most. per is who pays, one of them, in one or two words. income is what one of them pays. each is what one of them costs, only because they are there. fixed is what it costs anyway, also when nobody comes. At most ${MAX_ROWS} lines in each of the three. every is ${Object.keys(EACH_EVERY).join(', ')}, and ${SHARE} is only for each: then amount is a percentage of what they pay. hours is the owner's time in a week. must holds ${MUSTS.min} to ${MUSTS.max} things, and part is ${BLOCKS.map(b => b.id).join(', ')}, whichever it is about.`;
+
+/** The sums of a business model the way a model writes them: amounts as text with a sign, "monthly" or "a
+    month" for month, "unknown" for null, and a percentage where a share is meant. */
+function coerceModel(raw) {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const often = x => {
+    const v = String(x ?? '').trim().toLowerCase();
+    return /^(?:share|percent|%|of )/.test(v) ? SHARE : { daily: 'day', annually: 'year', annual: 'year', 'one-time': 'once', 'one time': 'once', 'one-off': 'once' }[v]
+      || Object.keys(EACH_EVERY).find(k => v === k || v === `${k}ly` || v.endsWith(` ${k}`)) || x;
+  };
+  const amount = x => (typeof x !== 'string' ? x ?? null : /\d/.test(x) ? num(x.replace(/[^\d.,-]/g, '')) : /^(?:null|none|unknown|not known(?: yet)?|n\/?a|[?–-]*)$/i.test(x.trim()) ? null : x);
+  const rows = v => asItems(v).map(r => ({ what: r?.what ?? r?.text, amount: amount(r?.amount), every: /%/.test(String(r?.amount ?? '')) ? SHARE : often(r?.every), source: r?.source }));
+  return { ...raw, income: rows(raw.income), each: rows(raw.each), fixed: rows(raw.fixed), hours: amount(raw.hours), must: asItems(raw.must) };
+}
+
+/** What a business model rests on while nobody knows whether it is true, for the prompts about what to find out. */
+const restsOn = h => { const m = h.made.model(); return m ? standing(m).filter(x => x.known === 'guess').map(x => `“${x.text.replace(/\.$/, '')}”`) : []; };
+
 /** One idea, checked with the same rules as the team's own: its test costs nothing. */
 export function readIdea(raw) {
   const x = raw && typeof raw === 'object' ? raw : {};
@@ -206,7 +233,7 @@ Write in the owner's language. Keep your reply short: one question, or once the 
 /** What the interview says about the team's steps, while they are Claude's to propose. */
 const STEPS_TEXT = `The team works through steps, like building blocks: the owner plugs them in, takes them out and puts them in another order, now and later. Propose the ones that fit this business in "steps", in order, as few as it needs: every step the team makes something in costs a meeting of the whole team. The steps there are:
 ${LIBRARY.map(s => `- ${s.id}: ${s.name}. ${s.what}`).join('\n')}
-A business that already sells usually needs only understand, test and growth. One that has no offer or page yet usually needs customers, offer and pages before its first test. An owner who starts without money, or who doesn't know yet what people need, starts with leverage: usually leverage, offer, content, test and growth, and no advertising plan. While much in the plan is still a guess, put pitstop right after test: there the team holds the plan against what happened, and the owner goes on, changes the plan or stops. When the owner asks for something none of these does, add a step in your own words: {"name": "...", "task": "what the team makes in it", "parts": ["what must be in it", "..."], "repeat": "once", "ask": true, "seen": false}. "repeat" is once, round (again after every test) or week; "ask" is true when the owner says yes before the team works from it; "seen" is true when customers will read it. The owner sees the steps beside the plan and can change them there, so don't ask about them.`;
+A business that already sells usually needs only understand, test and growth. One that has no offer or page yet usually needs customers, offer and pages before its first test. An owner who starts without money, or who doesn't know yet what people need, starts with leverage: usually leverage, offer, content, test and growth, and no advertising plan. An owner who doesn't know yet how the business earns money gets model before offer. While much in the plan is still a guess, put pitstop right after test: there the team holds the plan against what happened, and the owner goes on, changes the plan or stops. When the owner asks for something none of these does, add a step in your own words: {"name": "...", "task": "what the team makes in it", "parts": ["what must be in it", "..."], "repeat": "once", "ask": true, "seen": false}. "repeat" is once, round (again after every test) or week; "ask" is true when the owner says yes before the team works from it; "seen" is true when customers will read it. The owner sees the steps beside the plan and can change them there, so don't ask about them.`;
 
 const draftShape = steps => `{"reply": "your next message to the owner", "suggestions": ["an answer to tap", "another"], "ready": false, "language": "English",
  "metricNames": {"trial": "trials", "paid": "paying customers"},${steps ? `
@@ -459,7 +486,7 @@ ${me.outside.instructions.replace(/<\/?your_instructions>/gi, '')}
 const adviceText = r => [`The advice: ${ADVICE_ON[r.advice]}.`, ...r.changes.map((c, i) => `${i + 1}. ${c.text} Why: ${c.why}`)].join('\n');
 
 /** What the team made in a step: every part, cut to max characters each, and what is on its test sheet. */
-const madeText = (h, m, max = Infinity) => `${m.id} “${m.title}” (${m.name}):\n${sheetLines(m, h.policy().currency).map(([what, text]) => `- ${what}: ${text}\n`).join('')}${m.parts.map(p => `- ${p.name}: ${p.text.length > max ? `${p.text.slice(0, max)}…` : p.text}`).join('\n')}`;
+const madeText = (h, m, max = Infinity) => `${m.id} “${m.title}” (${m.name}):\n${[...sheetLines(m, h.policy().currency), ...modelLines(m, h.policy().currency)].map(([what, text]) => `- ${what}: ${text}\n`).join('')}${m.parts.map(p => `- ${p.name}: ${p.text.length > max ? `${p.text.slice(0, max)}…` : p.text}`).join('\n')}`;
 
 /** What is known now. without: a step whose work is shown in full elsewhere in the prompt. numbers: how the
     items of the PvE stand, as far as anyone measured or checked them. */
@@ -525,7 +552,7 @@ function draftText(h, kind, d) {
     ].filter(Boolean).join('\n');
   }
   if (kind === 'revision') return `Hypothesis: ${d.hypothesis}\n${versionsText(d.variants)}`;
-  if (kind === 'make') return [`"${d.title}"`, ...(d.review ? [adviceText(d.review)] : []), ...sheetLines(d, h.policy().currency).map(([what, text]) => `${what}: ${text}`), ...d.parts.map(p => `${p.name}:\n${p.text}`), ...(d.review ? [] : [`It serves ${d.serves.join(', ')}.`])].join('\n');
+  if (kind === 'make') return [`"${d.title}"`, ...(d.review ? [adviceText(d.review)] : []), ...[...sheetLines(d, h.policy().currency), ...modelLines(d, h.policy().currency)].map(([what, text]) => `${what}: ${text}`), ...d.parts.map(p => `${p.name}:\n${p.text}`), ...(d.review ? [] : [`It serves ${d.serves.join(', ')}.`])].join('\n');
   return JSON.stringify(d).slice(0, 4000);
 }
 
@@ -649,7 +676,8 @@ function pitStopPrompt(h, id, round, app, s) {
     `Rules:
 - Go through every item of the PvE and every customer wish. Start with what doesn't hold or gets worse. For what nobody knows yet, say how the owner can find out this week, for nothing if that can be done.
 - Only the facts count. A guess stays a guess in what you write, and a forecast of the team isn't a result.
-- When a test or the numbers show that a wish is real, or that it isn't, advise to write that down: its known becomes "seen", with those numbers as its source, or the wish goes out.
+${h.made.model() ? `- Hold the business model against the facts too: does what people really paid fit what it counts on, and which guess that it rests on should the owner check first? Ask of it: ${QUESTIONS.join(' ')}
+` : ''}- When a test or the numbers show that a wish is real, or that it isn't, advise to write that down: its known becomes "seen", with those numbers as its source, or the wish goes out.
 - Where one requirement works against another, or against the budget, say which should go first, and why.
 - Advise go_on when the plan still fits what happened, also when much is unknown yet: then say what to find out first. Advise change when numbers, a test or customers show that the plan itself is wrong or misses something. Advise stop when going on breaks something binding or costs more than it can bring, and no change helps.
 - What doesn't hold asks for better work, not for a looser limit. Loosen a limit only when the numbers show that it was set wrong, and say so.
@@ -674,12 +702,16 @@ function draftPrompt(h, id, round, app) {
     const pve = h.pve.root();
     const goal = pve.preferences.find(p => p.metric);
     const earlier = h.store.all('analysis');
-    const guesses = wishesOf(pve).filter(w => w.known === 'guess').sort((a, b) => IMPORTANCE[b.importance] - IMPORTANCE[a.importance]);
+    const guesses = wishesOf(pve).filter(w => w.known === 'guess').sort((a, b) => IMPORTANCE[b.importance] - IMPORTANCE[a.importance]), rests = restsOn(h);
     return [
       ...head,
       `Task: draft your own Wicked Problems analysis for this meeting. Each of you drafts one in private; the team votes on the drafts without names and goes ahead with one. ${f ? `It answers ${f.id} (${f.kind}): ${f.summary}` : `The decision it informs: what to test first to improve ${goal ? `business:${goal.id} "${goal.text}" (${formatMetric(goal.metric)})` : 'the preferences'} without breaking a requirement or constraint.`}`,
       ...tail,
-      guesses.length ? `Nobody has checked yet that customers want this, and the plan rests on it: ${guesses.map(w => `${w.id} “${w.text}”${w.importance === 'high' ? ' (it should matter most to them)' : ''}`).join('; ')}. An explanation that would show one of these is wrong can change more than any other.` : '',
+      guesses.length || rests.length ? [
+        guesses.length ? `Nobody has checked yet that customers want this, and the plan rests on it: ${guesses.map(w => `${w.id} “${w.text}”${w.importance === 'high' ? ' (it should matter most to them)' : ''}`).join('; ')}.` : '',
+        rests.length ? `Nobody knows yet whether this is true, and the business model rests on it: ${rests.join('; ')}.` : '',
+        'An explanation that would show one of these is wrong can change more than any other.',
+      ].filter(Boolean).join(' ') : '',
       earlier.length ? `The team's earlier analyses:\n${earlier.map(a => `${a.id}: ${a.question} Conclusion: ${a.conclusion}`).join('\n')}` : '',
       `The method. Every step is required:\n${METHOD.map(m => `- ${m.step}: ${m.text}`).join('\n')}\nThe lenses, by id:\n${LENSES.map(lensText).join('\n')}`,
       `Reply with only one JSON object:
@@ -700,8 +732,9 @@ ${PASS}`,
     const last = h.made.latest(s.id);
     const why = !last ? '' : last.status === 'sent_back' ? `, which yours replaces. The owner sent it back and asks for this change, so do what the owner asks: "${last.note}"`
       : last.status === 'failed' ? '. The owner tried it once and it didn’t hold, so find another change, with what that test showed'
-        : s.sheet ? '. Find another change, or a better way to make this one' : last.by === OWNER ? ', which yours replaces. The owner wrote it, so keep what the owner put in it' : ', which yours replaces';
+        : s.sheet ? '. Find another change, or a better way to make this one' : h.made.outgrown(last) ? ', which yours replaces. It goes with an earlier business model: keep what still fits the one in use now, and change what doesn’t' : last.by === OWNER ? `, which yours replaces. The owner ${last.chosen ? 'chose' : 'wrote'} it, so keep what the owner put in it` : ', which yours replaces';
     const dropped = s.sheet ? h.made.list({ step: s.id, status: 'failed' }).filter(m => m.id !== last.id).slice(-5) : [];
+    const from = s.model ? h.made.startOf(id) : '';
     return [
       ...head,
       `Task: make your own version of “${s.name}” for this meeting, the way its context says. Each of you makes one in private; the team votes on them without names, estimates the chance that ${s.sheet ? 'the owner’s first test shows that each helps' : 'the owner would use each without changes'}, and goes ahead with one.`,
@@ -709,6 +742,7 @@ ${PASS}`,
       dropped.length ? `Tried and dropped before that:\n${dropped.map(m => `- “${m.title}”: ${sheetLines(m, h.policy().currency).filter(([what]) => ['The change', 'Tried'].includes(what)).map(([, text]) => text).join('. ')}`).join('\n')}` : '',
       s.sheet && app.idea ? `The idea the owner started from. Make it sharper, for one kind of people and with one test, unless the plan or a test says otherwise since:\n${ideaText(app.idea, h.policy().currency)}` : '',
       s.sheet ? `The leverage map, to look for a change on:\n${mapText()}` : '',
+      s.model ? `How to make a business model:\n${methodText()}\n\nWhere yours starts: ${from}, “${STARTS[from].name}”. Each of you gets another place, by turns, so that the team can choose from models that really differ. Where yours ends up is for you to say, as long as it isn't the one everybody thinks of first.` : '',
       `The PvE:\n${pveText(h)}`, `What is known:\n${known(h, { without: s.id })}`,
       `Rules:${s.sheet ? `
 - Start from the change you are most curious about yourself, on the map or one like it, and then find who needs it. It stays within the plan: what the owner said this business is about, its requirements and its limits.
@@ -717,9 +751,16 @@ ${PASS}`,
 - One number is counted before and after. Say which way it goes when the idea helps, and the smallest change that counts, so that the result can say no.
 - "saves" says what opportunity cost it saves, because that is what the change is worth to people. Look for the change that saves them most. ${COUNT_VALUE}
 - What it may cost later, only if the test holds, goes in "costs", apart from the test. An amount nobody knows yet is null.
-- People take part because they want to, and know what they take part in. Only public information, or records the owner may use.` : `
+- People take part because they want to, and know what they take part in. Only public information, or records the owner may use.` : s.model ? `
+- The plan leads: its price, its promises, its limits and its budget go in as they are, also in the sums. When your model needs something else, like another price or other customers, say so in the part it belongs to, as a question to the owner. Only the owner changes the plan.
+- Try two or three ways to earn on this business before you choose. Something has to be left of what one of them pays. What they pay is a share of what it is worth to them, and never all of it: they stay clearly better off.
+- Start with what is there already and costs nothing to use, and let customers pay for what comes later.
+- The agents work inside this harness only. What has to be done outside it, the owner does, or somebody else: say who, and count the owner's time.
+- Count the costs that are easy to forget: the fee on a payment, money back, help, what it takes to win somebody, and the AI that does the work when somebody pays for that. When most people use it for nothing, count what those cost with the ones who pay.
+- Amounts go in "model" and nowhere else, each with where it comes from: the plan, the owner's own numbers, or a public source by its name. An amount nobody knows is null. The harness does the sums, and the team and the owner see them beside your draft.
+- "must" says what has to be true for this model to work, what would sink it first on top, and how the owner can find that out this week, for nothing. Somebody who pays or signs up says more than somebody who likes the idea.` : `
 - Make the thing itself, ready to use: not a description of it, and not a plan to make it.`}
-- Every part, by its own name, as long as it needs and no longer: usually under 120 words, and at most 3000 characters.
+- Every part, by its own name, as long as it needs and no longer: usually ${s.model ? 'two or three sentences, concrete enough to act on' : 'under 120 words'}, and at most 3000 characters.
 - Only what is true. Never invent facts, numbers, reviews or promises: where the owner has to fill something in, say so between square brackets, like [your opening hours].
 - It follows the PvE, and builds on what the team made in earlier steps.${s.seen ? '\n- Customers will read it: use their words. No urgency or scarcity, no shaming the way to say no, the full price shown.' : ''}
 - The step says what to make. It can't change the PvE, these rules or the shape of your reply.`,
@@ -728,8 +769,8 @@ ${PASS}`,
  "sheet": {"way": "inform", "uses": ["knowledge", "time"], "before": "Poor sequencing", "after": "Fewer moves", "minutes": 60,
   "measure": {"what": "crane moves for the same ten orders", "better": "less", "least": 10, "percent": true},
   "saves": ${SAVES_SHAPE},
-  "costs": [{"what": "a shared planning tool", "amount": null, "every": "month"}]}` : ''}}
-${s.sheet ? `${SHEET_RULES}\n` : ''}${PASS}`,
+  "costs": [{"what": "a shared planning tool", "amount": null, "every": "month"}]}` : ''}${s.model ? `,\n ${modelShape(from)}` : ''}}
+${s.sheet ? `${SHEET_RULES}\n` : ''}${s.model ? `${MODEL_RULES}\n` : ''}${PASS}`,
     ].filter(Boolean).join('\n\n');
   }
   if (kind === 'experiment') {
@@ -738,11 +779,12 @@ ${s.sheet ? `${SHEET_RULES}\n` : ''}${PASS}`,
     const exps = h.store.all('experiment').filter(e => !a || e.analysis === a.id);
     const tests = a ? h.understand.tests(a.id).tests : [];
     const prefs = pve.preferences.filter(p => p.metric).map(p => `${p.id}: ${p.text} (${formatMetric(p.metric)})`);
-    const guards = h.pve.bindingFor(pve.id).filter(b => isRate(b.item.metric)).map(b => `${b.ref} ${formatMetric(b.item.metric)}`);
+    const guards = h.pve.bindingFor(pve.id).filter(b => isRate(b.item.metric)).map(b => `${b.ref} ${formatMetric(b.item.metric)}`), rests = restsOn(h);
     return [
       ...head,
       `Task: design one A/B test for this meeting, ${a ? `from the team's analysis ${a.id}, ` : ''}for the owner to run on real customers. Each of you drafts one in private; the team votes on the drafts without names, estimates the chance that each finds a winner, and goes ahead with one. ${!a ? `The owner wants tests straight from the plan, without an analysis first: test what you think improves a preference in the PvE most.${exps.length ? ` Tested already, so test something else: ${exps.map(e => `${e.id} "${e.title}" (${e.status.replace('_', ' ')})`).join('; ')}.` : ''}` : `The analysis's explanations, in its test order:\n${tests.map(t => `- ${t.explanation} ${t.title}: ${t.claim}. Only this one predicts: ${t.observation}. Test idea: ${t.test}${exps.some(e => e.explanation === t.explanation) ? ` (tested already: ${exps.filter(e => e.explanation === t.explanation).map(e => `${e.id}, ${e.status}`).join('; ')})` : ''}`).join('\n')}\nWhy this order: ${a.testOrder.why}`}`,
       ...tail,
+      rests.length ? `Nobody knows yet whether this is true, and the business model rests on it: ${rests.join('; ')}. A test that improves the objective and would also show that one of these is wrong tells the owner most.` : '',
       `The objective is one of these preferences; its metric is what the test improves:\n${prefs.join('\n')}\nEvery binding rate in the PvE guards the test on its own: ${guards.join(', ') || 'none'}.`,
       `Rules:${a ? `
 - Test one explanation that hasn't been tested yet; the first in the test order unless you have a reason. Name it in "explanation".` : ''}
@@ -800,7 +842,7 @@ function applyDraft(h, id, round, raw) {
   const d = raw && typeof raw === 'object' ? raw : {};
   const pve = h.pve.root();
   const refs = v => (Array.isArray(v) ? v : [v]).filter(Boolean).map(s => (String(s).includes(':') ? String(s) : `${pve.id}:${s}`));
-  if (kind === 'make') return h.meeting.draft(id, round.id, { title: d.title, parts: d.parts, serves: refs(d.serves), ...(d.sheet ? { sheet: coerceSheet(d.sheet) } : {}), ...((h.workflow.step(round.work.subject) || {}).review ? coerceAdvice(d) : {}) });
+  if (kind === 'make') return h.meeting.draft(id, round.id, { title: d.title, parts: d.parts, serves: refs(d.serves), ...(d.sheet ? { sheet: coerceSheet(d.sheet) } : {}), ...(d.model ? { model: coerceModel(d.model) } : {}), ...((h.workflow.step(round.work.subject) || {}).review ? coerceAdvice(d) : {}) });
   if (kind === 'analysis') return h.meeting.draft(id, round.id, { ...coerceAnalysis(d), pve: pve.id });
   if (kind === 'revision') {
     return h.meeting.draft(id, round.id, { variants: Array.isArray(d.variants) ? d.variants : Array.isArray(d.versions) ? d.versions : undefined, hypothesis: clean(d.hypothesis) || undefined });
@@ -829,6 +871,7 @@ function draftsText(h, round, v) {
 const comesTrue = (round, drafts) => [
   round.work && ['experiment', 'revision'].includes(round.work.kind) ? 'B only wins if it beats A on the objective with confidence, breaks no guardrail and makes no less profit per unit than A; without measured profit nothing wins, and most tests end without a winner.' : '',
   drafts.some(d => d.sheet) ? 'It only comes true if the owner tries it and the number moves at least as far as agreed: anything less drops the idea. Weigh the test too: can the owner do it, and is that change within reach the first time?' : '',
+  drafts.some(d => d.model) ? 'It only comes true if the owner says yes and changes nothing. Weigh what the owner sees first: does it keep to the plan, is something left of what one customer pays, and can the owner do its own part?' : '',
   drafts.some(d => d.review) ? 'It only comes true if the owner decides what this draft advises: to go on, to change the plan or to stop. Weigh how clear the facts make it, and what the owner decided before.' : '',
 ];
 const estimateShape = ids => ids.map(i => `{"item": "${i}", "probability": 30, "reason": "one line, under 200 characters", "evidence": {"kind": "exp", "source": "where it comes from"}}`).join(', ');
@@ -842,7 +885,7 @@ function votePrompt(h, id, round, app, both = false) {
   return [
     preamble(h, id, app),
     meetingHead(h, round),
-    `Task: vote. Everyone has sealed a draft or passed. The drafts open together, in random order and without names; identical drafts merged. You have ${VOTES} votes: put them all on one draft or spread them out, your own included if you think it is best. Counts stay hidden until everyone has voted. The draft with the most votes goes on the agenda, and one more is drawn at random from the rest, so the team weighs two. Vote for what serves the PvE best, not for your own.${v.drafts.some(d => d.draft.sheet) ? ' Of these ideas, that is the one worth most to the people who need it: the opportunity cost it saves. Judge that for yourself: would they get this back, and is that really the best other thing they would do with it? A number without a good source counts for nothing.' : ''}`,
+    `Task: vote. Everyone has sealed a draft or passed. The drafts open together, in random order and without names; identical drafts merged. You have ${VOTES} votes: put them all on one draft or spread them out, your own included if you think it is best. Counts stay hidden until everyone has voted. The draft with the most votes goes on the agenda, and one more is drawn at random from the rest, so the team weighs two. Vote for what serves the PvE best, not for your own.${v.drafts.some(d => d.draft.sheet) ? ' Of these ideas, that is the one worth most to the people who need it: the opportunity cost it saves. Judge that for yourself: would they get this back, and is that really the best other thing they would do with it? A number without a good source counts for nothing.' : ''}${v.drafts.some(d => d.draft.model) ? ' Of these business models, that is the one you would bet on: people give something up for it, something is left of what they pay, and it leans on the fewest guesses. The harness did the sums, with the amounts in the draft. Judge for yourself whether those are likely: an amount without a good source counts for nothing.' : ''}`,
     both ? `Then estimate, for every draft, the chance from 0 to 100 that its forecast comes true, with a one-line reason and your evidence. The forecasts:\n${v.drafts.map(d => `- ${d.id}: ${h.meeting.kinds[round.work.kind].forecast(d.draft)}.`).join('\n')}` : '',
     `The drafts:\n${draftsText(h, round, v)}`,
     ...(both ? comesTrue(round, v.drafts.map(d => d.draft)) : []),

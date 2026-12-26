@@ -262,7 +262,23 @@ export class Data {
         : 'No payments source yet, so profit is unknown. Only real money from a real source counts.',
     };
   }
+
+  /** What people really paid over the last `days` days, for each person who did, with what went back to them
+      taken off: { people, average, currency, days }. null while no payment says who paid. at: up to when. */
+  payers({ days = 28, at } = {}) {
+    const { currency } = this.h.policy(), from = Date.parse(at || this.h.now()) - days * DAY, paid = new Map();
+    for (const s of this.h.store.all('source').filter(x => x.kind === 'payments' && x.status === 'active')) {
+      for (const r of this.h.store.observations(s.id)) {
+        if (r.currency === currency && r.unit && Date.parse(r.at) >= from && (!at || r.at <= at) && (r.value > 0 || PAID_BACK.test(r.metric))) paid.set(r.unit, (paid.get(r.unit) || 0) + r.value);
+      }
+    }
+    const totals = [...paid.values()].filter(x => x > 0);
+    return totals.length ? { people: totals.length, average: round(totals.reduce((t, x) => t + x, 0) / totals.length), currency, days } : null;
+  }
 }
+
+/* What goes back to someone who paid. */
+const PAID_BACK = /refund|chargeback/;
 
 function round(x) { return Math.round(x * 100) / 100; }
 
