@@ -13,6 +13,8 @@
    “you”, so that it can be passed on. */
 import { paper, part, section, p, quote, ul, facts, table, actions, sign, record, chapter, tableNo, say, quoted } from './paper.js';
 import { Facts, lower } from './document-facts.js';
+import { holdsName, partName, subjectWords, useName } from './document-words.js';
+import { USE, partsOf } from './apart.js';
 import { wishesOf, boundariesOf, risksOf, SECTIONS } from './pve.js';
 import { ENDED } from './experiments.js';
 import { PIT_STOP } from './pitstop.js';
@@ -90,7 +92,7 @@ export class Writer extends Facts {
     const { t, s } = this;
     const limit = this.budgetOf(doc), risks = this.risks(doc, steps, limit), names = steps.order.map(x => lower(this.step(x).name));
     const tests = steps.steps.some(x => x.type === 'test'), stops = steps.steps.some(x => x.id === PIT_STOP);
-    const gain = this.gain(at), earns = this.earns(this.modelAt(at)), news = before ? this.changed(before, { doc, steps }) : [], translated = before && !news.length && before.lang !== s.lang;
+    const gain = this.gain(at), earns = this.earns(this.modelAt(at)), learnt = this.learnt(this.takenAt(at)), news = before ? this.changed(before, { doc, steps }) : [], translated = before && !news.length && before.lang !== s.lang;
     return paper({
       title: doc.title, question: this.question('plan'),
       reader: t('The owner, and anyone who works with the team', 'De opdrachtgever, en iedereen die met het team werkt'),
@@ -115,7 +117,8 @@ export class Writer extends Facts {
         part('chapter', 'background', t('Background', 'Achtergronden'),
           p(t('The project starts from what the owner asked for:', 'Het project begint bij wat de opdrachtgever vroeg:')), quote(doc.request || doc.title),
           doc.problem ? [p(t('This is the problem behind it:', 'Dit is het probleem erachter:')), p(doc.problem)] : null,
-          this.wishes(wishesOf(doc))),
+          this.wishes(wishesOf(doc)),
+          facts(learnt)),
         part('chapter', 'result', t('Project result', 'Projectresultaat'),
           facts(this.offer(doc)), this.goals(doc),
           p(t('Only real numbers from the owner’s own sources count as progress. Profit comes first: a version that sells more but earns less doesn’t win.', 'Alleen echte cijfers uit de eigen bronnen van de opdrachtgever tellen als vooruitgang. Winst gaat voor: een versie die meer verkoopt maar minder oplevert, wint niet.'))),
@@ -240,7 +243,7 @@ export class Writer extends Facts {
             [t('What the team found', 'Wat het team vond'), analysis && (analysis.conclusion || analysis.situation)],
             [t('The explanation it tests', 'De verklaring die getest wordt'), why && [why.title, why.claim].filter(Boolean).join('\n')],
             [met ? t('What the team expects', 'Wat het team verwacht') : t('What the owner expects', 'Wat de opdrachtgever verwacht'), exp.hypothesis],
-            ...this.gain(exp.revisedAt || exp.createdAt),
+            ...this.gain(exp.revisedAt || exp.createdAt), ...this.learnt(this.takenAt(exp.revisedAt || exp.createdAt)),
           ])),
         part('chapter', 'demands', t('What the design has to meet', 'Waar het ontwerp aan moet voldoen'),
           ul([
@@ -280,29 +283,33 @@ export class Writer extends Facts {
 
   /** What the team made, where the workflow has no test: that is the design customers get to see. */
   designOfWork(all) {
+    if (all.every(m => m.apart)) return this.lesson(all);
     const made = all.slice(0, 26), first = chapter(made[0].id), last = chapter(made[made.length - 1].id); /* the letters there are */
     const { t, s } = this;
     const doc = this.h.pve.root(), shown = made.filter(m => (this.h.workflow.known(m.step) || {}).seen);
     /* A business model is for the owner: with nothing else to show, the report doesn't say it is for customers. */
-    const inside = !shown.length && made.some(m => m.model);
+    const inside = !shown.length && made.some(m => m.model || m.apart);
+    /* What was taken apart belongs to somebody else: it is there to learn from, and not to put into use. */
+    const taken = made.filter(m => m.apart), about = m => subjectWords(m.apart.of, s.lang);
     return paper({
-      title: inside ? t('What the business is built on', 'Waar het bedrijf op gebouwd is') : t('Ready for customers', 'Klaar voor de klant'), about: cap(s.and(made.map(m => lower(this.stepOf(m).name)))),
+      title: inside ? t('What the business is built on', 'Waar het bedrijf op gebouwd is') : t('Ready for customers', 'Klaar voor de klant'), about: cap(s.and([...new Set(made.map(m => lower(this.stepOf(m).name)))])),
       question: inside ? t('What did the team make, and why this?', 'Wat heeft het team gemaakt, en waarom dit?') : this.question('design'),
       reader: t('The owner, and whoever puts it into use', 'De opdrachtgever, en wie het in gebruik neemt'),
       parts: [
         part('summary', 'summary', t('Summary', 'Samenvatting'),
-          p(say(t(`The team has made what the business starts with: ${s.and(made.map(m => quoted(m.title)))}`, `Het team heeft gemaakt waar het bedrijf mee begint: ${s.and(made.map(m => quoted(m.title)))}`), t('It is ready to use', 'Het is klaar voor gebruik'), t('Nobody knows yet whether it works: the numbers will tell', 'Niemand weet nog of het werkt: dat moeten de cijfers laten zien')))),
+          p(say(taken.length ? t(`To learn from how it works, the team first took ${s.and(taken.map(about))} apart`, `Om te leren van hoe het werkt, ontleedde het team eerst ${s.and(taken.map(about))}`) : '',
+            t(`The team has made what the business starts with: ${s.and(made.filter(m => !m.apart).map(m => quoted(m.title)))}`, `Het team heeft gemaakt waar het bedrijf mee begint: ${s.and(made.filter(m => !m.apart).map(m => quoted(m.title)))}`), t('It is ready to use', 'Het is klaar voor gebruik'), t('Nobody knows yet whether it works: the numbers will tell', 'Niemand weet nog of het werkt: dat moeten de cijfers laten zien')))),
         part('introduction', 'intro', t('Introduction', 'Inleiding'),
           p(t('The team has now done every step in which it makes something.', 'Het team heeft nu elke stap gedaan waarin het iets maakt.')),
           p(inside ? t('This report answers two questions: what did the team make, and why this?', 'Dit rapport beantwoordt twee vragen: wat heeft het team gemaakt, en waarom dit?')
             : t('This report answers two questions: what do customers get to see, and why this?', 'Dit rapport beantwoordt twee vragen: wat krijgen klanten te zien, en waarom dit?')),
           p(t(`Chapter ${chapter('goal')} says what it is for, and chapter ${chapter('look')} what was made.${made.length === 1 ? ` Appendix ${first} gives the full text.` : ` Appendices ${first} ${made.length === 2 ? 'and' : 'to'} ${last} give the full texts.`}`,
             `Hoofdstuk ${chapter('goal')} zegt waar het voor is, en hoofdstuk ${chapter('look')} wat er gemaakt is.${made.length === 1 ? ` Bijlage ${first} geeft de volledige tekst.` : ` Bijlage ${first} ${made.length === 2 ? 'en' : 'tot en met'} ${last} geven de volledige teksten.`}`))),
-        part('chapter', 'goal', t('What it is for', 'Waar het voor is'), facts([...this.offer(doc), ...this.gain(this.h.now()), ...this.earns(this.modelAt(this.h.now()))]), this.goals(doc)),
+        part('chapter', 'goal', t('What it is for', 'Waar het voor is'), facts([...this.offer(doc), ...this.gain(this.h.now()), ...this.earns(this.modelAt(this.h.now())), ...this.learnt(taken)]), this.goals(doc)),
         part('chapter', 'look', t('What was made', 'Wat er gemaakt is'),
           p(t(`Table ${tableNo('made')} lists what the team made, and which points of the plan it answers.`, `Tabel ${tableNo('made')} noemt wat het team maakte, en op welke punten van het plan dat antwoord geeft.`)),
           table('made', t('What the team made', 'Wat het team maakte'), [t('What', 'Wat'), t('Title', 'Titel'), t('Who sees it', 'Wie het ziet'), t('What it answers', 'Waar het antwoord op geeft')],
-            made.map(m => [this.stepOf(m).name, m.title, shown.includes(m) ? t('Customers', 'Klanten') : t('Only the team', 'Alleen het team'), (m.serves || []).map(ref => this.itemText(ref)).filter(Boolean).slice(0, 3).join('\n')]))),
+            made.map(m => [this.stepOf(m).name, m.apart ? `${m.title}\n${cap(about(m))}` : m.title, shown.includes(m) ? t('Customers', 'Klanten') : t('Only the team', 'Alleen het team'), (m.serves || []).map(ref => this.itemText(ref)).filter(Boolean).slice(0, 3).join('\n')]))),
         part('conclusion', 'end', t('Conclusion and next steps', 'Conclusie en vervolg'),
           p(say(!shown.length ? t('Customers see none of this directly: it steers what the business does', 'Klanten zien hier niets rechtstreeks van: het stuurt wat het bedrijf doet')
             : shown.length === made.length ? t('Customers get to see all of this, because together it answers what the plan asks', 'Klanten krijgen dit allemaal te zien, omdat het samen antwoord geeft op wat het plan vraagt')
@@ -312,7 +319,63 @@ export class Writer extends Facts {
             [this.builder(), t('Puts it into use', 'Neemt het in gebruik'), t('Now', 'Nu')],
             [this.owner, t('Hands in the numbers, so that everyone sees what it does', 'Levert de cijfers aan, zodat iedereen ziet wat het doet'), t('Every week', 'Elke week')],
           ])),
-        ...made.map(m => part('appendix', m.id, `${this.stepOf(m).name}: ${quoted(m.title)}`, record('made', { id: m.id }))),
+        ...made.map(m => part('appendix', m.id, `${m.apart ? this.takenName(m) : this.stepOf(m).name}: ${quoted(m.title)}`, record('made', { id: m.id }))),
+      ],
+    });
+  }
+
+  /** Boxful, taken apart: what the text about one of those is called. */
+  takenName(m) { const name = cap(subjectWords(m.apart.of, this.s.lang)); return this.t(`${name}, taken apart`, `${name}, ontleed`); }
+
+  /** What there is to learn from what was taken apart, while the team hasn't made anything of its own yet. One of them
+      gets a chapter for its parts and one for the pieces, several get a chapter each. */
+  lesson(all) {
+    const { t, s } = this, made = all.slice(0, 26), name = m => subjectWords(m.apart.of, s.lang), names = s.and(made.map(name)), one = made.length === 1;
+    const kinds = made.map(m => m.apart.of.kind), ours = kinds.every(k => k === 'ours'), first = chapter(made[0].id), last = chapter(made[made.length - 1].id);
+    const rows = m => partsOf(m).filter(x => x.holds).map(x => [partName(m.step, x.name, s.lang), say(holdsName(x.holds, s.lang), cap(x.without)), this.sure(m.apart, x)]);
+    const without = m => (rows(m).length ? [
+      p(say(t(`Table ${tableNo(`parts-${m.id}`)} says what happens to ${name(m)} when a part is taken out`, `Tabel ${tableNo(`parts-${m.id}`)} zegt wat er met ${name(m)} gebeurt als een deel eruit gaat`), t('That is a judgment, however well the part itself is known', 'Dat is een oordeel, hoe goed het deel zelf ook bekend is'))),
+      table(`parts-${m.id}`, t(`${cap(name(m))}, part by part`, `${cap(name(m))}, deel voor deel`), [t('Part', 'Deel'), t('Without it', 'Zonder dit deel'), t('How the part is known', 'Hoe het deel bekend is')], rows(m)),
+    ] : one ? [] : [p(t('What happens when a part is taken out isn’t written down.', 'Wat er gebeurt als een deel eruit gaat, is niet opgeschreven.'))]);
+    const pieces = m => [
+      m.apart.use.length ? [one ? null : p(t('With the pieces, this business can do this:', 'Met de stukken kan dit bedrijf dit doen:')), facts(Object.keys(USE).map(k => [useName(k, s.lang), m.apart.use.filter(x => x.what === k).map(x => x.text).join('\n')]))]
+        : p(t('What this business can do with the pieces isn’t written down.', 'Wat dit bedrijf met de stukken kan, is niet opgeschreven.')),
+      m.apart.must.length ? [p(s.some(m.apart.must.length, 'It works as long as this is true:|It works as long as these things are true:', 'Het werkt zolang dit waar is:|Het werkt zolang deze dingen waar zijn:')), ul(m.apart.must.map(x => say(quoted(x.text), x.find)))]
+        : p(t('What it rests on isn’t written down.', 'Waar het op rust, is niet opgeschreven.')),
+    ];
+    const says = m => say(m.apart.core ? t(`${cap(name(m))} comes down to this: ${quoted(m.apart.core)}`, `${cap(name(m))} komt hierop neer: ${quoted(m.apart.core)}`) : t(`The team took ${name(m)} apart`, `Het team ontleedde ${name(m)}`));
+    const falls = one && this.partsThat(made[0].apart, 'falls'), loose = one && this.partsThat(made[0].apart, 'same');
+    const title = t(`What there is to learn from ${names}`, `Wat er van ${names} te leren valt`), judged = rows(made[0]).length > 0;
+    return paper({
+      title: ours ? t('What holds this business up', 'Wat dit bedrijf overeind houdt') : title.length <= 90 ? title : t('What there is to learn', 'Wat er te leren valt'),
+      about: cap(names), question: ours ? t('What holds this business up, and what can it do without?', 'Wat houdt dit bedrijf overeind, en wat kan het missen?') : t('What can this business learn from it?', 'Wat kan dit bedrijf ervan leren?'),
+      reader: t('The owner, and whoever builds on it', 'De opdrachtgever, en wie erop voortbouwt'),
+      parts: [
+        part('summary', 'summary', t('Summary', 'Samenvatting'),
+          ...made.map(m => p(says(m))),
+          p(say(falls ? t(`It falls over without ${falls}`, `Zonder ${falls} valt het om`) : '', loose ? t(`Nobody would miss ${loose}`, `Niemand zou ${loose} missen`) : '')),
+          p(ours ? t('These are judgments: only real numbers show whether they are right.', 'Dit zijn oordelen: alleen echte cijfers laten zien of ze kloppen.')
+            : t('Whether that works here too still has to show, with this business’s own customers.', 'Of dat hier ook werkt, moet nog blijken, bij de eigen klanten van dit bedrijf.'))),
+        part('introduction', 'intro', t('Introduction', 'Inleiding'),
+          p(t(`The team took ${names} apart, the way a mechanic takes a machine apart: to see what holds it up.`, `Het team ontleedde ${names}, zoals een monteur een machine uit elkaar haalt: om te zien wat het overeind houdt.`)),
+          p(ours ? t('This report answers two questions: what holds this business up, and what can it do without?', 'Dit rapport beantwoordt twee vragen: wat houdt dit bedrijf overeind, en wat kan het missen?')
+            : t('This report answers one question: what can this business learn from it?', 'Dit rapport beantwoordt één vraag: wat kan dit bedrijf ervan leren?')),
+          p(one ? t(`${judged ? `Chapter ${chapter('look')} takes the parts out, one at a time. ` : ''}Chapter ${chapter('use')} says what to do with the pieces. Appendix ${first} describes the parts themselves.`,
+            `${judged ? `Hoofdstuk ${chapter('look')} haalt de delen er één voor één uit. ` : ''}Hoofdstuk ${chapter('use')} zegt wat er met de stukken te doen is. Bijlage ${first} beschrijft de delen zelf.`)
+            : t(`Chapter ${s.and(made.map(m => chapter(`one-${m.id}`)))} each take one of them: what happens without each part, and what to do with the pieces. Appendices ${first} ${made.length === 2 ? 'and' : 'to'} ${last} describe the parts themselves.`.replace('Chapter', 'Chapters'),
+              `Hoofdstuk ${s.and(made.map(m => chapter(`one-${m.id}`)))} nemen er elk één: wat er zonder elk deel gebeurt, en wat er met de stukken te doen is. Bijlage ${first} ${made.length === 2 ? 'en' : 'tot en met'} ${last} beschrijven de delen zelf.`))),
+        ...(one ? [
+          judged ? part('chapter', 'look', t('What happens without each part', 'Wat er zonder elk deel gebeurt'), without(made[0])) : null,
+          part('chapter', 'use', t('What to do with the pieces', 'Wat er met de stukken te doen is'), pieces(made[0])),
+        ] : made.map(m => part('chapter', `one-${m.id}`, cap(name(m)), without(m), pieces(m)))),
+        part('conclusion', 'end', t('Conclusion and next steps', 'Conclusie en vervolg'),
+          p(say(kinds.includes('business') ? t('This is something to learn from, and not to copy: names, texts and pictures belong to whoever made them', 'Dit is om van te leren, en niet om na te maken: namen, teksten en beelden zijn van wie ze gemaakt heeft') : '',
+            ours ? t('Nothing in the business has changed yet: that is up to the owner', 'Er is nog niets aan het bedrijf veranderd: dat is aan de opdrachtgever') : t('Nothing has been made or tried for this business yet', 'Voor dit bedrijf is nog niets gemaakt of geprobeerd'))),
+          actions([
+            made.some(m => m.apart.must.length) ? [this.owner, ours ? t('Finds out whether what the business rests on is still true', 'Zoekt uit of waar het bedrijf op rust nog klopt') : t('Finds out whether what it rests on is true for this business’s own customers', 'Zoekt uit of waar het op rust ook klopt voor de eigen klanten van dit bedrijf'), t('This week', 'Deze week')] : null,
+            [this.owner, t('Chooses the next step, so that the team can build on it', 'Kiest de volgende stap, zodat het team erop kan voortbouwen'), t('After reading this', 'Na het lezen hiervan')],
+          ])),
+        ...made.map(m => part('appendix', m.id, `${this.takenName(m)}: ${quoted(m.title)}`, record('made', { id: m.id }))),
       ],
     });
   }
@@ -501,7 +564,7 @@ export class Writer extends Facts {
           facts([
             [t('The plan', 'Het plan'), s.some(stands.length, `Version ${f.version}: one requirement, limit or goal|Version ${f.version}: # requirements, limits and goals`, `Versie ${f.version}: één eis, grens of doel|Versie ${f.version}: # eisen, grenzen en doelen`)],
             [t('Money', 'Geld'), this.moneyText(f)], ['Tests', this.testsText(f)], [this.team, this.teamText(f)],
-            ...this.worth(f.idea && f.idea.saves), ...this.earns(f.model),
+            ...this.worth(f.idea && f.idea.saves), ...this.earns(f.model), ...this.learnt(f.taken),
           ])),
         part('chapter', 'good', t('What goes well', 'Wat goed gaat'),
           good.length ? [p(t(`Table ${tableNo('good')} lists what holds.`, `Tabel ${tableNo('good')} noemt wat klopt.`)), table('good', t('What holds', 'Wat klopt'), head, good.map(row))] : p(t('Nothing in the plan has been proven yet.', 'Nog niets in het plan is bewezen.'))),
@@ -578,6 +641,8 @@ export class Writer extends Facts {
             ...ended.map(e => `${quoted(e.title)}: ${this.outcome(e).answer.replace(/^\p{L}+: /u, '')}.`),
             team.resolved ? say(s.some(team.resolved, 'One of the team’s forecasts has been checked|# of the team’s forecasts have been checked', 'Eén voorspelling van het team is nagekeken|# voorspellingen van het team zijn nagekeken'), team.skill == null ? '' : team.skill > 0 ? t('They were better than a guess of fifty percent each time', 'Ze waren beter dan elke keer vijftig procent zeggen') : t('They were no better than a guess of fifty percent each time', 'Ze waren niet beter dan elke keer vijftig procent zeggen')) : '',
             ended.length ? '' : t('No test was finished, so nothing has been shown with real people.', 'Er is geen test afgerond, dus er is niets aangetoond bij echte mensen.'),
+            ...this.takenAt(at).map(({ apart: a }) => say(t(`${cap(subjectWords(a.of, s.lang))} was taken apart, to learn from`, `${cap(subjectWords(a.of, s.lang))} is ontleed, om van te leren`), a.core ? t(`It comes down to this: ${quoted(a.core)}`, `Het komt hierop neer: ${quoted(a.core)}`) : '',
+              a.use.some(x => x.what === 'keep') ? t(`This business could use ${s.and(a.use.filter(x => x.what === 'keep').map(x => quoted(x.text)))}`, `Dit bedrijf kon ${s.and(a.use.filter(x => x.what === 'keep').map(x => quoted(x.text)))} gebruiken`) : '')),
           ]),
           looks ? [p(t('The team wrote this when it last looked back:', 'Het team schreef dit toen het voor het laatst terugkeek:')), record('made', { id: looks.id })] : null),
         part('chapter', 'left', left.length ? t('What is left to do', 'Wat er nog te doen is') : t('Nothing is left open', 'Er staat niets meer open'), left.length ? ul(left) : p(t('Every task is done, and everything that could be checked holds.', 'Elke taak is gedaan, en alles wat te controleren was klopt.'))),

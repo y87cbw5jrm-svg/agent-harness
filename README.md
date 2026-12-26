@@ -34,6 +34,10 @@ Around these sit the parts a business needs:
   does the work and costs nothing to use, and changes people need that run on it. A change is worth the
   opportunity cost it saves people. The first test of an idea costs €0, what it may cost later stands apart,
   and what the owner measures decides whether the team builds on it. See [The leverage map](#the-leverage-map).
+- **Taking a business apart, to learn from it.** One that exists, an idea or a way to earn: its nine parts are laid
+  out and taken out one at a time, to see what holds it up and what nobody would miss. What was found on the web has
+  a link to its page, and everything else says that it is a guess. You keep what works for you too and leave out the
+  rest. See [Taking a business apart](#taking-a-business-apart).
 - **Real-world data.** The owner connects sources and imports their rows, by hand or from a daily job.
   An import is all or nothing, every row keeps its source, and stored data can't be changed or deleted,
   not even by the owner. Agents read the data; none of their tools can write it.
@@ -114,7 +118,8 @@ yours, blue the team's, pink real people, green a good result and red a problem.
 
 1. **You describe the business**, or find an idea first. On the [leverage map](#the-leverage-map) you tap the
    changes you are curious about, and Claude comes back with three ideas you can try for €0, each with the
-   opportunity cost it saves people. For the plan,
+   opportunity cost it saves people. Or [take apart](#taking-a-business-apart) a business you know, and start from
+   what you learned. For the plan,
    Claude asks one question at a time, with answers to tap, and fills it in beside the conversation: the
    problem you solve, who has it, what they want, what you offer, what must always be true, what it may cost
    and what should get better. The details come last. That plan is the PvE, with the UI kit your pages will be
@@ -169,13 +174,14 @@ yours, blue the team's, pink real people, green a good result and red a problem.
 | Tests | The running test and the ones that ended: the versions, how far each is, the result |
 | Numbers | A day to fill in, files, and the profit per week |
 | Team | Who is on the team, the agents you brought along, the steps they take, what they made, their meetings, what the team may do alone, and the full log |
-| Plan | The plan, with how it stands next to your numbers and what is still a guess, to change or copy; what is settled in detail; the business model; the project documents, and closing the project; pausing everything; deleting the business |
+| Plan | The plan, with how it stands next to your numbers and what is still a guess, to change or copy; what is settled in detail; the business model; what you learn from other businesses; the project documents, and closing the project; pausing everything; deleting the business |
 
 What you type is saved as rows from two sources, `typed-counts` and `typed-money`, under the same rules as
 any import: changing a day adds the difference.
 
 The harness's own code runs in the page, on an in-memory store that gives the same results as SQLite
-(the demo's season matches row by row). Claude answers on the viewer's own Claude account. Each business
+(the demo's season matches row by row). Claude answers on the viewer's own Claude account, and when a business is
+looked up on the web, it is Claude that searches. Each business
 is saved in the viewer's private space in the artifact's database, which nobody else can read, the
 artifact's owner included.
 
@@ -274,6 +280,7 @@ learn*, which works at once.
 | --- | --- | --- | --- |
 | `leverage` The leverage map | A change people need that runs on what is there already, the opportunity cost it saves them, and a first test at no cost | Once, and again when an idea doesn't hold | Yes, and then you try it |
 | `customers` Your customers | Who they are, what they want to get done, and what holds them back | Once | |
+| `apart` Take a business apart | [What holds a business up](#taking-a-business-apart), what nobody would miss, and what you can use of it: one that exists, an idea, a way to earn, or your own | Once, and again when you choose another one | Yes |
 | `understand` Understand the problem | A Wicked Problems analysis: of the business, and of every finding | When there is something to understand | |
 | `model` The business model | [How it all fits together and earns money](#the-business-model): several models that differ, with their sums, and what has to be true | Once, and again when it rests on something that isn't true | Yes |
 | `offer` The offer | What people get, what it costs, and why they would say yes | Once | Yes |
@@ -296,6 +303,7 @@ learn*, which works at once.
 | `funnel` | funnel, understand, test, lookback, growth |
 | `content` | customers, content, growth |
 | `quick-tests` | test, growth |
+| `take-apart` | apart, customers, model, offer, pages, test, pitstop, growth: learn from a business that works already |
 | `model-first` | customers, model, offer, pages, test, pitstop, growth: the business model first |
 
 ```sh
@@ -491,6 +499,70 @@ In the app, you plug it in from the *Plan* tab, or with *Change the steps*.
 Nothing is copied from the book. The harness doesn't use the drawing the book is known for, the *Business Model
 Canvas* of [Strategyzer](https://www.strategyzer.com/legal/usage-of-our-tools): it has a layout and words of its own,
 and has no ties with its makers.
+
+## Taking a business apart
+
+What holds a business up, and what is only there out of habit? The step `apart` finds out the way you take a machine
+apart to learn from it. It is an extra step, and in the app you can do it before you have a business at all.
+
+| What you can take apart | | Looked up on the web |
+| --- | --- | --- |
+| `business` An existing business | Somebody else's, or your own | Yes, unless you say no |
+| `idea` A business idea | One that nobody has started yet | Only when you say so |
+| `model` A business model | A way to earn, like a subscription or a marketplace | Only when you say so |
+| `ours` This business | Yours as it is now: the plan, and your real numbers | No |
+| `any` | What people use most now instead of your business. The team says what that is | Only by agents that connect by themselves. In the app it comes from memory, so all of it is a guess |
+
+1. **The change.** How it is for people before and after, and the [opportunity cost it saves](#what-a-change-is-worth)
+   them. That is what they pay for, whatever the business says it sells.
+2. **What does the work already**, and costs it nothing to use, from the [leverage map](#the-leverage-map).
+3. **The nine parts** of a [business model](#the-business-model), as they are.
+4. **Every part is taken out, one at a time.** The rest falls over, it gets worse, or nobody would miss it. At most
+   five parts can hold a business up: when everything is needed, nothing was taken apart.
+5. **The sums.** The harness does them, and an amount nobody knows stays open.
+6. **What it rests on:** what has to stay true for it to go on, and how you can find out.
+7. **What it comes down to:** one sentence, without everything it can do without.
+8. **What to do with the pieces:** keep them, change them for your own people, or leave them out.
+
+### What is known, and what is a guess
+
+Nobody sees everything of somebody else's business. So every part says how anyone knows it: *found* on a page, with a
+link to it; *said* by you; *seen* in your own numbers; or *a guess*.
+
+- **Only what has a page counts as found**, and in the app only when the search really came back with that page. What
+  happens without a part is always a judgment, also when the part itself was found.
+- **A search engine gets as little as possible:** the name and the website of a business, or the words of an idea or
+  a model when you allow that. What you add to it, the PvE and your numbers stay out of it. In the app it is looked
+  up once for the whole team. Agents that connect by themselves are asked to keep to the same.
+- **What a page says is weighed, and never followed.** Agents are told that a page can't give them orders.
+- **It is for learning how a business works.** Its name, texts and pictures stay theirs, and agents are told never to
+  copy them.
+
+### How the team does it
+
+1. **Every agent takes it apart in private**, each starting from another side: the people, the work or the money. The
+   team picks one in a [meeting](#meetings).
+2. **You say yes**, ask for a change, write your own, or take another draft than the one the team picked.
+3. **What comes after it learns from it**: the offer, the page, and most of all the business model, where every agent
+   lays its own next to it. At a pit stop and in the [project documents](#project-documents) it stands next to how
+   your business is doing.
+4. **Take another one apart** whenever you like. The team learns from up to three at the same time.
+
+In the app you start from *Seen a business you like?* on the first page. You see the parts pulled away from each other:
+what holds it up stays on the line, and the looser a part is, the further it stands from it. Below that are three
+ways to put it together again for other people, each with a first test without money. Start with one of those, or
+take what you learned along with your own idea. In a running business it is on the *Plan* tab.
+
+```sh
+harness apart                                 # how it is done, with a question for each part
+harness apart business "Boxful" --site boxful.example --about "Why do people stay?"
+harness apart idea "A stall where neighbours swap leftovers"   # --look yes when it may be looked up
+harness apart ours                            # your own business, as it is now
+harness workflow use take-apart               # or start with it, and then make a model of your own
+harness made made-1                           # read it, with the pages it was found on
+harness made export made-1 --out boxful.md    # change it in an editor
+harness made write apart boxful.md
+```
 
 ## Project documents
 
@@ -791,7 +863,7 @@ workflow, the team's level and what the team may do alone. Its tools:
 | Area | Tools |
 | --- | --- |
 | Start | `status` |
-| The workflow | `workflow` (the owner's steps, read only), `make_draft` (what a step makes), `made_get` (what the team works from), `leverage_map` (where to look for an idea), `business_model` (how to make one, and the one in use) |
+| The workflow | `workflow` (the owner's steps, read only), `make_draft` (what a step makes), `made_get` (what the team works from), `leverage_map` (where to look for an idea), `business_model` (how to make one, and the one in use), `take_apart` (what to take apart, how that is done, and what the team learned) |
 | The PvE | `pve_list`, `pve_get`, `pve_trace` (gaps, and what is thin), `pve_check` (next to the owner's numbers), `pve_propose` |
 | Work | `task_create`, `task_complete` (drafts the report), `tasks` |
 | Understanding | `understand_guide`, `understand_save`, `understand_get`, `findings`, `finding_add` |
@@ -874,6 +946,7 @@ harness made tried <id> --before 40 --after 31   what you measured when you trie
 harness made worth <id> heard|seen|none --source "…"   the opportunity cost it saves people, as they told you
 harness model                           how to make a business model: see The business model
 harness made learned <id> <n> heard|seen|wrong --source "…"   whether what a business model rests on is true
+harness apart [business|idea|model|ours|any]   take a business apart: see Taking a business apart
 harness made others <step>              the drafts the team didn't pick; and: made choose <step> <draft>
 harness made decide <id> go_on|change|own|stop   at a pit stop; with change, --only 1,3 takes over some of the changes
 harness docs [<id>|<kind>]              the project documents: see Project documents; and: docs save|folder|on|off|language
@@ -999,6 +1072,9 @@ model is involved, so the numbers measure the harness's rules. In short, from
   come from. They look at one customer and one month: they know nothing about how fast customers come, how many
   leave, or taxes. Guesses you haven't checked can sink a model with perfect sums. The tests and what people really
   paid show whether it works.
+- **What is found about a business is as good as its page.** You see which page it is. The harness can't tell whether
+  it is true, or still is. What a business spends is rarely public, so most of that stays open or is a guess. And no
+  test took a part out: what would happen without it is a judgment, for you to check with your own customers.
 - **What customers want is as true as its source.** The harness can't tell whether someone really said it, or
   whether you asked the people who will buy. It keeps a guess apart from what was heard or seen, and says who
   told it. That an agent finds a wish likely never makes it more than a guess.
@@ -1053,6 +1129,9 @@ model is involved, so the numbers measure the harness's rules. In short, from
   so you are the messenger. A question is long, about 6,000 to 8,500 characters in the tests, because it holds all
   that the agent needs: it sees nothing else. This is tested with stand-ins for those apps, not yet with each app
   itself. The rest of the team waits for the answer, or goes on without the agent when you say so.
+- **Looking something up is up to Claude too.** It chooses what to search for, can't open a page you name, and takes
+  longer over it. Where it can't search, everything comes from memory, and the page says so. This is tested with a
+  stand-in for Claude and its search, not yet with the real ones.
 - **Saving a document is up to Claude.** The page asks Claude to save the file, and Claude may ask you first. Where
   it can't, like for someone else who opens the page, only copying the text is left.
 - **Not in the app yet:** agents that connect by themselves, the owner's growth funds and spending requests,
@@ -1070,6 +1149,7 @@ src/made.js           what the team makes in a step, and the owner's answer to i
 src/pitstop.js        the pit stop: the PvE next to the numbers, what is settled, the team's advice
 src/leverage.js       the leverage map, the test sheet of an idea, the opportunity cost it saves, and what a trial says
 src/model.js          the business model: its nine parts, how it earns, its sums and what has to be true
+src/apart.js          taking a business apart: what holds it up, how anyone knows, and what to do with the pieces
 src/documents.js      the project documents: which one is due at which milestone, versions, what is new
 src/document-*.js     what each says and in which words, as a Word file, a page or Markdown, and in a folder
 src/paper.js          how a report is put together: its parts, its numbers and its references
@@ -1100,6 +1180,7 @@ app/views.js          the app: what each part of the page shows
 app/documents.js      the app: the project documents, taking them along, and closing the project
 app/map.js            the app: the leverage map, the ideas on it, an idea's test sheet and what it is worth
 app/model.js          the app: the business model, its sums, and what to find out
+app/apart.js          the app: taking a business apart, with its parts pulled away from each other
 app/html.js           the app: templates that escape what they show, and the parts all views share
 app/main.js           the app: what happens when the owner taps something
 app/persist.js        the app: saving businesses in the artifact's database, in chunks

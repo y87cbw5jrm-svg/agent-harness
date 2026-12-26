@@ -2,6 +2,8 @@
    which question it answers, what every step of the workflow is and delivers, and the names of its parts. */
 import { LIBRARY } from './workflow.js';
 import { SHAPES } from './model.js';
+import { HOLDS, SHORT, USE, startOf } from './apart.js';
+import { SOURCES } from './leverage.js';
 
 /** The six phases of a project, the way Grit orders them in Projectmanagement. */
 export const PHASES = [
@@ -53,6 +55,10 @@ const STEPS = {
   customers: {
     en: ['The customers', 'Finds out who they are, what they want to get done and what holds them back.', 'A description of the customers, with what is known and what is still a guess'],
     nl: ['De klanten', 'Zoekt uit wie ze zijn, wat ze gedaan willen krijgen en wat hen tegenhoudt.', 'Een beschrijving van de klanten, met wat bekend is en wat nog een aanname is'],
+  },
+  apart: {
+    en: ['Taking a business apart', 'Takes a business, an idea or a way to earn apart to learn from it: what holds it up, what nobody would miss and what this business can use.', 'What it comes down to, its nine parts with how each of them is known, and what to keep, change and leave out'],
+    nl: ['Een bedrijf ontleden', 'Haalt een bedrijf, een idee of een manier van verdienen uit elkaar om ervan te leren: wat het overeind houdt, wat niemand zou missen en wat dit bedrijf ervan kan gebruiken.', 'Waar het op neerkomt, de negen delen met hoe elk daarvan bekend is, en wat te houden, te veranderen en weg te laten'],
   },
   understand: {
     en: ['Understanding the problem', 'Finds out what is really going on before anything is tried, and which explanations are worth testing.', 'An analysis, with the explanations in the order to test them'],
@@ -124,6 +130,7 @@ const PARTS = {
   lookback: ['Wat we verwachtten', 'Wat de cijfers zeggen', 'Waar we ernaast zaten', 'Wat we nu anders doen', 'Wat we hierna proberen'],
   pitstop: ['Hoe het bedrijf ervoor staat', 'Wat we maakten, naast het plan', 'Hoe het team werkt', 'Wat we adviseren, en waarom'],
 };
+PARTS.apart = PARTS.model; /* a business has the same nine parts, whoever it belongs to */
 
 /** How often an amount comes back, in the reader's language. */
 export const oftenWord = (every, lang) => ({ once: ['once', 'één keer'], day: ['a day', 'per dag'], week: ['a week', 'per week'], month: ['a month', 'per maand'], year: ['a year', 'per jaar'] }[every] || ['', ''])[lang === 'nl' ? 1 : 0];
@@ -134,6 +141,31 @@ const SHAPES_NL = {
   sides: 'Twee groepen die elkaar nodig hebben', free: 'Voor de meeste mensen gratis', open: 'Samen met anderen',
 };
 export const shapeName = (id, lang) => (!id ? '' : lang === 'nl' ? SHAPES_NL[id] : SHAPES[id].name);
+
+/* What was taken apart (apart.js), in Dutch: what happens without a part, what to do with a piece, the nine parts in
+   the middle of a sentence, and what does the work already (leverage.js). */
+const HOLDS_NL = { falls: 'Zonder dit valt het om', worse: 'Zonder dit wordt het slechter', same: 'Niemand zou dit missen' };
+const USE_NL = { keep: 'Houden', change: 'Veranderen', leave: 'Weglaten' };
+const SHORT_NL = {
+  people: 'de mensen voor wie het is', value: 'wat ze terugkrijgen', channels: 'de weg naar hen toe', contact: 'het contact achteraf', income: 'wat ze betalen',
+  needs: 'waar het op draait', work: 'het werk zelf', partners: 'de anderen die een deel doen', costs: 'waar het zijn geld aan uitgeeft',
+};
+const SOURCES_NL = {
+  gravity: 'Zwaartekracht', sunlight: 'Zonlicht', wind: 'Wind', temperature: 'Verschillen in temperatuur', waste: 'Reststromen', spare: 'Ruimte, machines en uren die over zijn', interest: 'Eigenbelang',
+  attraction: 'Sociale aantrekkingskracht', reputation: 'Een goede naam', competition: 'Concurrentie', network: 'Netwerkeffecten', curiosity: 'Nieuwsgierigheid', knowledge: 'Kennis die er al is',
+  information: 'Informatie die er al is', time: 'Tijd en herhaling',
+};
+export const holdsName = (id, lang) => (!id ? '' : lang === 'nl' ? HOLDS_NL[id] : HOLDS[id].name);
+export const useName = (id, lang) => (lang === 'nl' ? USE_NL[id] : USE[id].name);
+export const shortPart = (part, lang) => (lang === 'nl' ? SHORT_NL : SHORT)[part];
+export const sourceName = (id, lang) => (lang === 'nl' ? SOURCES_NL[id] : SOURCES.find(s => s.id === id).name);
+/** What was taken apart, in a few words: a business by its name, and an idea or a model by how it starts. */
+export function subjectWords(of, lang) {
+  const nl = lang === 'nl';
+  if (of.kind === 'ours') return nl ? 'dit bedrijf' : 'this business';
+  if (of.kind === 'business') return of.text.length > 60 ? `${of.text.slice(0, 58).replace(/\s+\S*$/, '')}…` : of.text;
+  return `${of.kind === 'idea' ? (nl ? 'het idee' : 'the idea') : nl ? 'het bedrijfsmodel' : 'the business model'} “${startOf(of)}”`;
+}
 
 /** The name of a part of what was made in a step, in the reader's language. */
 export function partName(step, name, lang) {

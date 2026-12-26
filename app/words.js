@@ -11,6 +11,7 @@ import { ENDED } from '../src/experiments.js';
 import { LEVERAGE, WAYS, PARTS, sourceOf, costText, judge, laterText, low as lowered, ruleText, backText, eachText, savesOf, savesTitle, unknownText, worthText } from '../src/leverage.js';
 import { PIT_STOP } from '../src/pitstop.js';
 import { MODEL, STARTS, modelText, standing } from '../src/model.js';
+import { APART, apartText, subjectName } from '../src/apart.js';
 import { ACTIVE, appState, checkDraft, looseDoc, nextStep, todo, turns, keeps } from './agents.js';
 import { called, placeOf, recordOf, roomFor } from './outside.js';
 
@@ -275,7 +276,7 @@ function planChanged(h, version) {
    its name. */
 const MAKES = {
   [LEVERAGE]: ['What to try first, at no cost', 'the idea'],
-  customers: ['Who your customers are', 'the picture of your customers'], [MODEL]: ['Which business model to work from', 'the business model'], offer: ['What the offer says', 'the offer'],
+  customers: ['Who your customers are', 'the picture of your customers'], [APART]: ['What to learn from a business', 'what was taken apart'], [MODEL]: ['Which business model to work from', 'the business model'], offer: ['What the offer says', 'the offer'],
   funnel: ['How people find you and buy', 'the marketing and sales funnel'], pages: ['What the page says', 'the page'],
   content: ['What to post this week', 'the content plan'], ads: ['Where and how to advertise', 'the advertising plan'],
   service: ['How to help customers', 'the customer service guide'], lookback: ['What the last test taught', 'the look back'],
@@ -304,13 +305,18 @@ const MADE = {
 /** How long something takes: 45 minutes, or 2.5 hours. */
 export const timeText = minutes => (minutes < 90 ? plural(minutes, 'minute') : `${num(Math.round(minutes / 30) / 2)} hours`);
 
+/** What was taken apart, for the owner: Boxful, the idea “…”, or your business. */
+const mine = of => subjectName(of, { you: true });
+/** One thing that was made, as a thing. Several can be in use of what was taken apart, so that says about what. */
+const thisThing = (h, m) => (m.apart ? `what was learned from ${mine(m.apart.of)}` : thing(h, m.step));
+
 /* How anyone knows what a change is worth to people, or that something a business model rests on is true. */
 export const WORTH_BY = { guess: ['A guess so far', ''], heard: ['They told you', 'good'], seen: ['The numbers show it', 'good'] };
 const OPEN = ['waiting', 'trying', 'in_use'];
 
 /** What an idea is worth to people, as the owner reads it: the opportunity cost it saves. known: what the owner
     can start from to fill in more. null: nobody looked at it, and it is too late to ask. */
-function savesView(x, currency) {
+export function savesView(x, currency) {
   const s = savesOf(x), title = savesTitle(x.trial), guess = x.found && x.sheet.saves;
   if (!s) return OPEN.includes(x.status) ? { title, label: '', text: 'Nobody has looked at this yet.', known: {} } : null;
   const none = s.worth === 0, [label, tone] = none ? ['Saves nothing yet', 'bad'] : WORTH_BY[s.known];
@@ -346,13 +352,13 @@ export function madeView(h, id) {
   const chance = met ? h.meeting.view(OWNER, met.id).decision : null;
   const [label, tone] = m.decision ? (m.decision.by === OWNER ? DECIDED[m.decision.what] : ['The team went on', 'good']) : m.review && m.status === 'waiting' ? ['You decide', 'you'] : MADE[m.status] || ['', ''];
   return {
-    id, step: m.step, thing: thing(h, m.step), title: m.title, named: quoted(m.title) === thing(h, m.step), /* a title that only says the step's name */ parts: m.parts, label, tone, status: m.status, mine: m.by === OWNER, by: m.by === OWNER ? (m.chosen ? 'chosen by you' : 'written by you') : '',
+    id, step: m.step, thing: thisThing(h, m), title: m.title, named: quoted(m.title) === thing(h, m.step), /* a title that only says the step's name */ parts: m.parts, label, tone, status: m.status, mine: m.by === OWNER, by: m.by === OWNER ? (m.chosen ? 'chosen by you' : 'written by you') : '',
     when: m.usedAt || m.createdAt, note: m.status === 'sent_back' ? m.note : '',
     chance: chance ? chance.chance : null, meeting: met ? met.id : null,
     serves: m.review ? [] : m.serves.map(ref => h.pve.resolve(ref)).filter(f => f && f.item && f.item.text).map(f => f.item.text.replace(/[.]$/, '')),
     plugged: h.workflow.has(m.step), seen: !!(h.workflow.known(m.step) || {}).seen,
     stale: m.status === 'in_use' && !m.review && planChanged(h, m.pveVersion), sheet: sheetView(m, h.policy().currency), stop: m.review ? stopView(h, m) : null,
-    business: m.model ? { model: m.model, learned: m.learned } : null, outgrown: h.made.outgrown(m),
+    business: m.model ? { model: m.model, learned: m.learned } : null, apart: m.apart || null, outgrown: h.made.outgrown(m),
   };
 }
 
@@ -441,6 +447,11 @@ const REASONS = [
   [/^saves\.use /, () => 'Say what the best other thing is that they would do with it.'],
   [/^saves\.amount /, () => 'Fill in how much they get back as a number, or leave it empty while nobody knows.'],
   [/^saves\.worth /, () => 'Fill in what it is worth to them as a number, or leave it empty while nobody knows.'],
+  [/^Say what it changes for people, in a few words each/, () => 'Fill in both: how it is today, and how it is then. Or leave both empty.'],
+  [/^core says in one sentence/, () => 'It doesn’t say what it comes down to.'],
+  [/^(?:Take out|Say what would happen without) (“.+?”)/, (h, m) => `It doesn’t say what happens without ${m[1]}.`],
+  [/^Something holds it up\./, () => 'It doesn’t say which part holds it up.'],
+  [/^You say it falls over without \d+/, () => 'It says that nearly every part holds it up. Then nobody sees which ones matter.'],
   [/^measure\.what /, () => 'Say what you count or measure, before and after.'],
   [/^The amount of (“.+”) is a number/, (h, m) => `Fill in the amount for ${m[1]} as a number, or leave it empty while nobody knows it.`],
   [/^hours is how much of the owner’s time/, () => 'Fill in how many hours a week it takes you: a number up to 168. Or leave it empty.'],
@@ -603,6 +614,7 @@ function proposalOf(h, kind, d) {
   if (kind === 'experiment') return [d.title, d.variants.slice(1).map(v => `${v.name}: ${v.description || v.copy}`).join(' ')];
   if (kind === 'make' && d.review) return [d.title, `The advice: ${ADVICE[d.review.advice]}. ${start(d.parts[d.parts.length - 1].text, 240)}`];
   if (kind === 'make' && d.model) return [d.title, `${d.model.start ? `It starts from ${lowered(STARTS[d.model.start].name)}. ` : ''}${modelText(d, h.policy().currency)}`];
+  if (kind === 'make' && d.apart) return [d.title, apartText(d)];
   if (kind === 'make') return [d.title, d.sheet ? `${d.sheet.before} → ${d.sheet.after}. ${d.sheet.saves ? `What people get back: ${lowered(backText(d.sheet.saves))}. ` : ''}${start(sheetParts(d).test, 240)}` : start(d.parts.map(p => p.text).join(' ').replace(/\s+/g, ' '), 280)];
   if (kind === 'revision') return [and(d.variants.slice(1).map(v => v.name)), d.variants.slice(1).map(v => (v.copy ? `“${v.copy}”` : v.description)).join(' ')];
   return [d.title || d.purpose || d.description || 'A proposal', d.reason || d.note || ''];
@@ -782,6 +794,7 @@ export function todoView(h, x) {
     }
     case 'made': return h.made.get(x.id).sheet ? { title: 'Read the idea the team found', text: 'If you say yes, you try it once. What you measure then decides whether the team builds on it.', points: [] }
       : h.made.get(x.id).model ? { title: 'Read the business model', text: 'The agents drafted a few that really differ, and chose this one. If you say yes, what they make after it goes with it.', points: [] }
+      : h.made.get(x.id).apart ? { title: `See ${mine(h.made.get(x.id).apart.of)} taken apart`, text: 'Every agent took it apart, and they chose this one. If you say yes, the team learns from it in what it makes after this.', points: [] }
       : { title: `Read ${thing(h, x.step)}`, text: 'The team made it. Nothing is done with it until you say yes.', points: [] };
     case 'outside': {
       const { work } = h.meeting.get(x.round), name = called(h, x.agent);
@@ -904,8 +917,8 @@ export function flowView(h, { step = null, asks = false } = {}) {
     }
     const m = h.made.list({ step: s.id, status: 'in_use' }).pop() || h.made.latest(s.id);
     stations.push({
-      id: s.id, by: 'team', state, done: m && m.decision ? [m.decision.by === OWNER ? 'You decided' : 'The team decided', `To ${ADVICE[m.decision.what]}`] : m ? [m.status === 'dropped' ? 'Put aside' : m.trial && m.trial.held ? 'You tried it, and it holds' : m.by === OWNER ? (m.chosen ? 'You chose' : 'You wrote') : m.sheet ? 'The team found' : 'The team made', m.title] : null,
-      now: about || (q && q.waiting ? (s.review ? 'Decide how to go on' : `Read ${thing(h, s.id)}`) : q && q.trying ? 'Try the idea once' : next.why === 'later' ? `Again ${onDay(next.next, today)}` : s.name),
+      id: s.id, by: 'team', state, done: m && m.apart && m.status !== 'dropped' ? [`${m.by === OWNER ? 'You' : 'The team'} took apart`, cap(mine(m.apart.of))] : m && m.decision ? [m.decision.by === OWNER ? 'You decided' : 'The team decided', `To ${ADVICE[m.decision.what]}`] : m ? [m.status === 'dropped' ? 'Put aside' : m.trial && m.trial.held ? 'You tried it, and it holds' : m.by === OWNER ? (m.chosen ? 'You chose' : 'You wrote') : m.sheet ? 'The team found' : 'The team made', m.title] : null,
+      now: about || (q && q.waiting ? (s.review ? 'Decide how to go on' : m && m.apart ? `See ${mine(m.apart.of)} taken apart` : `Read ${thing(h, s.id)}`) : q && q.trying ? 'Try the idea once' : next.why === 'later' ? `Again ${onDay(next.next, today)}` : s.name),
       on: ['Your turn', 'you'], next: ['The team', s.name], to: ['team', m && m.id],
     });
   });
@@ -958,7 +971,7 @@ export function thinkingView(h) {
 
 const expName = (h, id) => titleOf(h, 'experiment', id) || 'a test';
 const titled = (h, step, title) => (thing(h, step) === quoted(title) ? thing(h, step) : `${thing(h, step)}: ${quoted(title)}`);
-const madeThing = (h, id) => { const m = h.store.get('made', id); return m ? thing(h, m.step) : 'what the team made'; };
+const madeThing = (h, id) => { const m = h.store.get('made', id); return m ? thisThing(h, m) : 'what the team made'; };
 /* What the owner did with the steps. */
 const ACTS = { plugged: 'plugged in', unplugged: 'took out', moved: 'moved', set: 'changed', replaced: 'switched to' };
 
@@ -976,7 +989,7 @@ const EVENTS = {
     const m = meetingView(h, e.subject);
     const to = ['team', e.subject];
     if (!m.chosen) return { text: `The team met about ${quoted(low(m.title))} and didn’t go ahead`, detail: m.decided, tone: 'bad', to };
-    if (m.kind === 'make') { const { work } = h.meeting.get(e.subject); return { text: work.subject === PIT_STOP ? `The team held a pit stop: ${quoted(m.chosen)}` : `The team ${work.subject === LEVERAGE ? 'found' : 'made'} ${titled(h, work.subject, m.chosen)}`, detail: m.decided, to: ['team', h.meeting.get(e.subject).decision.work.id] }; }
+    if (m.kind === 'make') { const { work } = h.meeting.get(e.subject); return { text: work.subject === PIT_STOP ? `The team held a pit stop: ${quoted(m.chosen)}` : work.subject === APART ? `The team took ${mine(h.made.get(h.meeting.get(e.subject).decision.work.id).apart.of)} apart` : `The team ${work.subject === LEVERAGE ? 'found' : 'made'} ${titled(h, work.subject, m.chosen)}`, detail: m.decided, to: ['team', h.meeting.get(e.subject).decision.work.id] }; }
     const pick = m.proposals.find(p => p.chosen);
     if (m.kind === 'experiment') return { text: `The team chose a test: “${m.chosen}”`, detail: m.decided, to };
     if (m.kind === 'analysis') return { text: `${m.title}: the team decided`, detail: pick.text, to };
@@ -989,7 +1002,13 @@ const EVENTS = {
   'approval.requested': (h, e) => (e.data.type === 'launch' ? { text: `The team asked you to start ${expName(h, e.data.subject)}` } : null),
   'approval.approved': (h, e) => ({ launch: { text: `You started ${expName(h, e.data.subject)}`, to: ['tests', e.data.subject] }, made: { text: `You said yes to ${madeThing(h, e.data.subject)}`, to: ['team', e.data.subject] } }[e.data.type]),
   'approval.rejected': (h, e) => (['launch', 'made'].includes(e.data.type) ? { text: `You sent ${e.data.type === 'made' ? madeThing(h, e.data.subject) : expName(h, e.data.subject)} back to the team`, detail: e.data.note ? `“${e.data.note}”` : '' } : null),
-  'made.saved': (h, e) => (e.actor === OWNER ? { text: `You ${e.data.chosen ? 'chose' : 'wrote'} ${titled(h, e.data.step, e.data.title)}`, to: ['team', e.subject] } : null),
+  'made.saved': (h, e) => {
+    if (e.actor !== OWNER) return null;
+    const { apart } = h.made.get(e.subject), to = ['team', e.subject];
+    if (apart) return { text: e.data.chosen ? `You took ${mine(apart.of)} apart` : `You changed what the team learns from ${mine(apart.of)}`, to };
+    return { text: `You ${e.data.chosen ? 'chose' : 'wrote'} ${titled(h, e.data.step, e.data.title)}`, to };
+  },
+  'made.looked_up': (h, e) => ({ text: `Claude looked up ${e.data.name} on the web`, detail: e.data.facts ? `It found ${plural(e.data.facts, 'fact')} with a page to show for ${e.data.facts === 1 ? 'it' : 'them'}.` : 'It found nothing with a page to show for it.' }),
   'made.learned': (h, e) => ({ text: `${{ heard: 'People told you that this is true', seen: 'The numbers show that this is true', wrong: 'You found out that this isn’t true' }[e.data.known]}: ${quoted(bare(e.data.text))}`, detail: e.data.source ? stop(e.data.source) : '', tone: e.data.known === 'wrong' ? 'bad' : '', to: ['team', e.subject] }),
   'made.tried': (h, e) => { const m = h.made.get(e.subject); return { text: `You tried ${quoted(m.title)}, and it ${e.data.held ? 'holds' : 'doesn’t hold'}`, detail: judge(m.sheet.measure, e.data.before, e.data.after).text, tone: e.data.held ? 'good' : 'bad', to: ['team', e.subject] }; },
   'made.decided': (h, e) => ({
@@ -1001,8 +1020,8 @@ const EVENTS = {
     return { text: `You found out what ${quoted(h.made.get(e.subject).title)} is worth to people`, detail: s.worth === 0 ? 'They have no other use for what they get back, so it saves them nothing yet.' : `${backText(s)}${s.worth ? `, worth ${worthText(s, currency)} to them` : ''}. ${stop(s.source)}`, tone: s.worth === 0 ? 'bad' : 'good', to: ['team', e.subject] };
   },
   'made.skipped': (h, e) => ({ text: `You went on with ${quoted(h.made.get(e.subject).title)} without trying it`, to: ['team', e.subject] }),
-  'made.sent_back': (h, e) => ({ text: `You sent ${thing(h, e.data.step)} back to the team`, detail: `“${e.data.note}”` }),
-  'made.dropped': (h, e) => ({ text: `You put ${thing(h, e.data.step)} aside` }),
+  'made.sent_back': (h, e) => ({ text: `You sent ${madeThing(h, e.subject)} back to the team`, detail: `“${e.data.note}”` }),
+  'made.dropped': (h, e) => ({ text: `You put ${madeThing(h, e.subject)} aside` }),
   'experiment.blocked': (h, e) => ({ text: `${expName(h, e.subject)} was held back by the rules for starting`, detail: e.data.blocks.map(b => plain(h, b)).join(' '), tone: 'bad', to: ['tests', e.subject] }),
   'experiment.launched': (h, e) => ({ text: e.actor === OWNER ? `${expName(h, e.subject)} goes on` : `The team started ${expName(h, e.subject)}`, to: ['tests', e.subject] }),
   'experiment.paused': (h, e) => ({ text: `${expName(h, e.subject)} was paused` }),

@@ -19,6 +19,7 @@ import { sampleSize, minDetectable, twoProportion, wilson, normInv, normCdf } fr
 import { isRate, meets, formatMetric, parseMetric, REF } from './pve.js';
 import { checkLaunch } from './rules.js';
 import { parseUse } from './ui.js';
+import { subjectName } from './apart.js';
 import { STAGES } from './meeting.js';
 
 const IDS = ['A', 'B', 'C', 'D'];
@@ -214,10 +215,10 @@ export class Experiments {
     const going = this.h.store.all('experiment').filter(e => !ENDED.includes(e.status)).map(e => `${e.id} "${e.title}" (${e.status})`);
     const analyses = this.h.store.all('analysis');
     const a = analyses[analyses.length - 1];
-    const made = this.h.made.inUse().map(m => `${m.id} “${m.title}” (${m.name})`);
+    const made = this.h.made.inUse().filter(m => !m.apart).map(m => `${m.id} “${m.title}” (${m.name})`), learnt = this.h.made.apart().map(m => `${subjectName(m.apart.of)} (${m.id})`);
     return {
       question: 'Which test does the team run next?',
-      context: `${a ? `The latest analysis, ${a.id}: ${a.conclusion} ` : ''}${made.length ? `What the team made and works from: ${made.join(', ')}. ` : ''}${going.length ? `Not ended yet: ${going.join(', ')}.` : 'No test is running.'}`,
+      context: `${a ? `The latest analysis, ${a.id}: ${a.conclusion} ` : ''}${made.length ? `What the team made and works from: ${made.join(', ')}. ` : ''}${learnt.length ? `Taken apart, to learn from: ${learnt.join(', ')}. ` : ''}${going.length ? `Not ended yet: ${going.join(', ')}.` : 'No test is running.'}`,
     };
   }
 

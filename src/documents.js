@@ -12,12 +12,13 @@
    No agent writes a document and no AI is asked, so they cost nothing and say nothing that isn't in the
    record. A document that can't be made never stops the work: the harness tries again at the next change. */
 import { Writer } from './document-write.js';
-import { KINDS, PHASES, oftenWord, partName, whenMade } from './document-words.js';
+import { KINDS, PHASES, holdsName, oftenWord, partName, shapeName, sourceName, subjectWords, useName, whenMade } from './document-words.js';
 import { asks, wishesOf, SECTIONS } from './pve.js';
 import { ENDED } from './experiments.js';
 import { PIT_STOP } from './pitstop.js';
-import { speaker, guessLanguage, localDay } from './plain.js';
+import { speaker, cap, guessLanguage, localDay } from './plain.js';
 import { SHARE } from './model.js';
+import { USE, pagesOf, partsOf } from './apart.js';
 import { say, table } from './paper.js';
 import { need, clean, list, OWNER, SYSTEM, TEAM } from './util.js';
 
@@ -27,6 +28,8 @@ const LATE = 36 * HOUR;
 /** What may have reached a milestone. */
 const MOVES = /^(pve|workflow|experiment|approval|made|project|harness|documents)\./;
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+/* A part of a text the team made: its name, and what it says. Without anything to say it falls away. */
+const part = (name, ...texts) => { const kept = texts.filter(Boolean); return kept.length ? [{ type: 'head', text: name }, ...kept.map(text => ({ type: 'text', text }))] : []; };
 /* What the project plan says about a step, so that the next plan can tell what changed. */
 const stepOf = ({ id, type, name, what, task, parts, repeat, ask, seen, own, note }) => ({ id, type, name, what, task, parts, repeat, ask, seen, ...(own ? { own } : {}), ...(note ? { note } : {}) });
 const stepsOf = w => ({ steps: w.steps.map(stepOf), order: w.order.map(stepOf), beside: w.beside.map(stepOf) });
@@ -210,7 +213,8 @@ export class Documents {
     const work = tests ? null : this.work(flow);
     if (work) {
       add('design', 'design:work', 'work', work.at, { made: work.made });
-      const week = h.stopped() ? 0 : Math.floor((Date.parse(now) - Date.parse(work.at)) / (7 * DAY));
+      /* Nothing goes into use while the team only learns from others, so there is no progress to report on. */
+      const week = h.stopped() || work.made.every(m => m.apart) ? 0 : Math.floor((Date.parse(now) - Date.parse(work.at)) / (7 * DAY));
       if (week) progress(`progress:work:${week}`, 'work', { week, since: work.at });
     }
 
@@ -226,11 +230,12 @@ export class Documents {
   /** What the team has made once every step of a workflow without a test is done: { made, at }, or null. */
   work(flow) {
     const steps = flow.order.filter(s => s.type === 'make' && s.id !== PIT_STOP && s.id !== 'lookback');
-    const made = steps.map(s => this.h.made.inUse().find(m => m.step === s.id));
-    if (!steps.length || !made.every(Boolean)) return null;
+    /* A step has one version in use, except the one that takes businesses apart: the team learns from several. */
+    const made = steps.map(s => this.h.made.inUse().filter(m => m.step === s.id));
+    if (!steps.length || !made.every(all => all.length)) return null;
     /* The first time counts: a step that is done again every week doesn't start the work again. */
     const firsts = steps.map(s => this.h.made.list({ step: s.id }).map(m => m.usedAt).filter(Boolean).sort()[0]);
-    return { made, at: firsts.sort()[firsts.length - 1] };
+    return { made: made.flat(), at: firsts.sort()[firsts.length - 1] };
   }
 
   make({ kind, key, subject, at, about, basis, again, open }) {
@@ -377,22 +382,44 @@ export class Documents {
   text({ id, but = 0 }, s) {
     const m = this.h.store.get('made', id);
     if (!m) return [{ type: 'p', text: s.t('This text isn’t kept any more.', 'Deze tekst is niet meer bewaard.') }];
+    if (m.apart) return this.taken(m, s);
     const parts = but ? m.parts.slice(0, -but) : m.parts;
     return [...parts.flatMap(p => [parts.length > 1 ? { type: 'head', text: partName(m.step, p.name, s.lang) } : null, ...p.text.split(/\n{2,}/).map(text => ({ type: 'text', text }))]), ...(m.model ? this.sums(m.model, s) : [])];
   }
 
   /** The amounts of a business model, each with where it comes from, and what has to be true for it to work. What is
-      left of them stands with what the project is for. */
-  sums({ income, each, fixed, hours, must }, s) {
-    const { t } = s, part = (name, ...texts) => (texts.length ? [{ type: 'head', text: name }, ...texts.map(text => ({ type: 'text', text }))] : []);
-    const amount = x => (x.amount === null ? t('nobody knows how much yet', 'nog niemand weet hoeveel') : x.every === SHARE ? t(`${s.num(x.amount)}% of what they pay`, `${s.num(x.amount)}% van wat die betaalt`) : `${s.money(x.amount)} ${oftenWord(x.every, s.lang)}`);
-    const rows = xs => (xs.length ? [xs.map(x => `${x.what}: ${amount(x)}${x.source ? ` (${x.source.replace(/\.$/, '')})` : ''}`).join('\n')] : []);
+      left of them stands with what the project is for. Those of a business that was taken apart are said the same way. */
+  sums({ income, each, fixed, hours = null, must, currency }, s) {
+    const { t } = s;
+    const amount = x => (x.amount === null ? t('nobody knows how much yet', 'nog niemand weet hoeveel') : x.every === SHARE ? t(`${s.num(x.amount)}% of what they pay`, `${s.num(x.amount)}% van wat die betaalt`) : `${s.money(x.amount, currency)} ${oftenWord(x.every, s.lang)}`);
+    const rows = xs => (xs.length ? [xs.map(x => `${x.what}: ${amount(x)}${x.source ? ` (${x.guess ? t('a guess, based on: ', 'een aanname, op basis van: ') : ''}${x.source.replace(/\.$/, '')})` : ''}`).join('\n')] : []);
     return [
       ...part(t('What one customer pays', 'Wat één klant betaalt'), ...rows(income)),
       ...part(t('What one customer costs', 'Wat één klant kost'), ...rows(each)),
       ...part(t('What it costs anyway', 'Wat het sowieso kost'), ...rows(fixed)),
       ...part(t('What it asks of the owner', 'Wat het van de opdrachtgever vraagt'), ...(hours === null ? [] : [s.some(hours, 'About one hour a week|About # hours a week', 'Ongeveer één uur per week|Ongeveer # uur per week')])),
       ...part(t('What has to be true for it to work', 'Wat er waar moet zijn om het te laten werken'), ...must.map((x, i) => `${i + 1}. ${say(x.text, x.find)}`)),
+    ];
+  }
+
+  /** What was taken apart, in full: what it comes down to and changes for people, its nine parts, each with what
+      happens without it and how anyone knows, how it earns, what it rests on, what this business can do with the
+      pieces, and the pages where it was found. */
+  taken(m, s) {
+    const { t } = s, a = m.apart, facts = this.writer(s.lang);
+    return [
+      ...part(t('What was taken apart', 'Wat er ontleed is'), `${cap(subjectWords(a.of, s.lang))}${a.of.site ? ` (${a.of.site})` : ''}`),
+      ...part(t('What it comes down to', 'Waar het op neerkomt'), a.core),
+      ...part(t('What it changes for people', 'Wat het voor mensen verandert'), a.before && `${a.before} → ${a.after}`),
+      ...facts.worth(a.saves, a.currency).flatMap(([name, text]) => part(name, text)),
+      ...part(t('What does the work already', 'Wat het werk al doet'), a.uses.map(id => sourceName(id, s.lang)).join('\n')),
+      ...partsOf(m).flatMap(x => part(partName(m.step, x.name, s.lang), ...x.text.split(/\n{2,}/).map((text, i, all) => (i < all.length - 1 ? text : say(text, facts.sure(a, x)))), say(holdsName(x.holds, s.lang), cap(x.without)))),
+      ...part(t('How it earns', 'Hoe het geld verdient'), shapeName(a.shape, s.lang)),
+      ...this.sums({ ...a, must: [] }, s),
+      ...part(t('What is left of that', 'Wat daarvan overblijft'), a.income.length ? facts.leaves(a, a.currency).join('\n') : ''),
+      ...part(t('What it rests on', 'Waar het op rust'), ...a.must.map((x, i) => `${i + 1}. ${say(x.text, x.find)}`)),
+      ...part(t('What this business can do with the pieces', 'Wat dit bedrijf met de stukken kan'), Object.keys(USE).flatMap(k => a.use.filter(x => x.what === k).map(x => `${useName(k, s.lang)}: ${x.text}`)).join('\n')),
+      ...part(t('Where it was found', 'Waar het gevonden is'), pagesOf(a).map(x => (x.on ? `${x.name}: ${x.url}` : x.url)).join('\n')),
     ];
   }
 

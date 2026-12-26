@@ -9,7 +9,8 @@
                  once before anything is built on it (leverage.js). Another, the pit stop, holds the plan
                  against what happened and advises the owner to go on, change the plan or stop (pitstop.js).
                  The business model comes with sums, which the harness does, and with what has to be true for
-                 it to work (model.js).
+                 it to work (model.js). Taking a business apart is about whatever the owner names: somebody
+                 else's business, an idea or a model (apart.js).
    A step of the last type is text, never code: a name, what to make, and the parts it must have. So an
    owner can make one in a minute and share it, and it can't do more than ask the team for a text.
 
@@ -23,6 +24,7 @@ import { need, fail, clean, list, and, OWNER, SYSTEM } from './util.js';
 import { ENDED } from './experiments.js';
 import { LEVERAGE, PARTS } from './leverage.js';
 import { MODEL, MODEL_PARTS } from './model.js';
+import { APART, checkSubject, sameSubject, subjectName } from './apart.js';
 import { PIT_STOP, PIT_PARTS } from './pitstop.js';
 
 export const REPEATS = { once: 'once', round: 'again after every test', week: 'every week' };
@@ -51,6 +53,10 @@ export const LIBRARY = [
     'Who they are, what they want to get done, and what holds them back.',
     'Work out who the customers of this business are, so that every later step speaks to real people and not to everyone. Start from the customer wishes in the plan, if it has any, and use what the numbers and earlier tests say. Say what is known and what is a guess, and for every guess how the owner can find out this week, for nothing: whom to ask, and what.',
     ['Who they are', 'What they want to get done', 'What holds them back', 'Where to find them', 'The words they use', 'What we still guess, and how to find out']),
+  make(APART, 15, 'understand', 'Take a business apart',
+    'Takes a business, an idea or a business model apart: what holds it up, what nobody would miss, and what you can use. You say which one.',
+    'Take it apart the way you take a machine apart to learn from it. Describe the nine parts as they are, and not as the business tells about itself. Then take each part out, one at a time, and say what happens to the others. Say what it really changes for people, what does the work that was there already, how it earns, and what has to stay true for it to go on. What is left when everything loose is gone is what it comes down to. End with what this business can keep of it, has to change, and leaves out, with what is there already and within the plan. It is for learning how it works: its name, its texts and its pictures stay theirs.',
+    MODEL_PARTS, { ask: true, apart: true }),
   { id: 'understand', type: 'understand', rank: 20, group: 'understand', name: 'Understand the problem',
     what: 'Finds out what is really going on before anything is tried, and which explanations are worth testing.' },
   make(MODEL, 25, 'make', 'The business model',
@@ -106,6 +112,7 @@ export const SETS = [
   { id: 'funnel', name: 'Marketing and sales funnel', what: 'Draw the whole way to a sale, test the weakest stage first, and look back after every test.', steps: ['funnel', 'understand', 'test', 'lookback', 'growth'] },
   { id: 'content', name: 'Found without ads', what: 'Know your customers, make a content plan every week, and put more towards what grows by itself.', steps: ['customers', 'content', 'growth'] },
   { id: 'quick-tests', name: 'Quick tests', what: 'Straight from the plan to a test, and to the next one after that.', steps: ['test', 'growth'] },
+  { id: 'take-apart', name: 'Learn from a business', what: 'Take a business apart that works already, see what holds it up, and make your own model of it with what you have. Then the offer, the page and tests, with a pit stop after every test.', steps: [APART, 'customers', MODEL, 'offer', 'pages', 'test', PIT_STOP, 'growth'] },
   { id: 'model-first', name: 'Business model first', what: 'Work out how it earns money before you build it, and check what has to be true. Then the offer, the page and tests, with a pit stop after every test.', steps: ['customers', MODEL, 'offer', 'pages', 'test', PIT_STOP, 'growth'] },
 ];
 
@@ -116,6 +123,7 @@ const settingsOf = (s, base) => ({
   ...(s.note ? { note: s.note } : {}),
   ...(s.repeat && s.repeat !== base.repeat ? { repeat: s.repeat } : {}),
   ...(s.ask != null && s.ask !== base.ask ? { ask: s.ask } : {}),
+  ...(s.of ? { of: s.of } : {}),
 });
 
 /** A step of someone's own, checked: only text, a few choices, and nothing else. */
@@ -253,8 +261,9 @@ export class Workflow {
     });
   }
 
-  /** Changes how a step is done: note (what the team should know), repeat and ask. A step of the owner's own
-      can change altogether; a meeting on it then starts again. */
+  /** Changes how a step is done: note (what the team should know), repeat and ask, and for the step that takes
+      a business apart, of: which one. A step of the owner's own can change altogether. A meeting on a step that
+      is about something else now starts again. */
   set(actor, id, patch = {}) {
     return this.change(actor, steps => {
       this.adjust(steps, id, patch);
@@ -268,8 +277,14 @@ export class Workflow {
     const base = this.known(id);
     need(base.own || !['name', 'what', 'task', 'parts', 'seen'].some(k => k in patch), `“${base.name}” comes with the harness: only what the team should know, how often, and whether it waits for you can change. For something else, make a step of your own.`, 'conflict');
     need(base.type === 'make' || !['repeat', 'ask'].some(k => k in patch), `“${base.name}” has no such choice.`, 'conflict');
+    need(base.apart || patch.of == null, `“${base.name}” takes nothing apart: that is the step “${builtIn(APART).name}”.`, 'conflict');
     const now = { ...base, ...steps[i], ...patch };
     now.note = clean(now.note, 500);
+    if (base.apart) {
+      now.of = now.of ? checkSubject(now.of) : null;
+      const { of: was = null } = steps[i], open = this.h.meeting.openOn('make', id);
+      if (open && !(was || now.of ? sameSubject(was, now.of) : true)) this.h.meeting.void(SYSTEM, open.id, 'The owner wants something else taken apart, so the team starts again.', { changed: true });
+    }
     if (base.type === 'make') {
       need(now.repeat in REPEATS, `How often is one of: ${Object.keys(REPEATS).join(', ')}.`);
       now.ask = now.ask === true;
@@ -289,12 +304,12 @@ export class Workflow {
       as. What the team should know about a step stays with it, and so does everything that was made. */
   use(actor, what) {
     return this.change(actor, steps => {
-      const notes = new Map(steps.filter(s => s.note).map(s => [s.id, s.note]));
+      const kept = new Map(steps.map(({ id, note, of }) => [id, { ...(note ? { note } : {}), ...(of ? { of } : {}) }]));
       const set = typeof what === 'string' ? SETS.find(s => s.id === what) : null;
       need(set || typeof what !== 'string' || what.includes('{'), `There is no ready-made workflow "${what}". There are: ${SETS.map(s => s.id).join(', ')}.`, 'not_found');
       const shared = set ? { kind: 'workflow', name: set.name, steps: set.steps } : readShared(what);
       need(shared.kind === 'workflow', 'That is one step, not a workflow: plug it in.', 'conflict');
-      steps.splice(0, steps.length, ...shared.steps.map(s => this.take(s, OWNER)).map(s => ({ ...s, ...(notes.has(s.id) ? { note: notes.get(s.id) } : {}) })));
+      steps.splice(0, steps.length, ...shared.steps.map(s => this.take(s, OWNER)).map(s => ({ ...s, ...kept.get(s.id) })));
       return { what: 'replaced', step: '', name: shared.name || 'Your own workflow', rename: set ? '' : shared.name };
     });
   }
@@ -335,8 +350,10 @@ export class Workflow {
     return this.h.store.tx(() => {
       const now = this.h.store.get('meta', 'workflow');
       if (now && now.by === OWNER) return this.get();
-      const before = this.get();
-      const taken = list(steps).map(s => this.take(readStep(s), SYSTEM));
+      const before = this.get(), was = (before.steps.find(s => s.apart) || {}).of;
+      /* Which business to take apart is the owner's to say, so it comes along with the step, and stays. */
+      const about = s => (s && s.step === APART && s.of ? checkSubject(s.of) : was);
+      const taken = list(steps).map(s => { const x = this.take(readStep(s), SYSTEM); return x.id === APART && about(s) ? { ...x, of: about(s) } : x; });
       this.keep(taken.filter((s, i) => taken.findIndex(x => x.id === s.id) === i), SYSTEM);
       for (const s of this.h.store.all('step')) if (s.by === SYSTEM && !s.gone && !this.has(s.id)) this.h.store.put('step', s.id, { ...s, gone: true }, this.h.now());
       if (idsOf(before.steps) !== idsOf(this.get().steps)) this.h.log(SYSTEM, 'workflow.proposed', '', { steps: this.get().steps.map(s => s.name) });
@@ -484,9 +501,9 @@ export class Workflow {
         if (s.waiting) return yours(s.waiting);
         if (s.trying) return { step: s.id, wait: 'owner', text: on(s, `the owner tries ${s.trying} once and fills in what was measured.`, `try ${s.trying} once, and fill in what you measured.`) };
         if (s.due) {
-          const back = s.why === 'sent_back' ? this.h.made.get(s.made).note : '', failed = s.why === 'failed', old = s.why === 'model';
-          return { step: s.id, kind: 'make', subject: s.id, text: on(s, `${s.model ? 'read business_model, and then ' : ''}draft your version (make_draft, step "${s.id}").${back ? ` The owner sent ${s.made} back: ${back}` : failed ? ` ${s.made} was tried and dropped: find another idea.` : old ? ` ${s.made} goes with an earlier business model: make it fit the one in use now.` : ''}`,
-            back ? `the team makes it again. You sent ${s.made} back: ${back}` : failed ? `the team looks for another idea, because ${s.made} didn’t hold.` : old ? 'the team makes it again, because the business model changed.' : 'the team makes it.') };
+          const back = s.why === 'sent_back' ? this.h.made.get(s.made).note : '', failed = s.why === 'failed', old = s.why === 'model', other = s.why === 'subject';
+          return { step: s.id, kind: 'make', subject: s.id, text: on(s, `${s.model ? 'read business_model, and then ' : s.apart ? 'read take_apart, and then ' : ''}draft your version (make_draft, step "${s.id}").${back ? ` The owner sent ${s.made} back: ${back}` : failed ? ` ${s.made} was tried and dropped: find another idea.` : old ? ` ${s.made} goes with an earlier business model: make it fit the one in use now.` : other ? ` It is about ${subjectName(s.of)} now, and ${s.made} isn’t.` : ''}`,
+            back ? `the team makes it again. You sent ${s.made} back: ${back}` : failed ? `the team looks for another idea, because ${s.made} didn’t hold.` : old ? 'the team makes it again, because the business model changed.' : s.apart ? `the team takes ${subjectName(s.of, { you: true })} apart.` : 'the team makes it.') };
         }
       } else if (s.type === 'understand') {
         const w = this.h.understand.work();
@@ -532,7 +549,7 @@ export class Workflow {
         return {
           step: s.id, name: s.name, state: stateOf(s), what: s.what || s.task,
           ...(s.type === 'make' ? { parts: s.parts, repeat: REPEATS[s.repeat], waitsForOwner: s.ask, customersReadIt: s.seen } : {}),
-          ...(s.note ? { ownerSays: s.note } : {}), ...(last ? { made: { id: last.id, title: last.title, status: last.status, ...(last.review ? { review: last.review.advice } : {}), ...(last.decision ? { decision: { what: last.decision.what, by: last.decision.by } } : {}) } } : {}),
+          ...(s.apart ? { takesApart: subjectName(s.of, { you: reader === OWNER }) } : {}), ...(s.note ? { ownerSays: s.note } : {}), ...(last ? { made: { id: last.id, title: last.title, status: last.status, ...(last.review ? { review: last.review.advice } : {}), ...(last.decision ? { decision: { what: last.decision.what, by: last.decision.by } } : {}) } } : {}),
         };
       }),
       next: next.text,
@@ -542,10 +559,10 @@ export class Workflow {
   /* ---- sharing ---- */
 
   /** A step or the whole workflow, to give to someone else. What the owner told the team about a step stays
-      out: that is about this business. */
+      out, and so does which business it takes apart: that is about this business. */
   share(id) {
     const one = s => {
-      if (!s.own) return { step: s.id, ...(({ note: _note, ...rest }) => rest)(settingsOf(s, builtIn(s.id))) };
+      if (!s.own) return { step: s.id, ...(({ note: _note, of: _of, ...rest }) => rest)(settingsOf(s, builtIn(s.id))) };
       return { name: s.name, ...(s.what ? { what: s.what } : {}), task: s.task, parts: s.parts, repeat: s.repeat, ask: s.ask, seen: s.seen };
     };
     if (id) {

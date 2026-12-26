@@ -22,11 +22,18 @@
    - paidIdeas: n: of the ideas for an owner without one, the first n have a test that costs money.
    - lossModel: in the first business model ana makes, every customer costs more than they pay, so the harness
      refuses it and the app asks again.
+   - web: what looking something up brings: found by default, nothing (no page for what it says), busy (not
+     now), fails (not here, after all), or off when this viewer can't look anything up.
+   - allBears: ana first says that a business falls over without any of its parts, so the harness refuses it and
+     the app asks again.
+   - paidBack: n: of the ways to put a business together again, the first n have a test that costs money.
    - pit: what the team advises at a pit stop: go_on, unless it says change or stop.
    - loose: the plan and the advice of a pit stop as a model writes them when it doesn't look closely: wishes
      without an id or with one twice, "Go on" for go_on, a change without its wrapping, ids with "business:".
    - wordy: names and sentences as long as a real model tends to write them.
    - wait: the days before it is clear whether someone pays, in every test design. */
+import { apart, BOX_PARTS, FACTS, PAGES, REBUILT } from './boxful.js';
+
 const text = input => (Array.isArray(input) ? input.map(t => t.content).join('\n\n') : String(input));
 
 const DRAFT = {
@@ -225,8 +232,41 @@ const IDEAS = [
 ];
 const MORE_IDEAS = [idea('Shifts that fit', 'Gaps in the week', 'Full shifts', { way: 'coordinate', uses: ['interest'], saves: back('hours of calling around', 'serve the customers who wait') }), idea('The question behind the form', 'Mixed forms', 'Routed cases', { saves: back('forms sent to the wrong desk', 'answer the cases that wait') })];
 
-function made(t, me, urgent, paid, { pit, loose, loss }) {
+/* A business taken apart, by the side from which the agent starts, so that no two are the same: which parts hold it
+   up, and which ones nobody would miss. */
+const SIDES = {
+  people: { title: 'Nobody has to decide', core: 'Somebody else decides what is for dinner, and it is there', falls: ['value', 'income', 'work'], same: ['contact', 'costs'], without: {} },
+  work: {
+    title: 'Exactly enough', core: 'A kitchen that knows on Sunday what everybody eats on Thursday', falls: ['needs', 'work', 'income'], same: ['channels', 'contact'],
+    without: { value: 'People would still get dinners, and choose them by themselves', channels: 'Friends would tell each other anyway', needs: 'Nobody else packs exactly enough for two', costs: 'Fewer people would try it' },
+  },
+  money: {
+    title: 'Paid before it is bought', core: 'People pay for dinner before the food is bought', falls: ['value', 'income'], same: ['partners', 'costs'],
+    without: { contact: 'People would wonder where their box is', work: 'Somebody else could choose the dinners', partners: 'Any other post would do' },
+  },
+};
+const HOLDS = { falls: 'It falls over without it', worse: 'Gets worse', same: 'Nobody would miss it' };
+/* Only what the question gives a number was found on a page. Without that nobody knows an amount. The money side
+   writes it down loosely: signs in the amounts, the words for what happens, and the pieces by what to do with them. */
+function pieces(t, side, { all = false } = {}) {
+  const { title, core, falls, same, without } = SIDES[side], found = /^\[1\] /m.test(t), { about, ...rest } = apart(), loose = side === 'money';
+  const holds = id => (all || falls.includes(id) ? 'falls' : same.includes(id) ? 'same' : 'worse');
+  const row = x => (x.source && !found ? { ...x, amount: null, source: '' } : loose && x.amount ? { ...x, amount: x.every === 'share' ? `${x.amount}%` : `€${x.amount}`, every: x.every === 'share' ? 'of what they pay' : 'weekly', source: `fact ${/\d+/.exec(x.source)[0]}` } : x);
+  return {
+    title, about: about.map(x => ({ ...x, holds: loose ? HOLDS[holds(x.part)] : holds(x.part), without: without[x.part] || x.without, facts: found ? (x.facts || []).map(n => (loose ? `[${n}]` : n)) : [] })),
+    apart: {
+      ...(t.includes('"of": {"kind"') ? { of: { kind: 'business', text: 'The shop around the corner', site: '' } } : {}), ...rest, core, income: rest.income.map(row), each: rest.each.map(row), fixed: rest.fixed.map(row),
+      ...(loose ? { per: 'one household', use: { keep: 'Let people pay before you buy anything', change: ['Start with five families you know'], 'leave out': 'The ads' } } : {}),
+    },
+  };
+}
+
+function made(t, me, urgent, paid, { pit, loose, loss, all }) {
   const name = /Task: make your own version of “([^”]+)”/.exec(t)[1];
+  if (t.includes('"apart": {')) {
+    const { title, about, apart } = pieces(t, /Start on the side of the (\w+)/.exec(t)[1], { all }), names = [...t.matchAll(/\{"name": "([^"]+)", "text": "\.\.\.", "facts"/g)].map(m => m[1]);
+    return { title, serves: ['P1'], apart, parts: about.map(({ part, ...x }, i) => ({ name: names[i], text: me === 'cas' ? BOX_PARTS[part].split(/(?<=[.!?]) /)[0] : BOX_PARTS[part], ...x })) };
+  }
   const parts = [...t.matchAll(/\{"name": ("(?:[^"\\]|\\.)*"), "text": "\.\.\."\}/g)].map(m => JSON.parse(m[1]));
   const stop = t.includes('"advice": "go_on"') ? PIT[pit] : null;
   if (stop) PARTS['What we advise, and why'] = stop.text;
@@ -285,7 +325,7 @@ const LONG_NAMES = { trial: 'families who started a free trial', paid: 'families
 const longer = v => (Array.isArray(v) ? v.map(longer) : v && typeof v === 'object'
   ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === 'metricNames' ? LONG_NAMES : typeof x === 'string' ? x + (MORE[k] || '') : longer(x)])) : v);
 
-export function fakeClaude({ lensMissing = false, passAnalysis = 0, urgentCopy = false, uiKit = false, offKit = false, budget = 150, wordy = false, wait = 0, steps = null, urgentStep = false, language = 'English', passMake = 0, paidTest = false, paidIdeas = 0, lossModel = false, pit = 'go_on', loose = false } = {}) {
+export function fakeClaude({ lensMissing = false, passAnalysis = 0, urgentCopy = false, uiKit = false, offKit = false, budget = 150, wordy = false, wait = 0, steps = null, urgentStep = false, language = 'English', passMake = 0, paidTest = false, paidIdeas = 0, lossModel = false, web = 'found', allBears = false, paidBack = 0, pit = 'go_on', loose = false } = {}) {
   const ui = uiKit ? { off: offKit } : null;
   const words = language === 'Dutch' ? { paid: 'betalende klanten', trial: 'proefperiodes', refunds: 'terugbetalingen' } : { paid: 'paying customers', trial: 'trials', refunds: 'refunds' };
   const draft = { ...DRAFT, ...(loose ? LOOSE : {}), constraints: [{ text: `Advertising costs at most €${budget} a day.`, metric: `daily_spend <= ${budget}`, from: ['owner'] }, ...(uiKit ? [KIT] : [])] };
@@ -303,6 +343,10 @@ export function fakeClaude({ lensMissing = false, passAnalysis = 0, urgentCopy =
       const list = t.includes('They have seen these already') ? MORE_IDEAS : IDEAS;
       return { ideas: list.map((x, i) => (i < paidIdeas && !t.includes('refused by the harness') ? { ...x, test: `Put an advertisement of €15 in the paper. ${x.test}` } : x)) };
     }
+    if (t.includes('Task: take a business apart')) {
+      const { title, about, apart } = pieces(t, 'people', { all: allBears && !t.includes('refused by the harness') });
+      return { title, parts: about.map(x => ({ ...x, text: BOX_PARTS[x.part] })), apart, rebuild: REBUILT.map((x, i) => (i < paidBack && !t.includes('refused by the harness') ? { ...x, test: `Put an advertisement of €15 in the paper. ${x.test}` } : x)) };
+    }
     if (t.includes('write its programme of requirements')) {
       /* Turns alternate and end with the owner's, so the owner has spoken once more than Claude. */
       const owner = Array.isArray(input) ? input.filter(x => x.role === 'assistant').length + 1 : 1;
@@ -313,7 +357,7 @@ export function fakeClaude({ lensMissing = false, passAnalysis = 0, urgentCopy =
       const refusedBefore = t.includes('refused by the harness');
       if (!refusedBefore) makeCalls[me] = (makeCalls[me] || 0) + 1;
       if (makeCalls[me] <= passMake) return { pass: true };
-      return made(t, me, urgentStep && me === 'ana' && !refusedBefore, paidTest && me === 'ana' && !refusedBefore, { pit, loose, loss: lossModel && me === 'ana' && !refusedBefore });
+      return made(t, me, urgentStep && me === 'ana' && !refusedBefore, paidTest && me === 'ana' && !refusedBefore, { pit, loose, loss: lossModel && me === 'ana' && !refusedBefore, all: allBears && me === 'ana' && !refusedBefore });
     }
     if (t.includes('Wicked Problems analysis')) {
       const refusedBefore = t.includes('refused by the harness');
@@ -352,5 +396,15 @@ export function fakeClaude({ lensMissing = false, passAnalysis = 0, urgentCopy =
   answer.calls = calls;
   answer.inputs = inputs;
   answer.analyses = () => analyses;
+  /* The web: what it says comes in words around it, and one thing it says is on none of the pages it found. */
+  answer.searches = [];
+  answer.canSearch = async () => web !== 'off';
+  answer.search = async input => {
+    answer.searches.push(text(input));
+    if (web === 'fails') throw { code: 'web_search_unavailable', message: 'The web can’t be searched here.' };
+    if (web === 'busy') throw { code: 'rate_limited', message: 'Too many searches now.' };
+    const facts = [...FACTS, { about: 'people', text: 'Most people who order live in a city.', url: 'https://made-up.example/who' }];
+    return { text: `I looked at a few pages.\n\n\`\`\`json\n${JSON.stringify({ which: 'A business that sends boxes with dinners.', facts }, null, 1)}\n\`\`\``, sources: web === 'nothing' ? [] : PAGES };
+  };
   return answer;
 }

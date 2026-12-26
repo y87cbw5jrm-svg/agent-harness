@@ -31,8 +31,8 @@ test('every step that comes with the harness is complete, and every ready-made w
   for (const s of LIBRARY) {
     assert.ok(s.name && s.what && s.rank && s.group, s.id);
     if (s.type !== 'make') continue;
-    /* A business model always has its nine parts. */
-    assert.ok(s.task.length <= 1000 && s.parts.length >= 1 && s.parts.length <= (s.model ? 9 : MAX_PARTS) && s.repeat in REPEATS, s.id);
+    /* A business model always has its nine parts, and so does a business that is taken apart. */
+    assert.ok(s.task.length <= 1000 && s.parts.length >= 1 && s.parts.length <= (s.model || s.apart ? 9 : MAX_PARTS) && s.repeat in REPEATS, s.id);
     assert.equal(new Set(s.parts).size, s.parts.length, s.id);
     /* What customers read waits for the owner's yes, until the owner turns that off. */
     if (s.seen) assert.equal(s.ask, true, s.id);
@@ -68,7 +68,7 @@ test('a step goes where it fits best, or where the owner puts it', () => {
 test('what can’t be: a step twice, a step nobody has, an empty workflow, growth in the order, too many steps', () => {
   const { h } = workspace();
   refused(() => h.workflow.plug(OWNER, 'test'), /“Test with real people” is in the workflow already/, 'conflict');
-  refused(() => h.workflow.plug(OWNER, 'magic'), /There is no step "magic"\. There are: leverage, customers, understand,/, 'not_found');
+  refused(() => h.workflow.plug(OWNER, 'magic'), /There is no step "magic"\. There are: leverage, customers, apart, understand,/, 'not_found');
   refused(() => h.workflow.unplug(OWNER, 'offer'), /"offer" isn't in the workflow/, 'not_found');
   refused(() => h.workflow.move(OWNER, 'growth', 1), /runs beside the other steps/, 'conflict');
   refused(() => h.workflow.move(OWNER, 'test', 0), /from 1/);

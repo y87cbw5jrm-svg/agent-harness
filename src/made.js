@@ -18,6 +18,9 @@
    found out, and nothing that turned out wrong can be in it again. What the team made for the old model
    follows, step by step.
 
+   A business that was taken apart (apart.js) is there to learn from. The owner can have several of them taken
+   apart, one after the other, and the team learns from each that is in use.
+
    A pit stop (pitstop.js) comes with advice: go on, change the PvE, or stop. The owner doesn't use it but
    decides on it, and what the owner decides is carried out at once: the changes the owner takes over make
    one new version of the PvE, and stop pauses everything. */
@@ -25,12 +28,15 @@ import { need, clean, list, dayOf, plural, sentence, OWNER, SYSTEM, TEAM } from 
 import { checkCopy } from './rules.js';
 import { VALUE, checkSheet, checkSaves, judge, savesOf, savesText, sheetLines, trialText } from './leverage.js';
 import { FOUND, MODEL, QUESTIONS, carried, checkModel, foundOut, modelLines, modelText, startFor } from './model.js';
+import { APART, MAX_APART, SIDES, apartText, checkApart, checkSubject, lessons, questionOf, sameSubject, subjectName, subjectText, takenText } from './apart.js';
 import { ADVICE_ON } from './pitstop.js';
 import { SECTIONS } from './pve.js';
 
 const DAY = 86400000;
 /** Whether what a step makes goes with the business model: the offer does, and looking back on a test doesn't. */
-const follows = s => !(s.sheet || s.model || s.review || s.needsTest);
+const follows = s => !(s.sheet || s.model || s.review || s.needsTest || s.apart);
+/** How long what was looked up about a business stays fresh. */
+const FRESH = 28 * DAY;
 /** The longest a part may be, in characters. */
 export const PART_MAX = 3000;
 
@@ -53,8 +59,8 @@ export class Made {
     return all[all.length - 1] || null;
   }
 
-  /** What the team works from: for each step the one in use, in the order of the workflow. What a step made
-      stays in use when the step is taken out. */
+  /** What the team works from: for each step the one in use, in the order of the workflow, and every business
+      that was taken apart to learn from. What a step made stays in use when the step is taken out. */
   inUse() {
     const order = this.h.workflow.get().steps.map(s => s.id);
     const place = m => { const i = order.indexOf(m.step); return i < 0 ? order.length : i; };
@@ -69,6 +75,35 @@ export class Made {
   /** The business model the team works from, or null. */
   model() {
     return this.inUse().find(m => m.model) || null;
+  }
+
+  /** The businesses, ideas and models that were taken apart, and that the team learns from. */
+  apart() {
+    return this.inUse().filter(m => m.apart);
+  }
+
+  /** What was looked up on the web about a business, once for all agents, as long as it is fresh; or null. */
+  lookedUp(of) {
+    return this.h.store.all('facts').filter(x => sameSubject(x.of, of) && Date.parse(this.h.now()) - Date.parse(x.at) < FRESH).pop() || null;
+  }
+
+  /** What the step still has to look up before anybody drafts, or null. The owner says whether it may. */
+  toLookUp(step) {
+    const { of } = this.stepOf(step);
+    return of && of.look && !this.lookedUp(of) ? of : null;
+  }
+
+  /** Keeps what a look-up brought, from readLookup, for every agent's draft. */
+  keepLookUp(of, { which, facts, hints }) {
+    const id = `facts-${this.h.store.next('facts')}`;
+    this.h.store.insert('facts', id, { id, of, which, facts, hints, at: this.h.now() }, this.h.now());
+    this.h.log(SYSTEM, 'made.looked_up', id, { name: subjectName(of), facts: facts.length });
+    return this.h.store.get('facts', id);
+  }
+
+  /** What was taken apart, with the facts themselves in it instead of where they are kept. */
+  whole({ look, ...a }) {
+    return look ? { ...a, facts: (this.h.store.get('facts', look) || { facts: [] }).facts } : a;
   }
 
   /** What the owner found out about everything a business model ever rested on. */
@@ -103,6 +138,11 @@ export class Made {
     return startFor(this.h.activeAgents().findIndex(a => a.id === agent), this.list({ step: MODEL }).length);
   }
 
+  /** On which side an agent starts to take a business apart. By turns, so that the team looks at it from all sides. */
+  sideOf(agent) {
+    return SIDES[(Math.max(0, this.h.activeAgents().findIndex(a => a.id === agent)) + this.list({ step: APART }).length) % SIDES.length];
+  }
+
   /** Whether a step has something to make now: { due, why }, { waiting } for the owner's yes or { trying }
       while the owner tries it, and what it made last. Something new is due after every test, or a week after
       the last one came into use, when the step says so, and when an idea didn't hold. early: it needs a test
@@ -112,6 +152,7 @@ export class Made {
     if (!last) return step.needsTest && !rounds ? { due: false, early: true } : { due: true, why: 'new' };
     if (last.status === 'waiting') return { due: false, waiting: last.id, made: last.id };
     if (last.status === 'trying') return { due: false, trying: last.id, made: last.id };
+    if (step.apart && step.of && !this.list({ step: step.id }).some(m => m.status !== 'replaced' && sameSubject(m.apart.of, step.of))) return { due: true, why: 'subject', made: last.id };
     if (last.status === 'sent_back' || last.status === 'failed') return { due: true, why: last.status, made: last.id };
     if (this.outgrown(last)) return { due: true, why: 'model', made: last.id };
     if (step.repeat === 'round') {
@@ -134,7 +175,7 @@ export class Made {
     return this.h.store.tx(() => {
       const s = this.stepOf(step);
       const last = this.latest(s.id);
-      const d = this.check({ serves: last ? last.serves : [], ...input, sheet: input.sheet || (last && last.sheet && { ...last.sheet, saves: savesOf(last) }), model: input.model || (last && last.model) || {} }, s, { owner: true });
+      const d = this.check({ serves: last ? last.serves : [], ...input, sheet: input.sheet || (last && last.sheet && { ...last.sheet, saves: savesOf(last) }), model: input.model || (last && last.model) || {}, apart: input.apart || (last && last.apart) || {} }, s, { owner: true });
       const open = this.h.meeting.openOn('make', s.id);
       if (open) this.h.meeting.void(SYSTEM, open.id, 'The owner made it, so the team doesn’t have to.', { changed: true });
       if (last && ['waiting', 'trying'].includes(last.status)) this.settle(last, false, 'The owner changed it.', 'replaced');
@@ -194,7 +235,7 @@ export class Made {
       const wrong = checkCopy([title, ...parts.map(p => p.text)].join('\n'));
       need(!wrong.length, wrong.join(' '));
     }
-    return { title, parts, serves, ...(s.sheet ? { sheet: checkSheet(input.sheet, parts, { owner }) } : {}), ...(s.model ? { model: this.checkModel(input.model, owner) } : {}), ...(s.review ? { review: this.h.pitstop.check(input) } : {}) };
+    return { title, parts, serves, ...(s.sheet ? { sheet: checkSheet(input.sheet, parts, { owner }) } : {}), ...(s.model ? { model: this.checkModel(input.model, owner) } : {}), ...(s.apart ? { apart: this.checkApart(input.apart, s, owner) } : {}), ...(s.review ? { review: this.h.pitstop.check(input) } : {}) };
   }
 
   /** The sums of a business model, held against the plan's budget and what the owner found out. */
@@ -203,10 +244,19 @@ export class Made {
     return checkModel(raw, { owner, currency: this.h.policy().currency, limit: budget && budget.limit, wrong: this.found().filter(x => x.known === 'wrong').map(x => x.text) });
   }
 
+  /** What was taken apart: what the owner wanted taken apart, held against what was looked up about it. */
+  checkApart(raw, s, owner) {
+    const { currency } = this.h.policy();
+    if (owner) return checkApart(this.whole(raw || {}), { owner, of: raw && raw.of ? checkSubject(raw.of) : s.of || null, currency });
+    const look = s.of ? this.lookedUp(s.of) : null;
+    const a = checkApart(raw, { of: s.of || null, facts: look && look.facts, currency });
+    return look ? { ...a, facts: [], look: look.id } : a;
+  }
+
   insert(d, s, by, more = {}) {
     const root = this.h.pve.root(), model = follows(s) ? this.model() : null;
     const id = `made-${this.h.store.next('made')}`;
-    const m = { id, step: s.id, name: s.name, ...d, ...(d.model ? { learned: carried(d.model, this.found()) } : {}), ...(model ? { goesWith: model.id } : {}), by, ...more, status: 'made', round: this.h.workflow.rounds(), pveVersion: root ? root.version : null, createdAt: this.h.now(), ...(s.review ? { facts: this.h.pitstop.facts() } : {}) };
+    const m = { id, step: s.id, name: s.name, ...d, ...(d.model ? { learned: carried(d.model, this.found()) } : {}), ...(d.apart ? { apart: this.whole(d.apart) } : {}), ...(model ? { goesWith: model.id } : {}), by, ...more, status: 'made', round: this.h.workflow.rounds(), pveVersion: root ? root.version : null, createdAt: this.h.now(), ...(s.review ? { facts: this.h.pitstop.facts() } : {}) };
     this.h.store.insert('made', id, m, m.createdAt);
     this.h.log(by, 'made.saved', id, { step: s.id, name: s.name, title: d.title, ...more });
     return m;
@@ -227,9 +277,11 @@ export class Made {
     return this.update(m, { status: 'trying', yesAt: this.h.now() });
   }
 
-  /** From now on the team works from this one, and the one before it has had its time. */
+  /** From now on the team works from this one, and the one before it has had its time. Another business that was
+      taken apart stays beside it, until there are too many to learn from. */
   putInUse(m, by) {
-    for (const old of this.list({ step: m.step, status: 'in_use' })) if (old.id !== m.id) this.update(old, { status: 'replaced', replacedAt: this.h.now() });
+    const others = this.list({ step: m.step, status: 'in_use' }).filter(old => old.id !== m.id), beside = m.apart ? others.filter(old => !sameSubject(old.apart.of, m.apart.of)).slice(1 - MAX_APART) : [];
+    for (const old of others) if (!beside.includes(old)) this.update(old, { status: 'replaced', replacedAt: this.h.now() });
     const now = this.update(this.get(m.id), { status: 'in_use', usedAt: this.h.now() });
     this.h.log(by, 'made.used', m.id, { step: m.step, name: m.name });
     if (m.model) this.letGo();
@@ -252,7 +304,7 @@ export class Made {
       reasons: s.sheet ? [`You try it once before the team builds on it: about ${m.sheet.minutes} minutes of your time, and no money.`,
         sentence(`${VALUE.name}: ${this.saves(m, { you: true })}`)]
         : s.review ? ['You decide: go on, change the plan or stop.', ...m.review.changes.map((c, i) => `${i + 1}. ${c.text} Why: ${c.why}`)]
-          : [...(m.model ? [modelText(m, this.h.policy().currency)] : []), `“${s.name}” waits for your yes before the team works from it.`],
+          : [...(m.model ? [modelText(m, this.h.policy().currency)] : m.apart ? [apartText(m)] : []), `“${s.name}” waits for your yes before the team works from it.`],
     });
     this.update(m, { status: 'waiting', approval: approval.id });
     return { kind: 'made', id: m.id, waiting: approval.id, note: s.review ? `${m.id}: the team advises to ${ADVICE_ON[m.review.advice]}, and the owner decides.` : `${m.id}, “${m.title}”, waits for the owner’s yes.` };
@@ -263,23 +315,29 @@ export class Made {
     const s = this.h.workflow.step(stepId);
     need(s && s.type === 'make', `"${stepId}" isn't a step the team makes something in now.`, 'not_found');
     const last = this.latest(s.id);
+    const other = s.apart && s.of && last && !sameSubject(last.apart.of, s.of);
     const before = !last ? ''
+      : other ? `What was taken apart before this, ${subjectName(last.apart.of)} (${last.id}), is something else: this one starts from nothing.`
       : last.status === 'sent_back' ? `The owner sent ${last.id} back: ${last.note}`
         : last.status === 'failed' ? `The last idea, ${last.id}, “${last.title}”, was tried and dropped. ${trialText(last)} Find another, with what that test showed.`
           : s.sheet ? `The last idea is ${last.id}, “${last.title}”. Find another change, or a better way to make that one.`
             : this.outgrown(last) ? `The last one is ${last.id}, which goes with an earlier business model: keep what still fits, and change what doesn’t.`
               : last.decision ? `At the last one, ${last.id}, the owner decided to ${ADVICE_ON[last.decision.what]}. Look at what has happened since.`
               : `The last one is ${last.id}: make it better with what is known now.`;
-    const facts = s.review ? this.h.pitstop.lines() : null;
+    const facts = s.review || (s.apart && s.of && s.of.kind === 'ours') ? this.h.pitstop.lines() : null;
     /* A step that works for customers starts from what the change is worth to them. */
-    const idea = s.sheet || s.review ? null : this.idea();
+    const idea = s.sheet || s.review || s.apart ? null : this.idea();
     /* What a step makes goes with the business model, when there is one. */
     const model = follows(s) ? this.model() : null, found = s.model ? this.found() : [];
+    /* What was learned from others is for every step that still has something to make up. */
+    const learnt = s.apart || s.review || s.needsTest ? [] : this.apart();
     const told = wrong => found.filter(x => (x.known === 'wrong') === wrong).map(x => `“${x.text.replace(/\.$/, '')}” (${x.source})`).join('; ');
     return {
-      question: s.sheet ? 'Which change does the owner try first, at no cost?' : s.model ? 'Which business model does the team work from?' : s.review ? 'What does the team advise the owner at this pit stop: go on, change the plan or stop?' : `What does the team make in “${s.name}”?`,
+      question: s.sheet ? 'Which change does the owner try first, at no cost?' : s.model ? 'Which business model does the team work from?' : s.review ? 'What does the team advise the owner at this pit stop: go on, change the plan or stop?' : s.apart ? questionOf(s.of) : `What does the team make in “${s.name}”?`,
       context: [
-        s.task, `Its parts: ${s.parts.join('; ')}.`, before,
+        s.task, s.apart ? `What to take apart: ${subjectText(s.of)}` : '', `Its parts: ${s.parts.join('; ')}.`, before,
+        ...learnt.map(m => `${m.by === OWNER ? 'The owner' : 'The team'} took ${subjectName(m.apart.of)} apart (${m.id}). ${apartText(m)} ${lessons(m.apart)}`),
+        learnt.length ? 'Learn from how it works, and copy no name, text or picture of it. The plan leads.' : '',
         idea ? `The team builds on ${idea.id}, the change “${idea.sheet.before} → ${idea.sheet.after}”. ${sentence(`${VALUE.name}: ${this.saves(idea)}`)} Say what people get back from it. A price leaves them clearly better off: it takes a share of what the change is worth to them, and never all of it. A number that is still a guess is no promise, so customers don’t read it.` : '',
         model ? `The team works from the business model ${model.id}, “${model.title}”. ${modelText(model, this.h.policy().currency)} What this step makes goes with it: the same people, the same way to earn. What is still a guess is no promise.` : '',
         told(false) ? `The owner found out that this is true: ${told(false)}.` : '',
@@ -494,6 +552,7 @@ export class Made {
   /** One made thing as text, for whoever reads it or hands it on. */
   text(id, { you = false } = {}) {
     const m = this.get(id);
+    if (m.apart) return takenText(m, { you });
     const sheet = [...sheetLines(m, this.h.policy().currency, { you }), ...modelLines(m, this.h.policy().currency, { you })].map(([what, text]) => `${what}: ${text}`).join('\n');
     const advice = m.review ? [`The advice: ${ADVICE_ON[m.review.advice]}.${m.decision ? ` Decided: ${ADVICE_ON[m.decision.what]}.` : ''}`, ...m.review.changes.map((c, i) => `${i + 1}. ${c.text} Why: ${c.why}`)].join('\n') : '';
     return [m.title, ...(sheet ? [sheet] : []), ...(advice ? [advice] : []), ...m.parts.map(p => (m.parts.length > 1 ? `${p.name}\n${p.text}` : p.text))].join('\n\n');

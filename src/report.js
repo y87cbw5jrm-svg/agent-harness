@@ -11,6 +11,7 @@ import { daysText } from './experiments.js';
 import { EVIDENCE_KINDS, STAGES } from './meeting.js';
 import { VALUE, ruleText, sheetLines } from './leverage.js';
 import { modelLines, reallyText } from './model.js';
+import { apartLines, pagesOf, partsOf, subjectName, withoutText } from './apart.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const num = (x, d = 3) => (x == null || !Number.isFinite(x) ? '–' : x.toFixed(d));
@@ -56,7 +57,7 @@ h2{font-size:19px;margin:36px 0 12px}h3{font-size:16px;margin:0 0 6px}p{margin:6
 details{margin-top:8px}summary{cursor:pointer}.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:14px}th,td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--line);vertical-align:top}
 th{font-weight:600;color:var(--mut);font-size:12px;text-transform:uppercase;letter-spacing:.04em}td.n{font-variant-numeric:tabular-nums;white-space:nowrap}
 ul,ol{margin:6px 0;padding-left:20px}li{margin:3px 0}code{font:13px ui-monospace,SFMono-Regular,Menlo,monospace;background:#efede8;border-radius:5px;padding:1px 5px}
-.sheet{margin:8px 0}.sheet th{width:32%;text-transform:none;letter-spacing:0;font-size:13px}.made h4{font-size:14px;margin:12px 0 2px}.made p{margin:0;white-space:pre-line}.item{padding:8px 0;border-top:1px solid var(--line)}.item:first-child{border-top:0}.id{font:600 13px ui-monospace,Menlo,monospace;color:var(--mut);margin-right:6px}
+.sheet{margin:8px 0}a{color:var(--blue);overflow-wrap:anywhere}.sheet th{width:32%;text-transform:none;letter-spacing:0;font-size:13px}.made h4{font-size:14px;margin:12px 0 2px}.made p{margin:0;white-space:pre-line}.item{padding:8px 0;border-top:1px solid var(--line)}.item:first-child{border-top:0}.id{font:600 13px ui-monospace,Menlo,monospace;color:var(--mut);margin-right:6px}
 .sub{font-size:13px;color:var(--mut)}td>b+br+.sub{display:inline-block;min-width:15em}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}.stat b{display:block;font-size:22px}
 .indent{margin-left:18px;border-left:2px solid var(--line);padding-left:14px}footer{margin-top:40px;font-size:13px;color:var(--mut)}
 `;
@@ -146,10 +147,14 @@ export function renderReport(h) {
       ${m.review.changes.length ? `<ol>${m.review.changes.map(c => `<li>${esc(c.text)}<div class="sub">Why: ${esc(c.why)}</div></li>`).join('')}</ol>` : ''}
       <details><summary class="sub">The facts, as they were on ${when(m.facts.at)}</summary>${points('The business', f.project)}${points('The PvE next to the numbers', f.innovation)}${points('The team', f.team)}</details>`;
   };
+  const sheetTable = rows => `<table class="sheet"><tbody>${rows.filter(([, text]) => text).map(([what, text]) => `<tr><th>${esc(what)}</th><td>${esc(text)}</td></tr>`).join('')}</tbody></table>`;
   /* A business model: its sums, what it rests on, and for the one in use what people really paid. */
-  const modelTable = m => `<table class="sheet"><tbody>${[...modelLines(m, cur, { you: true }), ...(m.status === 'in_use' ? [['Really paid', reallyText(m.model, h.data.payers(), cur)]] : [])].filter(([, text]) => text)
-    .map(([what, text]) => `<tr><th>${esc(what)}</th><td>${esc(text)}</td></tr>`).join('')}</tbody></table>`;
-  const madeText = id => `<div class="made">${h.made.get(id).review ? pitText(h.made.get(id)) : ''}${h.made.get(id).sheet ? `<table class="sheet"><tbody>${sheetLines(h.made.get(id), cur, { you: true }).map(([what, text]) => `<tr><th>${esc(what)}</th><td>${esc(text)}</td></tr>`).join('')}</tbody></table>` : ''}${h.made.get(id).model ? modelTable(h.made.get(id)) : ''}${h.made.get(id).parts.map((p, i, all) => `${all.length > 1 ? `<h4>${esc(p.name)}</h4>` : ''}<p>${esc(p.text)}</p>`).join('')}</div>`;
+  const modelTable = m => sheetTable([...modelLines(m, cur, { you: true }), ...(m.status === 'in_use' ? [['Really paid', reallyText(m.model, h.data.payers(), cur)]] : [])]);
+  /* What was taken apart: what it comes down to, its nine parts, each with what happens without it and how anyone
+     knows, and the pages where it was found. */
+  const takenText = m => `${sheetTable(apartLines(m, { you: true }))}${partsOf(m, { you: true }).map(x => `<h4>${esc(x.name)}</h4><p>${esc(x.text)} <span class="sub">${esc(x.sure)}.</span></p>${x.holds ? `<p class="sub">${esc(withoutText(x))}</p>` : ''}`).join('')}
+    ${m.apart.facts.length ? `<h4>Where it was found</h4><ul>${pagesOf(m.apart).map(x => `<li><a href="${esc(x.url)}" rel="noopener noreferrer nofollow">${esc(x.name)}</a>${x.on ? ` <span class="sub">${esc(x.on)}</span>` : ''}</li>`).join('')}</ul>` : ''}`;
+  const madeText = id => `<div class="made">${h.made.get(id).apart ? takenText(h.made.get(id)) : `${h.made.get(id).review ? pitText(h.made.get(id)) : ''}${h.made.get(id).sheet ? sheetTable(sheetLines(h.made.get(id), cur, { you: true })) : ''}${h.made.get(id).model ? modelTable(h.made.get(id)) : ''}${h.made.get(id).parts.map((p, i, all) => `${all.length > 1 ? `<h4>${esc(p.name)}</h4>` : ''}<p>${esc(p.text)}</p>`).join('')}`}</div>`;
   parts.push(`<section><h2>Waiting for you</h2>${approvals.map(a => `<div class="card">
     <p>${badge(a.type.replace('_', ' '), 'amber')}<b>${esc(a.summary)}</b></p>
     <p class="sub">Asked by ${esc(a.requestedBy)}, ${when(a.createdAt)}</p>
@@ -170,12 +175,14 @@ export function renderReport(h) {
 
   const flow = h.workflow.view(OWNER);
   const stay = h.made.inUse().filter(x => !h.workflow.has(x.step));
+  /* A step has one version in use, except the one that takes businesses apart: the team learns from several. */
+  const more = s => h.made.apart().filter(x => x.step === s.step && x.id !== s.made.id);
   parts.push(`<section><h2>The workflow</h2><div class="card"><p><b>${esc(flow.name)}</b></p>
     ${flow.steps.map(s => {
       const how = s.parts ? [s.repeat, s.waitsForOwner ? 'waits for your yes' : null, s.customersReadIt ? 'customers read it' : null].filter(Boolean).join(', ') : '';
       return `<div class="item"><p>${badge(...(s.state === 'waiting' && s.made && s.made.review ? ['you decide', 'amber'] : STEP[s.state]))}<b>${esc(s.name)}</b> <span class="id">${esc(s.step)}</span></p>
-      <p class="sub">${esc(s.what)}${how ? ` ${esc(how[0].toUpperCase() + how.slice(1))}.` : ''}</p>${s.ownerSays ? `<p class="sub">You told the team: ${esc(s.ownerSays)}</p>` : ''}
-      ${s.made ? `<details><summary class="sub"><span class="id">${esc(s.made.id)}</span>“${esc(s.made.title)}”, ${s.made.decision ? `${s.made.decision.by === OWNER ? 'you' : 'the team'} decided to ${esc(ADVICE_ON[s.made.decision.what])}` : esc(MADE[s.made.status][0])}</summary>${madeText(s.made.id)}</details>` : ''}</div>`;
+      <p class="sub">${esc(s.what)}${how ? ` ${esc(how[0].toUpperCase() + how.slice(1))}.` : ''}</p>${s.takesApart ? `<p class="sub">It takes apart: ${esc(s.takesApart)}</p>` : ''}${s.ownerSays ? `<p class="sub">You told the team: ${esc(s.ownerSays)}</p>` : ''}
+      ${s.made ? `<details><summary class="sub"><span class="id">${esc(s.made.id)}</span>“${esc(s.made.title)}”, ${s.made.decision ? `${s.made.decision.by === OWNER ? 'you' : 'the team'} decided to ${esc(ADVICE_ON[s.made.decision.what])}` : esc(MADE[s.made.status][0])}</summary>${madeText(s.made.id)}</details>${more(s).map(x => `<details><summary class="sub"><span class="id">${esc(x.id)}</span>“${esc(x.title)}”, about ${esc(subjectName(x.apart.of, { you: true }))}, in use too</summary>${madeText(x.id)}</details>`).join('')}` : ''}</div>`;
     }).join('')}
     <p class="sub" style="margin-top:12px"><b>Next.</b> ${esc(flow.next)}</p>
     ${stay.length ? `<p class="sub">Still in use, from steps that are out of the workflow: ${stay.map(x => `“${esc(x.title)}” (<code>harness made ${esc(x.id)}</code>)`).join(', ')}.</p>` : ''}

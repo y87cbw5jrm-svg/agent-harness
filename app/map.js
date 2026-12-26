@@ -181,7 +181,7 @@ export function readWorth(f, { field, number }) {
   const n = k => (field(f(k)) ? number(field(f(k))) : null);
   return { what: field(f('gives')), amount: n('back'), every: field(f('every')), use: field(f('best')), worth: n('worth') };
 }
-const SURE = [['guess', 'I’m guessing'], ['heard', 'They told me'], ['seen', 'The numbers show it']];
+export const SURE = [['guess', 'I’m guessing'], ['heard', 'They told me'], ['seen', 'The numbers show it']];
 
 /** The fields of a sheet, beside the text of its parts. was: the sheet to start from. */
 export function sheetFields(step, was, currency) {

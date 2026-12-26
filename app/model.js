@@ -18,7 +18,7 @@ const KNOWN = { ...WORTH_BY, wrong: ['It isn’t true', 'bad'] };
 const cell = (label, big, small, key = '') => html`<div><dt>${key ? html`<i class="${key}"></i>` : ''}${label}</dt><dd>${big ? html`<b>${big}</b> ` : ''}${small}</dd></div>`;
 
 /** What one customer pays, what of that goes to what they cost, and what is left. */
-function oneOf(model, currency) {
+export function oneOf(model, currency) {
   const s = sumsOf(model), say = x => amount(x, currency), often = s.again ? 'a month' : 'each time', head = html`<h4>One ${model.per}</h4>`;
   if (s.ahead) {
     return html`${head}<dl class="cut">${cell('Pays at the start', say(-s.first), 'more than it costs then')}${cell('Costs after that', say(-s.left), 'a month', 'goes')}${s.lasts ? cell('Has paid for', plural(s.lasts, 'month'), '', 'stays') : ''}</dl>`;
@@ -64,10 +64,11 @@ function manyOf(id, model, currency) {
     <p class="ends" aria-hidden="true"><span>0</span><span>${max.toLocaleString('en-US')} ${what}</span></p><p class="with" id="with-${id}">${countView(model, value, currency)}</p>`;
 }
 
-/** Where every amount comes from, and which ones nobody knows yet. */
-function amountsOf(model, currency) {
+/** Where every amount comes from, and which ones nobody knows yet. at: the page an amount was read on, for
+    something that was taken apart, where a source can also be no more than what a guess is based on. */
+export function amountsOf(model, currency, at = () => '') {
   const sale = !sumsOf(model).again;
-  const rows = (title, xs, none) => html`<h4>${title}</h4>${xs.length ? html`<ul class="items">${xs.map(x => html`<li><b>${cap(x.what)}</b>${x.amount === null ? pill('Nobody knows yet', 'bad') : html`<span>${cap(amountText(x, currency, { sale }))}</span>`}${x.source ? html`<span class="mut">${cap(x.source)}</span>` : ''}</li>`)}</ul>` : html`<p>${none}</p>`}`;
+  const rows = (title, xs, none) => html`<h4>${title}</h4>${xs.length ? html`<ul class="items">${xs.map(x => html`<li><b>${cap(x.what)}</b>${x.amount === null ? pill('Nobody knows yet', 'bad') : html`<span>${cap(amountText(x, currency, { sale }))}</span>`}${x.source ? html`<span class="mut">${at(x) || (x.guess ? `A guess, based on: ${x.source}` : cap(x.source))}</span>` : ''}</li>`)}</ul>` : html`<p>${none}</p>`}`;
   return html`${rows(`What one ${model.per} pays`, model.income, 'Nobody has filled this in yet.')}${rows(`What one ${model.per} costs`, model.each, 'Nothing we know of.')}${rows('What it costs anyway', model.fixed, 'Nothing we know of.')}
     <p class="small mut">${model.hours === null ? '' : `It takes about ${plural(model.hours, 'hour')} of your time a week, which isn’t counted as a cost. `}Tax is only in it when it stands here.</p>`;
 }
@@ -98,7 +99,7 @@ function mustsOf(h, ui, m) {
 const foundForm = (id, f) => askForm('found-must', id, choice(f('how'), 'What did you find out?', '', [['', 'Choose'], ['heard', 'They told me it is so'], ['seen', 'The numbers show it'], ['wrong', 'It isn’t true']]),
   area(f('source'), 'Who said it, or which numbers show it?', '', { rows: 2, place: 'Four of the five people I asked' }));
 
-const GROUP_PIC = { people: 'customers', work: 'build', money: 'money' };
+export const GROUP_PIC = { people: 'customers', work: 'build', money: 'money' };
 /** The nine parts, in their three groups. */
 const partsOf = parts => Object.entries(MODEL_GROUPS).map(([group, name]) => html`<section><h3 class="with-pic">${raw(icon(GROUP_PIC[group]))}${name}</h3>${BLOCKS.map((b, i) => [b, parts.find(p => p.name === b.name) || parts[i]]).filter(([b, p]) => b.group === group && p)
   .map(([, p]) => html`<div><h4>${p.name}</h4><p>${p.text}</p></div>`)}</section>`);
@@ -135,35 +136,50 @@ const ROWS = [
   ['fixed', 'What it costs anyway', 'What it costs also when nobody comes, like a place for the website.', OFTEN],
 ];
 
+/** How it earns, and the amounts in it. f gives a field its id. */
+export const earnFields = (f, m, currency) => html`${choice(f('shape'), 'How does it earn?', m.shape || '', [['', 'I don’t know yet'], ...Object.entries(SHAPES).map(([id, s]) => [id, s.name])])}
+    ${ROWS.map(([key, title, about, often]) => { const xs = m[key] || []; return html`<fieldset><legend>${title}</legend><p class="small mut">${about} Leave an amount empty while nobody knows it.</p>
+      ${Array.from({ length: Math.min(MAX_ROWS, Math.max(2, xs.length + 1)) }, (_, i) => { const x = xs[i] || {}; return html`<div class="cost"><div>${line(f(`${key}-${i}-what`), 'For', x.what)}</div><div>${line(f(`${key}-${i}-amount`), key === 'each' ? `Amount, ${currency} or %` : `Amount, ${currency}`, x.amount, '', 'decimal')}</div><div>${choice(f(`${key}-${i}-every`), 'How often', x.every || 'month', often)}</div></div>`; })}</fieldset>`; })}`;
+/** What has to be true, a line for each thing, with how to find it out. */
+export const mustFields = (f, must = [], { title = 'What has to be true', max = MUSTS.max } = {}) => html`<fieldset><legend>${title}</legend><p class="small mut">Only what would sink it, with the most important first.</p>
+      ${Array.from({ length: Math.min(max, Math.max(2, must.length + 1)) }, (_, i) => { const x = must[i] || {}; return html`<div class="must">${line(f(`must-${i}-text`), `${i + 1}. It only works if`, x.text)}${line(f(`must-${i}-find`), 'How can you find that out this week?', x.find)}</div>`; })}</fieldset>`;
+
 /** The sums and what has to be true, beside the text of the nine parts. was: the model to start from. */
 export function modelFields(step, was, currency) {
-  const f = k => `w-${step}-${k}`, m = was || {}, must = m.must || [];
+  const f = k => `w-${step}-${k}`, m = was || {};
   return html`<div class="pairs"><div>${line(f('per'), 'Who pays? One of them', m.per, 'household')}</div><div>${line(f('hours'), 'Hours of your time in a week', m.hours, '', 'decimal')}</div></div>
-    ${choice(f('shape'), 'How does it earn?', m.shape || '', [['', 'I don’t know yet'], ...Object.entries(SHAPES).map(([id, s]) => [id, s.name])])}
-    ${ROWS.map(([key, title, about, often]) => { const xs = m[key] || []; return html`<fieldset><legend>${title}</legend><p class="small mut">${about} Leave an amount empty while nobody knows it.</p>
-      ${Array.from({ length: Math.min(MAX_ROWS, Math.max(2, xs.length + 1)) }, (_, i) => { const x = xs[i] || {}; return html`<div class="cost"><div>${line(f(`${key}-${i}-what`), 'For', x.what)}</div><div>${line(f(`${key}-${i}-amount`), key === 'each' ? `Amount, ${currency} or %` : `Amount, ${currency}`, x.amount, '', 'decimal')}</div><div>${choice(f(`${key}-${i}-every`), 'How often', x.every || 'month', often)}</div></div>`; })}</fieldset>`; })}
-    <fieldset><legend>What has to be true</legend><p class="small mut">Only what would sink it, with the most important first.</p>
-      ${Array.from({ length: Math.min(MUSTS.max, Math.max(2, must.length + 1)) }, (_, i) => { const x = must[i] || {}; return html`<div class="must">${line(f(`must-${i}-text`), `${i + 1}. It only works if`, x.text)}${line(f(`must-${i}-find`), 'How can you find that out this week?', x.find)}</div>`; })}</fieldset>`;
+    ${earnFields(f, m, currency)}
+    ${mustFields(f, m.must)}`;
+}
+
+/** What is filled in there. An amount that stayed the same keeps where it came from. */
+export function readEarn(step, was, { field, number }) {
+  const f = k => `w-${step}-${k}`;
+  const rows = key => {
+    const out = [];
+    for (let i = 0; field(f(`${key}-${i}-every`)); i++) {
+      const sum = field(f(`${key}-${i}-amount`)), x = { what: field(f(`${key}-${i}-what`)), amount: sum ? number(sum) : null, every: field(f(`${key}-${i}-every`)) };
+      const { source = '', guess } = was[key].find(y => y.what === x.what && y.amount === x.amount && y.every === x.every) || {};
+      if (x.what || x.amount !== null) out.push({ ...x, source, ...(guess ? { guess } : {}) });
+    }
+    return out;
+  };
+  return { shape: field(f('shape')), per: field(f('per')), income: rows('income'), each: rows('each'), fixed: rows('fixed') };
+}
+export function readMusts(step, was, { field }) {
+  const must = [];
+  for (let i = 0; i < MUSTS.max; i++) {
+    const text = field(`w-${step}-must-${i}-text`), find = field(`w-${step}-must-${i}-find`);
+    if (text || find) must.push({ text, find, part: (was.find(y => y.text === text) || {}).part || '' });
+  }
+  return must;
 }
 
 /** What the owner filled in, as a model. What stayed the same keeps where it came from. field reads one, number
     what is typed as one. */
-export function readModel(step, was, { field, number }) {
-  const f = k => `w-${step}-${k}`, n = k => (field(f(k)) ? number(field(f(k))) : null), m = { start: '', income: [], each: [], fixed: [], must: [], ...was };
-  const rows = key => {
-    const out = [];
-    for (let i = 0; field(f(`${key}-${i}-every`)); i++) {
-      const x = { what: field(f(`${key}-${i}-what`)), amount: n(`${key}-${i}-amount`), every: field(f(`${key}-${i}-every`)) };
-      if (x.what || x.amount !== null) out.push({ ...x, source: (m[key].find(y => y.what === x.what && y.amount === x.amount && y.every === x.every) || {}).source || '' });
-    }
-    return out;
-  };
-  const must = [];
-  for (let i = 0; i < MUSTS.max; i++) {
-    const text = field(f(`must-${i}-text`)), find = field(f(`must-${i}-find`));
-    if (text || find) must.push({ text, find, part: (m.must.find(y => y.text === text) || {}).part || '' });
-  }
-  return { start: m.start, shape: field(f('shape')), per: field(f('per')), income: rows('income'), each: rows('each'), fixed: rows('fixed'), hours: n('hours'), must };
+export function readModel(step, was, how) {
+  const hours = how.field(`w-${step}-hours`), m = { start: '', income: [], each: [], fixed: [], must: [], ...was };
+  return { start: m.start, ...readEarn(step, m, how), hours: hours ? how.number(hours) : null, must: readMusts(step, m.must, how) };
 }
 
 /** The field that goes with what the harness refuses about it. */

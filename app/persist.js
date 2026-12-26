@@ -50,6 +50,10 @@ const listOf = snap => snap.docs.filter(d => d.exists && d.data()?.kind === 'bus
   .map(d => { const m = d.data(); return { id: d.id, name: String(m.name || ''), stage: String(m.stage || ''), profit: String(m.profit || ''), turn: String(m.turn || ''), team: Number(m.team) || 0, guests: Number(m.guests) || 0, savedAt: String(m.savedAt || '') }; })
   .sort((a, b) => b.savedAt.localeCompare(a.savedAt));
 
+/* What somebody took apart on the start page (apart.js): one document each, beside the businesses. */
+const apartOf = snap => snap.docs.filter(d => d.exists && d.data()?.kind === 'apart').flatMap(d => { try { return [{ ...JSON.parse(d.data().t), id: d.id }]; } catch { return []; } })
+  .sort((a, b) => String(b.at).localeCompare(String(a.at)));
+
 export class SaveConflict extends Error {
   constructor() {
     super('This business was changed in another tab or on another device. Open it again to see the newest version.');
@@ -73,11 +77,16 @@ export class Saver {
     return listOf(await this.db.collection(this.col).get());
   }
 
-  /** The list, live: onList({ items, cached }) on every change, from this device or another.
-      cached means the store hasn't confirmed it yet. Returns the unsubscribe. */
+  /** The list, live: onList({ items, apart, cached }) on every change, from this device or another. apart is what
+      the viewer took apart. cached means the store hasn't confirmed it yet. Returns the unsubscribe. */
   watch(onList, onError) {
-    return this.db.collection(this.col).onSnapshot(snap => onList({ items: listOf(snap), cached: !!snap.metadata?.fromCache }), onError);
+    return this.db.collection(this.col).onSnapshot(snap => onList({ items: listOf(snap), apart: apartOf(snap), cached: !!snap.metadata?.fromCache }), onError);
   }
+
+  /** Keeps something the viewer took apart, or throws it away. */
+  async keepApart({ id, ...x }) { await this.manifest(id).set({ kind: 'apart', format: 1, at: x.at, t: JSON.stringify(x) }); }
+
+  async dropApart(id) { await this.manifest(id).delete(); }
 
   async load(bid) {
     const snap = await this.manifest(bid).get();

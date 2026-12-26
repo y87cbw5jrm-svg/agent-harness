@@ -11,6 +11,7 @@ import { formatKit } from './ui.js';
 import { WORK, EVIDENCE_KINDS } from './meeting.js';
 import { WAYS, SOURCES, CHANGES, PROCESSES, PAID, SEARCH, USEFUL_TEST, EXAMPLE, VALUE, EVERY, low, ruleText, savesOf, savesTitle, trialText } from './leverage.js';
 import { AIM, BLOCKS, EACH_EVERY, FOUND, QUESTIONS, SHAPES, SHARE, STARTS, WHAT_IFS, firstGuess, knownText, methodText, modelText, standing } from './model.js';
+import { AIM as TAKING, ANY, APART, HOLDS, KINDS as TAKES, LOOK, REBUILD, USE, apartText, methodText as apartMethod, sameSubject, subjectName } from './apart.js';
 import { HOW as OUTSIDE, PORT, HOST, PATH, LOCAL } from './outside.js';
 import { KINDS } from './documents.js';
 import { DocumentFolder, asFile, write } from './document-folder.js';
@@ -96,6 +97,19 @@ The leverage map: start from what is there already, at zero cost
                                                what they get back, the best other thing they would do with it, and
                                                what that is worth to them. What you leave out stays as it is
   harness made worth <id> none --source "…"    they have no other use for it, so it saves them nothing yet
+
+Take a business apart: see what holds it up, and what you can use of it
+  harness apart                                how to do it: the change it makes for people, its nine parts taken out one
+                                               at a time, how it earns, and what to do with the pieces
+  harness apart business "<name>" [--site example.com] [--about "…"] [--look no]
+                                               the one the team takes apart: somebody else's, or your own. --about: what
+                                               you know, or want to find out. The agents are asked to look it up on the
+                                               web, with only its name and website in the search. --look no: not to
+  harness apart idea "…" | model "…"           an idea nobody has started yet, or a way to earn, like a subscription.
+                                               The agents look that up only with --look yes
+  harness apart ours                           this business as it is now, with its real numbers
+  harness apart any                            what people use most now instead of you: the team says which one that is
+  harness workflow use take-apart              a workflow that starts with it, and then makes a model of your own
 
 The business model: how it all fits together, and earns money
   harness model                                how to make one: its nine parts, where to start, the ways to earn, and
@@ -237,6 +251,7 @@ function workflowText(v) {
     lines.push(`  ${(s.state === 'beside' ? '+' : `${++n}.`).padEnd(3)} ${s.step.padEnd(11)} ${s.name}: ${s.state === 'waiting' && s.made && s.made.review ? 'you decide' : STEP_STATE[s.state]}`, `      ${s.what}`);
     const how = [s.repeat, s.waitsForOwner ? 'waits for your yes' : null, s.customersReadIt ? 'customers read it' : null].filter(Boolean).join(', ');
     if (s.parts) lines.push(`      ${how[0].toUpperCase()}${how.slice(1)}. Its parts: ${s.parts.join('; ')}`);
+    if (s.takesApart) lines.push(`      It takes apart: ${s.takesApart}`);
     if (s.ownerSays) lines.push(`      You told the team: ${s.ownerSays}`);
     if (s.made) lines.push(`      ${s.made.id} “${s.made.title}”, ${madeState(s.made)}`);
   }
@@ -254,37 +269,44 @@ function libraryText(steps, sets) {
 const TRY = m => `Try it once: measure ${m.sheet.measure.what}, before and after. It has to go ${ruleText(m.sheet.measure)}. Then: harness made tried ${m.id} --before <number> --after <number>${(savesOf(m) || { known: 'guess' }).known === 'guess' ? `\nAsk the people who need it: “${VALUE.ask}” Then: harness made worth ${m.id} heard --source "who said it"` : ''}`;
 /** Where something the team made is, and at a pit stop what was decided. */
 const madeState = m => (m.decision ? `${m.decision.by === OWNER ? 'you' : 'the team'} decided to ${ADVICE_ON[m.decision.what]}` : m.status === 'waiting' && m.review ? 'you decide' : MADE_STATE[m.status] || m.status);
-const madeLine = m => `${m.id.padEnd(8)} ${m.name}: “${m.title}”  ${madeState(m)}${m.by === OWNER ? `, ${m.chosen ? 'chosen' : 'written'} by you` : ''}`;
+const madeLine = m => `${m.id.padEnd(8)} ${m.name}: “${m.title}”${m.apart ? `, about ${subjectName(m.apart.of, { you: true })}` : ''}  ${madeState(m)}${m.by === OWNER ? `, ${m.chosen ? 'chosen' : 'written'} by you` : ''}`;
 /** What the owner had better find out first about a business model the team works with. */
 const FIND = m => {
   const x = m.model && ['waiting', 'in_use'].includes(m.status) && firstGuess(m);
   return x ? `\nFind out first: ${[`${x.text.replace(/\.$/, '')}.`, x.find].filter(Boolean).join(' ')}\nThen: harness made learned ${m.id} ${x.n + 1} heard|seen|wrong --source "who said it, or which numbers show it"` : '';
 };
 /** What was made, as text the owner can change in an editor and hand back with made write. */
-const madeMarkdown = m => [`# ${m.title}`, ...m.parts.map(p => `## ${p.name}\n\n${p.text}`), ...(m.sheet ? [`## ${SHEET}\n\n${sheetMarkdown(m.sheet, savesOf(m))}`] : []), ...(m.model ? [`## ${SUMS}\n\n${modelMarkdown(m.model)}`] : [])].join('\n\n') + '\n';
+const madeMarkdown = m => [`# ${m.title}`, ...m.parts.map(p => `## ${p.name}\n\n${p.text}`), ...(m.sheet ? [`## ${SHEET}\n\n${sheetMarkdown(m.sheet, savesOf(m))}`] : []), ...(m.model ? [`## ${SUMS}\n\n${modelMarkdown(m.model)}`] : []), ...(m.apart ? [`## ${TAKEN}\n\n${apartMarkdown(m.apart)}`] : [])].join('\n\n') + '\n';
 
 /* The test sheet of an idea in such a file: a line for each thing. */
 const SHEET = 'Test sheet';
-const cell = x => String(x).replace(/\s*\|\s*/g, ', '), known = x => (x == null ? 'unknown' : x);
+const cell = x => String(x).replace(/\s*\|\s*/g, ', ').replace(/\s*\n\s*/g, ' '), known = x => (x == null ? 'unknown' : x);
+/* What people get back, and how anyone knows. from: how to write down where that comes from. */
+const savesMarkdown = (x, from = cell) => (x ? [`- gives back: ${cell(x.what)} | ${known(x.amount)} | ${EVERY[x.every]}`, `- best other use: ${x.use || 'none'}`, `- worth to them: ${known(x.worth)}`, `- how you know: ${[x.known, x.source && from(x.source)].filter(Boolean).join(' | ')}`] : []);
 const sheetMarkdown = (s, saves) => [
   `- way: ${s.way}`, `- runs on: ${s.uses.join(', ')}`, `- before: ${s.before}`, `- after: ${s.after}`, `- minutes: ${s.minutes}`,
   `- measure: ${s.measure.what}`, `- it holds from: ${s.measure.least}${s.measure.percent ? '%' : ''} ${s.measure.better}`,
-  ...(saves ? [`- gives back: ${cell(saves.what)} | ${known(saves.amount)} | ${EVERY[saves.every]}`, `- best other use: ${saves.use || 'none'}`, `- worth to them: ${known(saves.worth)}`, `- how you know: ${[saves.known, saves.source && cell(saves.source)].filter(Boolean).join(' | ')}`] : []),
+  ...savesMarkdown(saves),
   ...s.costs.map(c => `- later cost: ${cell(c.what)} | ${known(c.amount)} | ${EVERY[c.every]}`),
 ].join('\n');
 const cells = v => (v || '').split('|').map(x => x.trim()), number = x => (!x || /^unknown$/i.test(x) ? null : x);
 /** The lines of such a list: [name, what it says]. */
 const linesIn = text => text.split('\n').map(l => /^\s*[-*]\s*([a-z ]+?)\s*:\s*(.*?)\s*$/i.exec(l)).filter(Boolean).map(([, k, v]) => [k.toLowerCase(), v]);
+const often = x => Object.keys(EVERY).find(k => EVERY[k] === x) || x;
+/** What people get back, read back: get gives what a line says. */
+function readSaves(get) {
+  const [what, amount, every = ''] = cells(get('gives back')), [how, source] = cells(get('how you know')), none = /^none$/i.test(get('best other use') || '');
+  return what ? { what, amount: number(amount), every: often(every), use: none ? '' : get('best other use'), worth: none ? 0 : number(get('worth to them')), known: how, source } : null;
+}
 function readSheet(text) {
   const lines = linesIn(text);
   const get = k => (lines.find(x => x[0] === k) || [])[1];
   const rule = /^([\d.]+)\s*(%)?\s*(\w+)/.exec(get('it holds from') || '') || [];
-  const often = x => Object.keys(EVERY).find(k => EVERY[k] === x) || x;
-  const [what, amount, every = ''] = cells(get('gives back')), [how, source] = cells(get('how you know')), none = /^none$/i.test(get('best other use') || '');
+  const saves = readSaves(get);
   return {
     way: get('way'), uses: (get('runs on') || '').split(',').map(x => x.trim()).filter(Boolean), before: get('before'), after: get('after'), minutes: Number(get('minutes')),
     measure: { what: get('measure'), least: Number(rule[1]), percent: !!rule[2], better: rule[3] },
-    ...(what ? { saves: { what, amount: number(amount), every: often(every), use: none ? '' : get('best other use'), worth: none ? 0 : number(get('worth to them')), known: how, source } } : {}),
+    ...(saves ? { saves } : {}),
     costs: lines.filter(x => x[0] === 'later cost').map(([, v]) => {
       const [what, amount, every = 'once'] = cells(v);
       return { what, amount: number(amount), every: often(every) };
@@ -302,21 +324,53 @@ const modelMarkdown = m => {
     `- your hours a week: ${known(m.hours)}`, ...m.must.map(x => `- has to be true: ${[cell(x.text), x.part, cell(x.find)].join(' | ')}`),
   ].join('\n');
 };
+/* €6, 1,10 and 2% are what people write. */
+const amountIn = x => number((x || '').replace(/^[€$£]\s*|\s*%$/g, '').replace(/^(\d+),(\d{1,2})$/, '$1.$2'));
+const rowsIn = values => values.map(cells).map(([what, sum, every = '', source]) => ({ what, amount: amountIn(sum), every: Object.keys(EACH_EVERY).find(e => EACH_EVERY[e] === every.toLowerCase()) || every, source }));
 function readModel(text) {
-  const lines = linesIn(text), all = k => lines.filter(x => x[0] === k).map(x => x[1]), get = k => all(k)[0];
-  /* €6, 1,10 and 2% are what people write. */
-  const amount = x => number((x || '').replace(/^[€$£]\s*|\s*%$/g, '').replace(/^(\d+),(\d{1,2})$/, '$1.$2'));
-  const rows = k => all(k).map(cells).map(([what, sum, every = '', source]) => ({ what, amount: amount(sum), every: Object.keys(EACH_EVERY).find(e => EACH_EVERY[e] === every.toLowerCase()) || every, source }));
+  const lines = linesIn(text), all = k => lines.filter(x => x[0] === k).map(x => x[1]), get = k => all(k)[0], rows = k => rowsIn(all(k));
   return {
     start: get('starts from'), shape: get('earns'), per: get('who pays'), income: rows('pays'), each: rows('costs'), fixed: rows('costs anyway'), hours: number(get('your hours a week')),
     must: all('has to be true').map(cells).map(([text, part, find]) => ({ text, part, find })),
   };
 }
 
+/* What was taken apart in such a file: what it is, what happens without each of its nine parts and how anyone knows,
+   and at the end what was found, each with its page. [2] is the second of those. */
+const TAKEN = 'Taken apart';
+function apartMarkdown(a) {
+  const from = x => { const f = a.facts.find(y => y.title === x); return f ? `[${f.n}]` : cell(x); };
+  const row = key => x => `- ${key}: ${[cell(x.what), x.amount == null ? 'unknown' : `${x.amount}${x.every === SHARE ? '%' : ''}`, EACH_EVERY[x.every], x.fact ? `[${x.fact}]` : x.guess ? `a guess: ${cell(x.source)}` : cell(x.source)].filter(Boolean).join(' | ')}`;
+  const sure = x => (x.known === 'found' ? x.facts.map(n => `[${n}]`).join(' ') : x.known === 'seen' ? `seen: ${cell(x.source)}` : x.known);
+  return [
+    `- what: ${[a.of.kind, a.of.text && cell(a.of.text), a.of.site].filter(Boolean).join(' | ')}`, ...(a.of.more ? [`- about it: ${cell(a.of.more)}`] : []),
+    `- comes down to: ${cell(a.core)}`, `- before: ${a.before}`, `- after: ${a.after}`, ...savesMarkdown(a.saves, from), `- runs on: ${a.uses.join(', ') || 'nothing'}`,
+    `- earns: ${a.shape || 'unknown'}`, `- who pays: ${a.per}`, `- paid in: ${a.currency}`, ...a.income.map(row('pays')), ...a.each.map(row('costs')), ...a.fixed.map(row('costs anyway')),
+    ...a.about.map(x => `- without ${x.part}: ${[x.holds || 'unknown', cell(x.without), sure(x)].join(' | ')}`), ...a.must.map(x => `- rests on: ${[cell(x.text), x.part, cell(x.find)].join(' | ')}`),
+    ...a.use.map(x => `- ${x.what}: ${cell(x.text)}`), ...a.facts.map(f => `- found: ${[`[${f.n}]`, f.about, cell(f.text), f.url, cell(f.title)].join(' | ')}`),
+  ].join('\n');
+}
+function readTaken(text) {
+  const lines = linesIn(text), all = k => lines.filter(x => x[0] === k).map(x => x[1]), get = k => all(k)[0] || '';
+  const [kind, name, site] = cells(get('what')), found = all('found').map(cells), open = x => (/^unknown$/i.test(x) ? '' : x);
+  /* When one of the facts was taken out the others move up, and what points at them goes along. */
+  const points = x => (String(x || '').match(/\[\d+\]/g) || []).map(n => found.findIndex(f => f[0] === n) + 1).filter(Boolean), one = x => (/^\[\d+\]$/.test(x || '') ? points(x).map(n => `[${n}]`)[0] || '' : x);
+  const rows = k => rowsIn(all(k)).map(x => { const guess = /^a guess:\s*(.*)$/i.exec(x.source || ''); return guess ? { ...x, source: guess[1], guess: true } : { ...x, source: one(x.source) }; });
+  const saves = readSaves(get);
+  return {
+    ...(kind ? { of: { kind, text: name, site, more: get('about it') } } : {}),
+    core: get('comes down to'), before: get('before'), after: get('after'), ...(saves ? { saves: { ...saves, source: one(saves.source) } } : {}), uses: get('runs on').split(',').map(x => x.trim()).filter(Boolean),
+    shape: open(get('earns')), per: get('who pays'), currency: get('paid in'), income: rows('pays'), each: rows('costs'), fixed: rows('costs anyway'),
+    about: BLOCKS.map(b => { const [holds, without, how] = cells(get(`without ${b.id}`)), seen = /^seen:\s*(.*)$/i.exec(how || ''); return { part: b.id, holds: open(holds), without, facts: points(how), known: seen ? 'seen' : how, source: seen ? seen[1] : '' }; }),
+    must: all('rests on').map(cells).map(([text, part, find]) => ({ text, part, find })), use: Object.keys(USE).flatMap(what => all(what).map(text => ({ what, text }))),
+    facts: found.map(([, about, text, url, title]) => ({ about, text, url, title })),
+  };
+}
+
 /** The owner's own version, read back: a title, and a heading for each part. A heading that names no part
     is text. */
 function readMade(text, step) {
-  const names = [...step.parts, ...(step.sheet ? [SHEET] : []), ...(step.model ? [SUMS] : [])];
+  const names = [...step.parts, ...(step.sheet ? [SHEET] : []), ...(step.model ? [SUMS] : []), ...(step.apart ? [TAKEN] : [])];
   const out = { title: '', parts: [] };
   for (const line of text.replace(/^\uFEFF/, '').split(/\r?\n/)) {
     const title = /^#\s+(.+)/.exec(line), part = /^##\s+(.+?)\s*$/.exec(line);
@@ -330,12 +384,14 @@ function readMade(text, step) {
   if (at >= 0) out.sheet = readSheet(out.parts.splice(at, 1)[0].text);
   const sums = step.model ? out.parts.findIndex(p => p.name === SUMS) : -1;
   if (sums >= 0) out.model = readModel(out.parts.splice(sums, 1)[0].text);
+  const taken = step.apart ? out.parts.findIndex(p => p.name === TAKEN) : -1;
+  if (taken >= 0) out.apart = readTaken(out.parts.splice(taken, 1)[0].text);
   return out;
 }
 
 /** The other drafts of the team's last meeting on a step, in full. */
 const othersText = (step, all, currency) => all.map(({ id, draft, votes }) => [
-  `${id}  “${draft.title}”${votes == null ? '' : `, ${plural(votes, 'vote')}`}`, ...(draft.model ? [`  ${modelText(draft, currency)}`] : []),
+  `${id}  “${draft.title}”${votes == null ? '' : `, ${plural(votes, 'vote')}`}`, ...(draft.model ? [`  ${modelText(draft, currency)}`] : draft.apart ? [`  ${apartText(draft)}`] : []),
   ...draft.parts.map(p => `  ${p.name}: ${p.text.replace(/\n/g, '\n  ')}`), `  To use this one: harness made choose ${step} ${id}`,
 ].join('\n')).join('\n\n');
 
@@ -600,7 +656,7 @@ export async function run(argv) {
       before: { type: 'string' }, after: { type: 'string' }, minutes: { type: 'string' },
       gives: { type: 'string' }, amount: { type: 'string' }, every: { type: 'string' }, use: { type: 'string' }, worth: { type: 'string' },
       at: { type: 'string' }, task: { type: 'string' }, parts: { type: 'string' }, repeat: { type: 'string' }, ask: { type: 'string' }, seen: { type: 'string' },
-      only: { type: 'string' }, as: { type: 'string' },
+      only: { type: 'string' }, as: { type: 'string' }, site: { type: 'string' }, about: { type: 'string' }, look: { type: 'string' },
       port: { type: 'string' }, host: { type: 'string' }, origin: { type: 'string', multiple: true }, address: { type: 'string' },
       help: { type: 'boolean', short: 'h' },
     },
@@ -636,6 +692,12 @@ export async function run(argv) {
       : `${methodText({ terms: true })}\n\nTo make one with the team: harness workflow use model-first, or harness workflow add model\nThe method is that of Business Model Generation, by Alexander Osterwalder, Yves Pigneur and others (2010), in our own words.`, o.json);
     return 0;
   }
+  /* And how to take a business apart: somebody may want to learn from one before starting their own. */
+  if (cmd === 'apart' && !rest.length) {
+    show(o.json ? { question: TAKING, kinds: TAKES, parts: BLOCKS.map(({ id, name }) => ({ id, name, look: LOOK[id] })), holds: HOLDS, use: USE, rebuild: REBUILD }
+      : `${apartMethod()}\n\nTo have the team do it: harness apart business "<name>", idea "…", model "…" or ours. Or start with it: harness workflow use take-apart`, o.json);
+    return 0;
+  }
   if (!fs.existsSync(file)) throw new HarnessError('not_found', `No workspace at ${file}. Run "harness init" first, or pass --db.`);
   if (cmd === 'mcp') {
     if (!o.agent) throw new HarnessError('invalid', 'Say which agent this server is for: harness mcp --agent <id>');
@@ -653,6 +715,7 @@ export async function run(argv) {
   try {
     const folder = new DocumentFolder(h, file);
     const [a, b, c] = rest;
+    const yes = x => { const k = String(o[x]); if (!['yes', 'no'].includes(k)) throw new HarnessError('invalid', `--${x} is yes or no.`); return k === 'yes'; };
     switch (cmd) {
       case 'status': {
         const s = h.status(OWNER);
@@ -726,7 +789,6 @@ export async function run(argv) {
         const w = h.workflow, usage = 'harness workflow list | use | add | set | move | remove | forget | undo | export';
         /* A ready-made one by its id, or what someone shared, from its file. */
         const what = x => (x && /\.json$/i.test(x) ? fs.readFileSync(x, 'utf8') : x);
-        const yes = x => { const k = String(o[x]); if (!['yes', 'no'].includes(k)) throw new HarnessError('invalid', `--${x} is yes or no.`); return k === 'yes'; };
         const settings = () => ({
           ...(o.note != null ? { note: o.note } : {}), ...(o.repeat != null ? { repeat: o.repeat } : {}), ...(o.ask != null ? { ask: yes('ask') } : {}),
           ...(o.name != null ? { name: o.name } : {}), ...(o.task != null ? { task: o.task } : {}), ...(o.seen != null ? { seen: yes('seen') } : {}),
@@ -754,6 +816,16 @@ export async function run(argv) {
         else if (a === 'undo') w.undo(OWNER);
         else if (a) throw new HarnessError('invalid', usage);
         show(o.json ? w.view(OWNER) : workflowText(w.view(OWNER)), o.json);
+        break;
+      }
+      case 'apart': {
+        /* What the team takes apart. The step comes along when it isn't in the workflow yet. */
+        if (a !== 'any' && !Object.hasOwn(TAKES, a)) throw new HarnessError('invalid', 'harness apart business "<name>" [--site example.com] [--about "…"] [--look yes|no] | idea "…" | model "…" | ours | any');
+        const w = h.workflow, of = a === 'any' ? null : { kind: a, text: rest.slice(1).join(' '), site: o.site, more: o.about, ...(o.look != null ? { look: yes('look') } : {}) };
+        if (w.has(APART)) w.set(OWNER, APART, { of }); else w.plug(OWNER, APART, { of });
+        const now = w.step(APART).of, done = now && h.made.apart().find(m => sameSubject(m.apart.of, now));
+        const looks = !now || now.look ? `The agents are asked to look it up on the web, with only ${now && now.kind !== 'business' ? 'those words' : 'its name and its website'} in the search.` : now.kind === 'ours' ? 'They start from the plan and from your numbers.' : 'The agents are asked not to look it up on the web. If they may: --look yes';
+        show(o.json ? w.view(OWNER) : `The team takes this apart: ${now ? subjectName(now, { you: true }) : low(ANY)}${now && now.site ? ` (${now.site})` : ''}. ${looks}\n${done ? `It did that already: harness made ${done.id}. To have it done again: harness made back ${done.id} --note "…"\n` : ''}\n${workflowText(w.view(OWNER))}`, o.json);
         break;
       }
       case 'docs': case 'documents': {
@@ -839,7 +911,7 @@ export async function run(argv) {
           const m = a === 'use' ? h.made.use(OWNER, one(b)) : a === 'back' ? h.made.back(OWNER, one(b), o.note) : a === 'drop' ? h.made.drop(OWNER, one(b))
             : a === 'tried' ? h.made.tried(OWNER, one(b), { before: n('before'), after: n('after'), minutes: n('minutes'), note: o.note }) : a === 'skip' ? h.made.skip(OWNER, one(b))
               : a === 'choose' ? h.made.choose(OWNER, one(b), one(c)) : h.made.save(OWNER, one(b), readMade(fs.readFileSync(one(c), 'utf8'), h.made.stepOf(b)));
-          show(o.json ? m : `${madeLine(m)}${a === 'tried' ? `\n${trialText(m, { you: true })}` : m.status === 'trying' ? `\n${TRY(m)}` : m.model ? `\n${modelText(m, h.policy().currency)}${FIND(m)}` : ''}`, o.json);
+          show(o.json ? m : `${madeLine(m)}${a === 'tried' ? `\n${trialText(m, { you: true })}` : m.status === 'trying' ? `\n${TRY(m)}` : m.model ? `\n${modelText(m, h.policy().currency)}${FIND(m)}` : m.apart ? `\n${apartText(m)}` : ''}`, o.json);
         } else {
           const m = h.made.get(a === 'show' ? one(b) : a);
           /* A pit stop is about the whole PvE, and comes with the facts it was decided on. */

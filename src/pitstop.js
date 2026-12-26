@@ -15,8 +15,10 @@ import { SECTIONS, BINDING, isRate, meets, formatMetric, applyChange, classifyCh
 import { wilson, twoProportion } from './stats.js';
 import { GUARDRAIL, ENDED } from './experiments.js';
 import { formatKit } from './ui.js';
+import { cap } from './plain.js';
 import { VALUE, savesOf, savesText } from './leverage.js';
 import { modelText, reallyText } from './model.js';
+import { apartText, lessons, subjectName } from './apart.js';
 
 const DAY = 86400000;
 /** How far back the numbers go: four weeks, next to the four weeks before. */
@@ -178,7 +180,7 @@ export class PitStop {
     const root = this.h.pve.root();
     need(root, 'There is no business PvE yet, so there is nothing to hold against the numbers.', 'not_found');
     const known = k => wishesOf(root).filter(w => w.known === k).map(w => w.id);
-    const before = this.h.made.list({ step: PIT_STOP }).filter(m => m.decision).pop(), idea = this.h.made.idea(), model = this.h.made.model(), real = model && this.h.data.payers();
+    const before = this.h.made.list({ step: PIT_STOP }).filter(m => m.decision).pop(), idea = this.h.made.idea(), model = this.h.made.model(), real = model && this.h.data.payers(), taken = this.h.made.apart();
     return {
       at: this.h.now(), days: DAYS, version: root.version,
       money: { currency: now.currency, measured: now.measured, in: now.in, out: now.out, profit: now.profit, ...(earlier.length ? { was: sum(() => true) } : {}) },
@@ -187,6 +189,7 @@ export class PitStop {
       wishes: { heard: known('heard'), seen: known('seen'), guess: known('guess') },
       ...(idea ? { idea: { id: idea.id, title: idea.title, saves: savesOf(idea) } } : {}),
       ...(model ? { model: { id: model.id, title: model.title, model: model.model, learned: model.learned || {}, ...(real ? { real } : {}) } } : {}),
+      ...(taken.length ? { taken: taken.map(({ id, title, apart: { of, core, about, use } }) => ({ id, title, apart: { of, core, about: about.map(({ part, holds }) => ({ part, holds })), use } })) } : {}),
       team: { agents: this.h.activeAgents().length, called: called.length, right: called.filter(x => (x.p > 0.5) === x.yes).length, asked: asked.length, agreed: asked.filter(a => a.status === 'approved').length, open: this.h.tasks.list({ status: 'open' }).length },
       ...(before ? { before: { id: before.id, what: before.decision.what, at: before.decision.at } } : {}),
     };
@@ -207,6 +210,7 @@ export class PitStop {
         ...(f.wishes.heard.length + f.wishes.seen.length + f.wishes.guess.length ? [] : ['The PvE has no customer wishes.']),
         ...(f.idea ? [sentence(`The team builds on the change “${f.idea.title}” (${f.idea.id}). ${VALUE.name}: ${savesText(f.idea.saves, cur)}`)] : []),
         ...(f.model ? [[`The team works from the business model “${f.model.title}” (${f.model.id}). ${modelText(f.model, cur)}`, reallyText(f.model.model, f.model.real, cur)].filter(Boolean).join(' ')] : []),
+        ...(f.taken || []).map(x => [`${cap(subjectName(x.apart.of))} was taken apart, to learn from (${x.id}).`, apartText(x), lessons(x.apart)].filter(Boolean).join(' ')),
       ],
       team: [
         `${plural(f.team.agents, 'agent')}. ${f.team.called ? `What the team thought most likely happened ${f.team.right} of ${plural(f.team.called, 'time')}.` : 'None of its forecasts has been answered yet.'}`,

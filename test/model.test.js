@@ -30,8 +30,8 @@ test('the step is an extra one: every step and every ready-made workflow that wa
   const s = LIBRARY.find(x => x.id === MODEL);
   assert.deepEqual(s.parts, MODEL_PARTS);
   assert.deepEqual([s.type, s.ask, s.seen, s.repeat, s.model], ['make', true, false, 'once', true]);
-  /* Only the workflow that is new has it, and that one comes last. */
-  assert.deepEqual(SETS.filter(x => x.steps.includes(MODEL)).map(x => x.id), ['model-first']);
+  /* Only the workflows that came with it or after it have it. */
+  assert.deepEqual(SETS.filter(x => x.steps.includes(MODEL)).map(x => x.id), ['take-apart', 'model-first']);
   assert.equal(SETS[SETS.length - 1].id, 'model-first');
   assert.equal(SETS[0].id, 'test-and-learn');
   /* Plugged in, it goes after what is known about the customers and before the offer. */

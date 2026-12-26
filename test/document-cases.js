@@ -1,7 +1,8 @@
 /* Every kind of moment a project document can be about. Each case makes a business that is at that moment, with
    its documents in English (en) or Dutch (nl), and returns it. */
 import { atPitStop, working, started, clock } from './business.js';
-import { workspace, readyTest, designTest, feed, makes, model, version, DAY } from './helpers.js';
+import { workspace, readyTest, designTest, feed, makes, model, version, apart, BOXES, FACTS, DAY } from './helpers.js';
+import { BOX_PARTS } from './boxful.js';
 import { OWNER } from '../src/harness.js';
 
 /* ---- a business from the app ---- */
@@ -44,6 +45,19 @@ const earns = (h, more = {}) => {
   h.workflow.use(OWNER, 'model-first');
   makes(h, 'customers');
   return h.made.use(OWNER, makes(h, 'model', { model: model(more) }).id);
+};
+/** The team takes something apart, and the owner says yes to it. of: what it is. more: what is different. */
+const learns = (h, of, { title = 'Nobody has to decide', facts = FACTS, ...more } = {}) => {
+  if (h.workflow.has('apart')) h.workflow.set(OWNER, 'apart', { of }); else h.workflow.plug(OWNER, 'apart', { at: 1, of });
+  const parts = h.workflow.known('apart').parts.map((name, i) => ({ name, text: Object.values(BOX_PARTS)[i] }));
+  return h.made.use(OWNER, makes(h, 'apart', { title, parts, apart: apart({ facts, ...more }) }).id);
+};
+const IDEA = { kind: 'idea', text: 'A stall where neighbours swap leftovers. Everybody brings one thing, and takes another.' };
+/* Nobody looked anything up: an amount stays open, or somebody remembers it, and that is a guess. */
+const FROM_MEMORY = {
+  title: 'Eating what is there', facts: [], currency: 'USD', core: 'Food that is left goes to somebody who eats it tonight', before: 'Leftovers in the bin', after: 'A neighbour eats them',
+  uses: ['waste', 'network'], shape: 'sides', per: 'neighbour', income: [{ what: 'A place at the stall', amount: 2, every: 'week', source: 'what a stall cost at the school fair' }],
+  each: [{ what: 'Paper bags', amount: 1, every: 'once', source: 'the price in the shop last year' }], fixed: [{ what: 'A permit', amount: 30, every: 'year', source: 'what the baker said' }],
 };
 /** Then the plan changes, a test runs, the team holds a pit stop, and the owner ends the project. first: what the
     team makes before that, when it isn't a change from the leverage map. */
@@ -182,6 +196,47 @@ export const CASES = {
     h.workflow.use(OWNER, 'model-first');
     for (const step of ['customers', 'offer', 'pages', 'test', 'pitstop', 'growth']) h.workflow.unplug(OWNER, step);
     h.made.use(OWNER, makes(h, 'model', { model: model() }).id);
+    h.tick();
+    return h;
+  },
+  /* the team takes a business apart first, to learn from it: with a test, in a workflow without one, together with
+     something else, or with nothing made of it yet */
+  learns: lang => builds(lang, null, h => { h.workflow.use(OWNER, 'take-apart'); learns(h, BOXES); }),
+  pieces: lang => {
+    const { h, clock: c } = onLine(lang);
+    h.workflow.use(OWNER, 'content');
+    learns(h, BOXES);
+    learns(h, IDEA, FROM_MEMORY);
+    for (const step of ['customers', 'content']) {
+      makes(h, step);
+      const a = h.approvals.list({ status: 'pending' })[0];
+      if (a) h.approvals.decide(OWNER, a.id, 'approve');
+    }
+    c.advance(1);
+    h.tick();
+    return h;
+  },
+  lesson: lang => {
+    const { h, clock: c } = onLine(lang);
+    h.workflow.use(OWNER, 'take-apart');
+    for (const step of ['customers', 'model', 'offer', 'pages', 'test', 'pitstop', 'growth']) h.workflow.unplug(OWNER, step);
+    learns(h, BOXES);
+    c.advance(9);
+    h.tick();
+    return h;
+  },
+  lessons: lang => {
+    const { h, clock: c } = onLine(lang);
+    h.workflow.use(OWNER, 'take-apart');
+    for (const step of ['customers', 'model', 'offer', 'pages', 'test', 'pitstop', 'growth']) h.workflow.unplug(OWNER, step);
+    h.documents.set(OWNER, { off: ['design'] });
+    learns(h, IDEA, FROM_MEMORY);
+    learns(h, { kind: 'ours' }, { facts: [], income: [{ what: 'Subscription', amount: 6, every: 'month', source: 'the plan' }], each: [], fixed: [{ what: 'The website', amount: 10, every: 'month', source: 'the bill' }],
+      about: apart().about.map(({ facts, ...x }) => (x.part === 'income' ? { ...x, known: 'seen', source: '31 payments of €6 in four weeks' } : x)) });
+    /* what the owner writes down about a way to earn may stay half open */
+    h.made.save(OWNER, 'apart', { title: 'Free at first', parts: h.workflow.known('apart').parts.map(name => ({ name, text: `${name}: as with most of them.` })), apart: { of: { kind: 'model', text: 'Free for the first month' }, core: 'People pay because stopping takes effort' } });
+    h.documents.set(OWNER, { off: [] });
+    c.advance(1);
     h.tick();
     return h;
   },

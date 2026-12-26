@@ -8,20 +8,22 @@ import { MemoryStore } from '../src/store-memory.js';
 import { readShared } from '../src/workflow.js';
 import { fileName, toArchive, toBody, toMarkdown, toWord } from '../src/document-files.js';
 import {
-  appState, startBusiness, findIdeas, interviewTurn, agree, reopen, keepPlan, questionsAfter, run, nextStep, retryLaunch, retryWork, lookAgain, dropTest, goOn, shownToAll,
+  appState, startBusiness, findIdeas, takeApart, interviewTurn, agree, reopen, keepPlan, questionsAfter, run, nextStep, retryLaunch, retryWork, lookAgain, dropTest, goOn, shownToAll,
   turns, questionFor, askOnceMore, handIn, speaksLike, writeIn,
 } from './agents.js';
 import { docsView, newDocs } from './documents.js';
 import { addOutside, bringBack, called, changeOutside, inMeeting, placeOf, takeOff } from './outside.js';
 import { crew, icon, me, sprite } from './art.js';
 import { plain, planCopy, brief, afterBrief, story, turnOf, whereText, whenText, testView, onDay, localDay, madeList } from './words.js';
+import { alongView, apartView, apartWay, newApart, readSubject, readTaken, seenNow, subjectField, subjectNow, takenField } from './apart.js';
 import { fieldOf, mapView, mapWay, newMap, pickedView, readSheet, readWorth, worthField } from './map.js';
 import { countOf, countView, modelField, readModel } from './model.js';
 import { parseNumber, typeIn, typesIn, keepTyping, saveDay, wouldEnd, oddities, savedText, importFile, expectFile, exampleFile, openDays } from './numbers.js';
 import { Saver, SaveConflict } from './persist.js';
 import { TABS, blocksView, chatView, draftView, editorView, flowStrip, homeList, howView, permission, profitText, profitView, tabBar, waitingCount } from './views.js';
+import { APART, MAX_APART, checkSubject, sameSubject, subjectName, takenText } from '../src/apart.js';
 import { judge } from '../src/leverage.js';
-import { MODEL, WHAT_IFS } from '../src/model.js';
+import { MODEL, SHAPES, WHAT_IFS } from '../src/model.js';
 
 const $ = id => document.getElementById(id);
 const clock = () => new Date().toISOString();
@@ -32,15 +34,18 @@ const mouse = window.matchMedia('(hover: hover) and (pointer: fine)');
 const IDEAS = ['Meal plans for busy families, €6 a month', 'Bookkeeping help for freelancers', 'Bike repairs at people’s homes'];
 
 /* The steps while the owner arranges them: what editorView shows, whether they are open and from which button,
-   and whether the team goes on when they are put away. */
-const arranging = (more = {}) => ({ open: false, go: false, add: null, mode: '', shared: null, edit: '', fresh: '', ...more });
+   and whether the team goes on when they are put away. kind and blank are about what the team takes apart: what the
+   owner just chose, and whether it is another one. */
+const arranging = (more = {}) => ({ open: false, go: false, add: null, mode: '', shared: null, edit: '', fresh: '', kind: null, blank: false, ...more });
 
 /* The state of the screen. The business itself is in h. */
 const ui = {
   connected: false, claude: false, granted: false, denied: false, phone: narrow.matches, tab: 'today', opened: {}, more: {}, asking: '', problem: '', busy: null,
-  day: null, odd: [], error: {}, note: {}, person: {}, file: null, ahead: 0, found: null, passed: '', refused: null, steps: arranging(), map: newMap(), docs: newDocs(), saves: false,
+  day: null, odd: [], error: {}, note: {}, person: {}, file: null, ahead: 0, found: null, passed: '', refused: null, steps: arranging(), map: newMap(), apart: newApart(), docs: newDocs(), saves: false,
+  web: null, /* whether Claude can search the web from this page. null: not known yet */
 };
 let picked = null; /* the idea from the leverage map that the words on the start page are about */
+let along = []; /* what somebody took apart, and takes along into the business they start */
 let typed = {}; /* what is typed in fields the page draws, by field id, so that drawing again keeps it */
 let sample = null, downloads = null, saver = null, h = null, bid = null;
 let conflict = false, dirty = false, saving = null;
@@ -69,6 +74,20 @@ async function ask(input, o = {}) {
     throw e;
   }
 }
+
+/* A question for which Claude may search the web first: { text, sources }. */
+ask.search = async (input, o = {}) => {
+  try {
+    const { text, sources } = await sample(input, { modelTier: o.modelTier, cache: o.cache, signal: o.signal, webSearch: true, onText: e => { heard(); o.onText?.(e); } });
+    heard();
+    return { text, sources: sources || [] };
+  } catch (e) {
+    if (DENIED.includes(e?.code)) ui.denied = true;
+    if (e?.code === 'web_search_unavailable') ui.web = false;
+    throw e;
+  }
+};
+ask.canSearch = async () => { await claudeReady; return ui.web === true; };
 
 function message(e, unknown = 'Something went wrong. Try again.') {
   if (e?.name === 'HarnessError') return h ? plain(h, e.message) : e.message;
@@ -161,7 +180,7 @@ async function save(target) {
 const KEEP = 'agent-harness-here';
 const MINE = 'agent-harness-has-business';
 const HALF_DAY = 12 * 3600 * 1000;
-const typedNow = () => ({ idea: $('idea').value, picked, map: mapNow(), bid, tab: ui.tab, day: ui.day, passed: ui.passed, doc: ui.docs.open ? ui.docs.id || 'all' : '', say: h ? $('say').value : '', typed: h ? typed : {} });
+const typedNow = () => ({ idea: $('idea').value, picked, along, map: mapNow(), apart: apartNow(), bid, tab: ui.tab, day: ui.day, passed: ui.passed, doc: ui.docs.open ? ui.docs.id || 'all' : '', say: h ? $('say').value : '', typed: h ? typed : {} });
 
 function keepTyped() {
   try {
@@ -207,6 +226,7 @@ function tally(slider) {
 function show(view) {
   putAway();
   if ($('map').open) $('map').close();
+  if ($('apart').open) $('apart').close();
   if ($('docs').open) { ui.docs = newDocs(); $('docs').close(); }
   $('home').hidden = view !== 'home';
   $('biz').hidden = view !== 'biz';
@@ -291,7 +311,7 @@ function showTurn() {
 }
 
 function tick() {
-  for (const [busy, place] of [[ui.busy, $('elapsed')], [ui.map.busy, $('map-elapsed')]]) {
+  for (const [busy, place] of [[ui.busy, $('elapsed')], [ui.map.busy, $('map-elapsed')], [ui.apart.busy, $('apart-elapsed')]]) {
     if (!busy || !place) continue;
     const s = Math.round((Date.now() - busy.started) / 1000);
     place.textContent = s < 90 ? `${s} ${s === 1 ? 'second' : 'seconds'} so far.` : `${Math.round(s / 60)} minutes so far.`;
@@ -375,7 +395,7 @@ async function work() {
   try {
     do {
       keepTyping(mine);
-      await run(mine, ask, { signal: ctl.signal, onProgress: progress, onStep: () => { if (now()) render(); }, save: persist });
+      await run(mine, ask, { signal: ctl.signal, onProgress: progress, onStep: () => { if (now()) render(); }, onLook: of => { busy.looks = of; if (now()) render(); }, save: persist });
     } while (now() && !ctl.signal.aborted && keepTyping(mine));
   } catch (e) {
     if (now() && !busy.changed) failed(e);
@@ -475,6 +495,108 @@ function pick(idea) {
   $('picked').hidden = !idea;
   draw('to-map', mapWay(!!idea));
 }
+
+/* ---------- taking a business apart, before there is one ---------- */
+
+/* How many stay on this device when nothing can be saved. */
+const APART_KEPT = 12;
+
+/* What is saved in the viewer's own space comes back from there: only the one that is open stays here too. */
+const apartNow = () => { const { busy, problem, asking, done, ...a } = ui.apart; return { ...a, done: saver ? done.filter(x => x.id === a.seen) : done.slice(0, APART_KEPT) }; };
+const stored = new Set(); /* the ones that were saved, by id */
+
+function drawApart() {
+  draw('to-apart', apartWay(ui.apart.done));
+  if (!ui.apart.open) return;
+  draw('apart-body', apartView(ui, permission(ui)));
+  tick();
+}
+
+/** Opens it over the page, where it was. */
+function openApart() {
+  ui.apart.open = true;
+  $('apart').showModal();
+  drawApart();
+  apartTop();
+}
+function apartTop() {
+  $('apart').scrollTop = 0;
+  $('apart-title').focus({ preventScroll: true });
+}
+
+/** It is put away. What Claude was still taking apart isn't needed any more. */
+function apartClosed() {
+  if (!ui.apart.open) return;
+  ui.apart.busy?.ctl.abort();
+  Object.assign(ui.apart, { open: false, busy: null, problem: '', asking: '' });
+  toast('');
+  drawApart();
+  keepTyped();
+  if (!along.length) $('to-apart').focus({ preventScroll: true });
+}
+
+/** Claude takes apart what is filled in, after looking it up when that may. */
+async function takeItApart() {
+  const a = ui.apart;
+  if (a.busy) return;
+  let of;
+  try { of = checkSubject(subjectNow(a)); } catch (e) { missing(`apart-${subjectField(e.message)}`, e.message); return; }
+  const busy = { ctl: new AbortController(), started: Date.now(), phase: 'apart', of };
+  toast('');
+  Object.assign(a, { busy, problem: '' });
+  drawApart();
+  try {
+    await claudeReady;
+    const got = sample ? await takeApart(ask, of, { signal: busy.ctl.signal, onPhase: phase => { if (a.busy === busy) { busy.phase = phase; drawApart(); } } }) : null;
+    if (a.busy !== busy) return;
+    a.busy = null;
+    if (got) {
+      const x = { id: `a-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`, at: clock(), ...got }, old = a.done.filter(y => y.id === a.redo || sameSubject(y.apart.of, of));
+      Object.assign(a, { view: 'found', seen: x.id, redo: '', done: [x, ...a.done.filter(y => !old.includes(y))] });
+      if (along.some(y => old.some(z => z.id === y.id))) bringSeen(old);
+      keepOne(x, old);
+    }
+    drawApart();
+    if (got) apartTop();
+    keepTyped();
+  } catch (e) {
+    if (a.busy !== busy) return;
+    a.busy = null;
+    if (e?.code !== 'cancelled') a.problem = e?.name === 'HarnessError' ? 'What Claude made of it didn’t hold up, even on the second try. Try again, or say more about it.' : message(e, 'Claude couldn’t answer just now. Try again.');
+    drawApart();
+  }
+}
+
+/** Saves one, in the place of what there was about the same thing. */
+async function keepOne(x, old = []) {
+  if (!saver) return;
+  try {
+    await saver.keepApart(x);
+    stored.add(x.id);
+    for (const y of old) await saver.dropApart(y.id);
+  } catch { toast('This couldn’t be saved. It stays here while the page is open.', true); }
+}
+
+/** What is saved, from this device or another. One that isn't saved yet stays in the list. This comes in every time
+    anything is saved, so only a change in the list draws the page again, and not while the team works: it draws
+    after every step already, and in between it isn't done yet. */
+function gotApart(xs) {
+  const a = ui.apart, ids = all => all.map(x => x.id).join(), done = [...a.done.filter(x => !xs.some(y => y.id === x.id) && !stored.has(x.id)), ...xs];
+  for (const x of xs) stored.add(x.id);
+  if (ids(done) === ids(a.done)) return;
+  a.done = done;
+  drawApart();
+  if (h && !ui.busy) render();
+}
+
+/** What goes along with the words on the start page. */
+function bring(xs) {
+  along = xs;
+  draw('taken', alongView(along));
+  $('taken').hidden = !along.length;
+}
+/* The one that is open goes along, in the place of what there was about the same thing. */
+const bringSeen = (old = []) => { const x = seenNow(ui.apart); bring([x, ...along.filter(y => !old.some(z => z.id === y.id) && !sameSubject(y.apart.of, x.apart.of))].slice(0, MAX_APART)); return x; };
 
 /* ---------- the project documents ---------- */
 
@@ -633,6 +755,7 @@ function stepFields(id, { own, make }) {
   return {
     ...(own ? { name: field(f('name')), task: field(f('task')), parts: field(f('parts')).split('\n').map(p => p.trim()).filter(Boolean), seen: ticked(f('seen')) } : {}),
     ...(make ? { repeat: field(f('repeat')), ask: ticked(f('ask')) } : {}),
+    ...(id === APART ? { of: readSubject(f, { field, ticked }, ui.web, h.workflow.step(id).of) } : {}),
   };
 }
 
@@ -646,17 +769,17 @@ function incomplete(id) {
 
 function forget(start) { for (const id of Object.keys(typed)) if (id.startsWith(start)) delete typed[id]; }
 
-/** Saves what the owner wrote instead of the team. */
-function writeMade(step) {
-  const s = h.made.stepOf(step);
+/** Saves what the owner wrote instead of the team. of: what it starts from, when there are more than one. */
+function writeMade(step, of) {
+  const s = h.made.stepOf(step), was = of ? h.made.get(of) : h.made.latest(step), how = { field, ticked, number: parseNumber };
   const title = field(`w-${step}-title`);
   const parts = s.parts.map((name, i) => ({ name, text: field(`w-${step}-${i}`) }));
   const empty = parts.findIndex(p => !p.text);
   if (!title) missing(`w-${step}-title`, 'Give it a title.');
   else if (empty >= 0) missing(`w-${step}-${empty}`, s.parts.length > 1 ? `Fill in “${s.parts[empty]}” too.` : 'Write the text first.');
   else if (act(() => h.made.save(OWNER, step, {
-    title, parts, ...(s.sheet ? { sheet: readSheet(step, { field, ticked, number: parseNumber }) } : {}), ...(s.model ? { model: readModel(step, (h.made.latest(step) || {}).model, { field, number: parseNumber }) } : {}),
-  }), { at: refusal => (s.model ? modelField(step, refusal, field) : fieldOf(step, refusal)) })) {
+    title, parts, ...(s.sheet ? { sheet: readSheet(step, how) } : {}), ...(s.model ? { model: readModel(step, (was || {}).model, how) } : {}), ...(s.apart ? { apart: readTaken(step, was, how) } : {}),
+  }), { at: refusal => (s.apart ? takenField(step, refusal, field) : s.model ? modelField(step, refusal, field) : fieldOf(step, refusal)) })) {
     forget(`w-${step}-`);
     toast(h.made.latest(step).status === 'trying' ? 'Saved. Now try it once.' : 'Saved. The team works from yours now.');
     return true;
@@ -843,6 +966,70 @@ const ACTIONS = {
     $('start-form').scrollIntoView({ block: 'center' });
   },
   'drop-idea': () => { pick(null); keepTyped(); $('idea').focus(); },
+  /* taking a business apart */
+  apart: () => openApart(),
+  'apart-close': () => $('apart').close(),
+  'apart-kind': d => { ui.apart.kind = d.id; delete typed['apart-look']; drawApart(); keepTyped(); },
+  'apart-shape': d => {
+    const text = $(d.to).value = typed[d.to] = `${SHAPES[d.id].name}. ${SHAPES[d.id].what}`;
+    if (d.to === 'apart-model') ui.apart.model = text;
+    keepTyped();
+    $(d.to).focus();
+  },
+  'apart-go': () => takeItApart(),
+  'apart-stop': () => ui.apart.busy?.ctl.abort(),
+  'apart-open': d => { Object.assign(ui.apart, { view: 'found', seen: d.id, problem: '', asking: '' }); drawApart(); apartTop(); keepTyped(); },
+  'apart-form': () => { Object.assign(ui.apart, { view: 'form', problem: '', asking: '', name: '', site: '', idea: '', model: '', more: '', look: {}, redo: '' }); forget('apart-'); drawApart(); apartTop(); keepTyped(); },
+  /* The same one over, in its place: its fields as they were, to add its website or to say more. */
+  'apart-redo': () => {
+    const { id, apart: { of } } = seenNow(ui.apart);
+    ACTIONS['apart-form']();
+    Object.assign(ui.apart, { redo: id, kind: of.kind, site: of.site, more: of.more, [of.kind === 'business' ? 'name' : of.kind]: of.text, look: { [of.kind]: true } });
+    drawApart();
+    keepTyped();
+    $(`apart-${of.kind === 'business' ? 'site' : of.kind}`).focus();
+  },
+  'apart-copy': () => copy(takenText(seenNow(ui.apart), { you: true })),
+  'apart-ask': () => { ui.apart.asking = 'drop'; drawApart(); $('b-apart-keep').focus({ preventScroll: true }); },
+  'apart-keep': () => { ui.apart.asking = ''; drawApart(); },
+  'apart-drop': async d => {
+    const a = ui.apart;
+    if (saver) await saver.dropApart(d.id);
+    Object.assign(a, { view: 'form', seen: '', asking: '', done: a.done.filter(x => x.id !== d.id) });
+    bring(along.filter(x => x.id !== d.id));
+    drawApart();
+    apartTop();
+    keepTyped();
+  },
+  'apart-idea': d => {
+    const x = bringSeen();
+    pick(null);
+    $('idea').value = x.rebuild[d.n].idea;
+    $('apart').close();
+    apartClosed();
+    $('start').focus({ preventScroll: true });
+    $('start-form').scrollIntoView({ block: 'center' });
+  },
+  'apart-use': () => {
+    bringSeen();
+    $('apart').close();
+    apartClosed(); /* now, and not when the page hears of it: that would wipe what is said here */
+    $('start-form').scrollIntoView({ block: 'center' });
+    $('idea').focus({ preventScroll: true });
+    toast($('idea').value.trim() ? 'It goes along with your idea.' : 'Now say what your own idea is. This goes along with it.');
+  },
+  'apart-off': d => { bring(along.filter(x => x.id !== d.id)); keepTyped(); $('idea').focus(); },
+  /* and in a business: the step that does it, or what the owner took apart before there was one */
+  'add-apart': d => {
+    openSteps();
+    if (!h.workflow.has(APART) && !plugIn(APART)) return;
+    ACTIONS['edit-step']({ id: APART });
+    if (d.n) { Object.assign(ui.steps, { kind: 'business', blank: true }); render(); $(`s-${APART}-name`).focus({ preventScroll: true }); }
+  },
+  'apart-in': d => {
+    const x = ui.apart.done.find(y => y.id === d.id);
+    if (act(() => h.made.save(OWNER, APART, { title: x.title, parts: x.parts, apart: x.apart, chosen: true }))) toast(`The team learns from ${subjectName(x.apart.of, { you: true })} now.`);
+  },
   /* the plan */
   answer: d => talk(d.text),
   'retry-talk': () => talk(retryText),
@@ -912,7 +1099,7 @@ const ACTIONS = {
   },
   'what-if': d => { const id = `change-${d.id}`, was = field(id); $(id).value = typed[id] = `${was ? `${was}\n` : ''}${WHAT_IFS[d.n]}`; keepTyped(); $(id).focus(); },
   'add-model': () => { openSteps(); plugIn(MODEL); },
-  'write-made': d => { if (writeMade(d.id) && ui.tab === 'today') toTop(); },
+  'write-made': d => { if (writeMade(d.id, d.of) && ui.tab === 'today') toTop(); },
   'copy-made': d => copy(h.made.text(d.id, { you: true })),
   /* a pit stop: n is what the owner decides */
   decide: d => {
@@ -979,7 +1166,9 @@ const ACTIONS = {
   'save-step': d => {
     const s = h.workflow.step(d.id);
     if (s.own && incomplete(d.id)) return;
-    if (!arrange(() => h.workflow.set(OWNER, d.id, { note: field(`s-${d.id}-note`), ...stepFields(d.id, { own: s.own, make: s.type === 'make' }) }), { fresh: d.id })) return;
+    const note = $(`s-${d.id}-note`) ? { note: field(`s-${d.id}-note`) } : {}, make = s.type === 'make';
+    if (s.apart) try { const { of } = stepFields(d.id, { make }); if (of) checkSubject(of); } catch (e) { missing(`s-${d.id}-${subjectField(e.message)}`, e.message); return; }
+    if (!arrange(() => h.workflow.set(OWNER, d.id, { ...note, ...stepFields(d.id, { own: s.own, make }) }), { fresh: d.id })) return;
     forget(`s-${d.id}-`);
     lookAt(`b-edit-step-${d.id}`);
   },
@@ -1156,6 +1345,10 @@ document.addEventListener('input', e => {
   if (e.target === $('idea') && !e.target.value.trim() && picked) pick(null); /* other words, so another idea */
   if (!e.target.matches('[data-keep]')) return;
   if (e.target.id === 'map-words') ui.map.words = e.target.value;
+  if (/^apart-/.test(e.target.id)) {
+    const k = e.target.id.slice(6), a = ui.apart;
+    if (k === 'look') a.look = { ...a.look, [a.kind]: e.target.checked }; else a[k] = e.target.value;
+  }
   if (e.target.dataset.count) tally(e.target);
   typed[e.target.id] = e.target.type === 'checkbox' ? e.target.checked : e.target.value;
   if (ui.odd.length && e.target.matches('[data-day]')) { ui.odd = []; render(); } /* the question was about the old number */
@@ -1166,6 +1359,10 @@ document.addEventListener('change', async e => {
   if (el.dataset.task) {
     const t = h.tasks.get(el.dataset.task);
     act(() => (el.checked ? h.tasks.complete(OWNER, t.id, { checks: t.serves.map(ref => ({ ref, result: 'not_run', checkedBy: 'person' })), note: 'Ticked off by the owner. Not checked yet.' }) : h.tasks.reopen(OWNER, t.id)));
+  } else if (el.id === `s-${APART}-kind`) {
+    ui.steps.kind = el.value;
+    delete typed[`s-${APART}-look`];
+    render();
   } else if (el.dataset.kind) act(() => h.documents.turn(OWNER, el.dataset.kind, el.checked), { start: false });
   else if (el.id === 'docs-lang') {
     if (act(() => writeIn(h, el.value), { start: false })) toast(h.pve.root() ? 'New documents come in this language. Your plan is here in it already.' : 'The documents come in this language.');
@@ -1213,10 +1410,12 @@ $('start-form').addEventListener('submit', async e => {
   starting = false;
   if (!sample || h) return;
   const store = new MemoryStore();
-  startBusiness(new Harness({ store, now: clock }), idea, { idea: picked });
+  startBusiness(new Harness({ store, now: clock }), idea, { idea: picked, apart: along });
   $('idea').value = '';
   pick(null);
+  bring([]);
   ui.map.view = 'map';
+  ui.apart.view = 'form';
   enter(store, `b-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`);
   persist();
   talk('');
@@ -1235,6 +1434,7 @@ $('say').addEventListener('keydown', e => {
 $('back').addEventListener('click', goHome);
 $('editor').addEventListener('close', stepsDone); /* also with Escape */
 $('map').addEventListener('close', mapClosed);
+$('apart').addEventListener('close', apartClosed);
 $('docs').addEventListener('close', docsClosed);
 narrow.addEventListener('change', () => { ui.phone = narrow.matches; render(); });
 addEventListener('resize', centre);
@@ -1256,6 +1456,7 @@ $('sprite').innerHTML = sprite();
 $('brand').innerHTML = `${me()}Agent harness`;
 $('peek').innerHTML = crew(['ana', 'cas', 'dex']);
 pick(null);
+drawApart();
 $('steps').innerHTML = howView();
 $('blocks').innerHTML = String(blocksView());
 $('tries').innerHTML = IDEAS.map((text, i) => `<button type="button" id="idea-${i}" data-act="idea" data-text="${text}">${icon('up')}${text}</button>`).join('');
@@ -1268,7 +1469,9 @@ const claudeReady = (async () => {
   ui.claude = !!sample;
   ui.connected = true;
   $('start').disabled = !sample;
+  try { if (sample) ui.web = !!(await sample.limits()).webSearch; } catch { ui.web = false; }
   drawMap();
+  drawApart();
   if (!inClaude) notice('Open this page in Claude. The team thinks with Claude there, and your businesses are saved there.');
   else if (!sample) notice('Claude isn’t available to this page here, so the team can’t work. Open the page in the Claude app or on claude.ai.');
   render();
@@ -1299,9 +1502,9 @@ const storeReady = (async () => {
 function watchList() {
   listState = 'loading';
   const slow = setTimeout(() => { if (listState === 'loading') { listState = 'slow'; renderHome(); } }, 10000);
-  saver.watch(({ items, cached }) => {
+  saver.watch(({ items, apart, cached }) => {
     businesses = items;
-    if (!cached) { listState = 'ok'; clearTimeout(slow); }
+    if (!cached) { listState = 'ok'; clearTimeout(slow); gotApart(apart); }
     renderHome();
   }, () => { clearTimeout(slow); listState = 'error'; renderHome(); });
 }
@@ -1315,9 +1518,12 @@ async function begin(was) {
   $('idea').value = left.idea || '';
   if (left.idea && left.picked) pick(left.picked);
   if (left.map) ui.map = newMap({ ...left.map, open: false });
+  if (left.apart) ui.apart = newApart({ ...left.apart, open: false });
+  bring(left.along || []);
+  drawApart();
   renderHome();
   const id = was?.bid || inAddress();
-  if (!id) { if (left.map?.open) openMap(); return; }
+  if (!id) { if (left.map?.open) openMap(); else if (left.apart?.open) openApart(); return; }
   toast('Opening…');
   await storeReady;
   if (!h) await openBusiness(id, was || {});

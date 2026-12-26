@@ -1,6 +1,6 @@
 /* The app page in a real browser, for its tests. Claude, the database and the viewer are stand-ins for
-   what the artifact gives the page: the fake Claude answers the page's real prompts, and the database
-   lives in the test, so it survives a reload. What the tests may steer, in the page's window:
+   what the artifact gives the page: the fake Claude answers the page's real prompts, with a web of its own
+   to look things up in, and the database lives in the test, so it survives a reload. What the tests may steer, in the page's window:
    __delay (ms between the parts of an answer), __failNext (the next question fails: busy), __deny (the
    viewer doesn't allow Claude), __noCopy (the browser refuses to copy; 'rich': only a text with its layout),
    __noSave (the code with which saving a file fails), __asked (questions so far), __most (the most at once),
@@ -24,7 +24,8 @@ try { ({ chromium } = createRequire(import.meta.url)('playwright')); } catch { /
 export const noBrowser = !chromium && 'Playwright isn’t installed';
 
 /* What the artifact gives the page: claude.use('sample' | 'db' | 'user' | 'downloads') and claude.hot. Like the real
-   one, sample works on two questions at once, lets four wait and refuses the rest. */
+   one, sample works on two questions at once, lets four wait and refuses the rest, and it says beforehand whether
+   Claude can search the web for this viewer. */
 const MOCK = `(() => {
   const answer = window.__fakeClaude(window.__faults || { lensMissing: true });
   const wait = ms => new Promise(r => setTimeout(r, ms));
@@ -32,7 +33,7 @@ const MOCK = `(() => {
   let running = 0;
   const line = [];
   window.__asked = 0; window.__most = 0;
-  async function json(input, o = {}) {
+  async function json(input, o = {}, reply = answer) {
     const stop = () => { if (o.signal && o.signal.aborted) throw error('cancelled', 'Cancelled.'); };
     stop();
     if (window.__deny) { await wait(20); throw error('not_granted', 'The viewer declined.'); }
@@ -43,7 +44,7 @@ const MOCK = `(() => {
     try {
       if (window.__failNext) { window.__failNext = false; await wait(20); throw error('rate_limited', 'Busy.'); }
       stop();
-      const value = await answer(input);
+      const value = await reply(input);
       const text = JSON.stringify(value);
       for (let i = 1; i <= 3; i++) {
         await wait(window.__delay ?? 25);
@@ -55,8 +56,12 @@ const MOCK = `(() => {
       if (line.length) line.shift()(); else running -= 1;
     }
   }
-  const sample = (input, o) => json(input, o).then(v => ({ text: JSON.stringify(v), truncated: false, modelTierApplied: 'default' }));
-  sample.json = json;
+  const sample = async (input, o = {}) => {
+    const { text, sources = [] } = o.webSearch ? await json(input, o, answer.search) : { text: JSON.stringify(await json(input, o)) };
+    return { text, sources, truncated: false, modelTierApplied: 'default' };
+  };
+  sample.json = (input, o) => json(input, o);
+  sample.limits = async () => ((await answer.canSearch()) ? { webSearch: { maxSearches: 5 } } : {});
   const snap = (path, data) => ({ id: path.split('/').pop(), exists: data != null, data: () => (data == null ? undefined : Object.freeze(JSON.parse(data))) });
   const listeners = new Set();
   const changed = () => { for (const l of listeners) l(); };

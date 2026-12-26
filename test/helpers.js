@@ -5,6 +5,9 @@ import { fileURLToPath } from 'node:url';
 import { Harness, OWNER } from '../src/harness.js';
 import { SYSTEM } from '../src/util.js';
 import { LENSES } from '../src/lenses.js';
+import { BOXES, FACTS, PAGES, apart } from './boxful.js';
+
+export { BOXES, FACTS, PAGES, apart };
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 /** The example business as it was before a PvE had wishes, like a file from Systems Engineering: most tests
@@ -124,7 +127,7 @@ export const sheet = (more = {}) => ({
 
 /** A version of what a step of the workflow makes, with every part filled in. */
 export const version = (h, step, more = {}) => ({
-  title: `The ${step}`, serves: ['business:P1'], ...(h.workflow.known(step).sheet ? { sheet: sheet() } : {}), ...(h.workflow.known(step).model ? { model: model() } : {}), ...(h.workflow.known(step).review ? { advice: 'go_on' } : {}),
+  title: `The ${step}`, serves: ['business:P1'], ...(h.workflow.known(step).sheet ? { sheet: sheet() } : {}), ...(h.workflow.known(step).model ? { model: model() } : {}), ...(h.workflow.known(step).apart ? { apart: apart({ of: BOXES, facts: FACTS }) } : {}), ...(h.workflow.known(step).review ? { advice: 'go_on' } : {}),
   parts: h.workflow.known(step).parts.map(name => ({ name, text: `${name}: for busy families who plan their meals on Sunday.` })), ...more,
 });
 

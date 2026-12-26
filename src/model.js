@@ -96,13 +96,44 @@ export const sameWords = (a, b) => same(a) === same(b);
 const numeric = x => (typeof x === 'string' && x.trim() && Number.isFinite(Number(x)) ? Number(x) : x);
 const isNumber = x => typeof x === 'number' && Number.isFinite(x);
 const sayMoney = (x, currency) => { const v = Math.round(x * 100) / 100; return money(v, currency, Number.isInteger(v) ? 0 : 2); };
-const idIn = (value, all) => { const v = clean(value, 60).toLowerCase(); return Object.keys(all).find(id => id === v || all[id].name.toLowerCase() === v) || ''; };
+export const idIn = (value, all) => { const v = clean(value, 60).toLowerCase(); return Object.keys(all).find(id => id === v || all[id].name.toLowerCase() === v) || ''; };
 export const blockOf = x => { const v = clean(x, 60).toLowerCase(); return BLOCKS.find(b => [b.id, b.name.toLowerCase(), b.term.toLowerCase()].includes(v)) || null; };
 
 /** Where an agent starts: the place in the team and the times the step was done before give each another one. */
 export const startFor = (place, times = 0) => Object.keys(STARTS)[(Math.max(0, place) + times) % Object.keys(STARTS).length];
 
 /* ---- checking one ---- */
+
+/** Who pays, one of them, without the word before it: "a household" becomes household. */
+export const perIn = text => clean(text, 40).replace(/^(?:one|an?|the|per|each|every|een|één|de|het|elke?|iedere?)\s+/i, '').replace(/[.:]$/, '') || 'customer';
+
+/** The lines of the sums under one key, checked: [{ what, amount, every, source }]. every: how often an amount can
+    come. says: what the lines are for. Whoever isn't the owner says where every number comes from. */
+export function checkRows(raw, key, every, says, { owner = false } = {}) {
+  const out = list(raw[key]).filter(x => x != null && x !== '').map(x => {
+    need(typeof x === 'object' && !Array.isArray(x), `Every line in ${key} is { what, amount, every, source }.`);
+    const what = clean(x.what, 80), amount = x.amount == null || x.amount === '' ? null : numeric(x.amount), often = clean(x.every, 10).toLowerCase() || 'month', source = clean(x.source, 300);
+    need(what, 'Say what each amount is for.');
+    need(amount === null || (isNumber(amount) && amount >= 0), `The amount of “${what}” is a number, or null while nobody knows it.`);
+    need(often in every, `How often “${what}” is paid is one of: ${Object.keys(every).join(', ')}.`);
+    need(often !== SHARE || amount === null || amount <= 100, `“${what}” is a share of what they pay: at most 100%.`);
+    need(owner || amount === null || source, `Say where the amount of “${what}” comes from, in its source: the plan, the owner’s own numbers, or a public source by its name. Leave it null while nobody knows it, and never make one up.`);
+    return { what, amount, every: often, source };
+  }).filter(x => x.amount !== 0);
+  need(out.length <= MAX_ROWS, `At most ${MAX_ROWS} lines for ${says}: only what matters.`);
+  return out;
+}
+
+/** What has to be true, checked: [{ text, part, find }], each once. */
+export function checkMusts(raw, { owner = false } = {}) {
+  return list(raw).map(x => (typeof x === 'string' ? { text: x } : x)).filter(x => x && typeof x === 'object' && (clean(x.text) || clean(x.find))).map(x => {
+    const text = clean(x.text, 240), find = clean(x.find, 300), block = blockOf(x.part);
+    need(text, 'Say what has to be true.');
+    need(find || owner, `Say how the owner can find out whether “${text}” is true: find, something to do this week, for nothing if that can be done.`);
+    need(block || !clean(x.part), `part says which part of the model it is about: ${BLOCKS.map(b => b.id).join(', ')}.`);
+    return { text, part: block ? block.id : '', find };
+  }).filter((x, i, all) => all.findIndex(y => sameWords(x.text, y.text)) === i);
+}
 
 /** The sums of a business model, checked. start and shape: one of STARTS and SHAPES. per: who pays, one of
     them, like "household". income: what one of them pays. each: what one of them costs. fixed: what it costs
@@ -118,35 +149,16 @@ export function checkModel(raw, { owner = false, currency = 'EUR', limit = null,
   const start = idIn(raw.start, STARTS), shape = idIn(raw.shape, SHAPES);
   need(start || (owner && !clean(raw.start)), `start says where this model starts. It is one of: ${Object.keys(STARTS).join(', ')}.`);
   need(shape || (owner && !clean(raw.shape)), `shape says how it earns. It is one of: ${Object.keys(SHAPES).join(', ')}.`);
-  const per = clean(raw.per, 40).replace(/^(?:one|an?|the|per|each|every|een|één|de|het|elke?|iedere?)\s+/i, '').replace(/[.:]$/, '') || 'customer';
+  const per = perIn(raw.per);
 
-  const lines = (key, every, says) => {
-    const out = list(raw[key]).filter(x => x != null && x !== '').map(x => {
-      need(typeof x === 'object' && !Array.isArray(x), `Every line in ${key} is { what, amount, every, source }.`);
-      const what = clean(x.what, 80), amount = x.amount == null || x.amount === '' ? null : numeric(x.amount), often = clean(x.every, 10).toLowerCase() || 'month', source = clean(x.source, 300);
-      need(what, 'Say what each amount is for.');
-      need(amount === null || (isNumber(amount) && amount >= 0), `The amount of “${what}” is a number, or null while nobody knows it.`);
-      need(often in every, `How often “${what}” is paid is one of: ${Object.keys(every).join(', ')}.`);
-      need(often !== SHARE || amount === null || amount <= 100, `“${what}” is a share of what they pay: at most 100%.`);
-      need(owner || amount === null || source, `Say where the amount of “${what}” comes from, in its source: the plan, the owner’s own numbers, or a public source by its name. Leave it null while nobody knows it, and never make one up.`);
-      return { what, amount, every: often, source };
-    }).filter(x => x.amount !== 0);
-    need(out.length <= MAX_ROWS, `At most ${MAX_ROWS} lines for ${says}: only what matters.`);
-    return out;
-  };
+  const lines = (key, every, says) => checkRows(raw, key, every, says, { owner });
   const income = lines('income', EVERY, `what one ${per} pays`), each = lines('each', EACH_EVERY, `what one ${per} costs`), fixed = lines('fixed', EVERY, 'what it costs anyway');
   need(owner || income.length, `income says what one ${per} pays, a line for each thing: [{ what, amount, every, source }]. A model in which nobody pays earns nothing.`);
 
   const hours = raw.hours == null || raw.hours === '' ? null : numeric(raw.hours);
   need(hours === null || (isNumber(hours) && hours >= 0 && hours <= 168), 'hours is how much of the owner’s time it takes in a week: a number, or null while nobody knows it.');
 
-  const must = list(raw.must).map(x => (typeof x === 'string' ? { text: x } : x)).filter(x => x && typeof x === 'object' && (clean(x.text) || clean(x.find))).map(x => {
-    const text = clean(x.text, 240), find = clean(x.find, 300), block = blockOf(x.part);
-    need(text, 'Say what has to be true.');
-    need(find || owner, `Say how the owner can find out whether “${text}” is true: find, something to do this week, for nothing if that can be done.`);
-    need(block || !clean(x.part), `part says which part of the model it is about: ${BLOCKS.map(b => b.id).join(', ')}.`);
-    return { text, part: block ? block.id : '', find };
-  }).filter((x, i, all) => all.findIndex(y => sameWords(x.text, y.text)) === i);
+  const must = checkMusts(raw.must, { owner });
   need(must.length <= MUSTS.max, `At most ${MUSTS.max} things that have to be true: only what would sink the model.`);
   need(owner || must.length >= MUSTS.min, `must says what has to be true for this model to work, ${MUSTS.min} to ${MUSTS.max} things, the most important first: [{ text, part, find }]. Every model rests on guesses.`);
 

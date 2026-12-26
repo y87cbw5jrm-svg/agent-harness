@@ -10,7 +10,8 @@ import { parseKit } from './ui.js';
 import { PIT_STOP } from './pitstop.js';
 import { low, savesOf } from './leverage.js';
 import { MODEL, standing, sumsOf } from './model.js';
-import { KINDS, PHASES, oftenWord, shapeName, stepWords, whenMade } from './document-words.js';
+import { APART, hostOf } from './apart.js';
+import { KINDS, PHASES, oftenWord, shapeName, shortPart, stepWords, subjectWords, whenMade } from './document-words.js';
 import { cap, addDays, localDay } from './plain.js';
 import { OWNER } from './util.js';
 
@@ -44,15 +45,16 @@ export class Facts {
   }
 
   /** What a change is worth to the people who need it, as a row of facts: the opportunity cost it saves
-      (leverage.js). saves: what is known about it, or null. */
-  worth(saves) {
+      (leverage.js). saves: what is known about it, or null. currency: what it is counted in, when that isn't the
+      owner's own. */
+  worth(saves, currency) {
     if (!saves) return [];
     const { t, s } = this, { what, use, amount, every, worth, known, source } = saves;
     const often = oftenWord(every, s.lang);
     return [[t('Opportunity cost saved', 'Bespaarde opportuniteitskosten'), [
       t('What people get back: ', 'Wat mensen terugkrijgen: ') + (amount == null ? low(what) : `${s.num(amount)} ${low(what)} ${often}`),
       worth === 0 ? t('They have no other use for it, so it saves them nothing yet', 'Ze hebben er geen andere bestemming voor, dus het bespaart hun nog niets') : t('The best other thing they would do with it: ', 'Wat ze er het liefst mee zouden doen: ') + low(use),
-      worth ? t(`What that is worth to them: ${s.money(worth)} ${often}`, `Wat dat hun waard is: ${s.money(worth)} ${often}`) : worth === 0 ? '' : t('What that is worth to them isn’t known yet', 'Wat dat hun waard is, is nog niet bekend'),
+      worth ? t(`What that is worth to them: ${s.money(worth, currency)} ${often}`, `Wat dat hun waard is: ${s.money(worth, currency)} ${often}`) : worth === 0 ? '' : t('What that is worth to them isn’t known yet', 'Wat dat hun waard is, is nog niet bekend'),
       known === 'heard' ? t(`They said so themselves: ${source}`, `Dat zeiden ze zelf: ${source}`) : known === 'seen' ? t(`The numbers show it: ${source}`, `De cijfers laten het zien: ${source}`)
         : source ? t(`Still a guess, based on: ${source}`, `Nog een aanname, op basis van: ${source}`) : t('Still a guess', 'Nog een aanname'),
     ].filter(Boolean).join('\n')]];
@@ -71,24 +73,32 @@ export class Facts {
       : !saves || saves.known === 'guess' ? t('Nobody knows for sure yet what the change is worth to the people who need it.', 'Niemand weet nog zeker wat de verandering waard is voor de mensen die haar nodig hebben.') : '';
   }
 
+  /** What is left of what one customer pays, what one costs at the start, and from how many it pays for itself, a line
+      for each. model: income, each and fixed (model.js). currency: as with worth. */
+  leaves(model, currency) {
+    const { t, s } = this, x = sumsOf(model), often = x.again ? t('a month', 'per maand') : t('each time', 'per keer'), sales = !x.again;
+    const count = n => s.num(n), money = n => s.money(n, currency);
+    return [
+      x.left === null ? t('Nobody knows yet what is left of what one customer pays', 'Niemand weet nog wat er overblijft van wat één klant betaalt')
+        : x.ahead ? t(`One customer pays ${money(-x.first)} more at the start than they cost then, and costs ${money(-x.left)} a month after that`, `Eén klant betaalt aan het begin ${money(-x.first)} meer dan die dan kost, en kost daarna ${money(-x.left)} per maand`)
+          : x.left > 0 ? t(`One customer pays ${money(x.in)} ${often} and costs ${money(x.out)}, so ${money(x.left)} is left`, `Eén klant betaalt ${money(x.in)} ${often} en kost ${money(x.out)}, dus er blijft ${money(x.left)} over`)
+            : t(`One customer pays ${money(x.in)} ${often} and costs ${money(x.out)}, so nothing is left`, `Eén klant betaalt ${money(x.in)} ${often} en kost ${money(x.out)}, dus er blijft niets over`),
+      x.left > 0 && x.first > 0 ? t(`At the start one customer costs ${money(x.first)} as well`, `Aan het begin kost één klant ook nog ${money(x.first)}`) : '',
+      x.need === Infinity ? t('It never pays for itself this way', 'Zo verdient het zichzelf nooit terug')
+        : x.need === null ? (x.left === null || x.ahead ? '' : t('Nobody knows yet from how many customers it pays for itself', 'Niemand weet nog vanaf hoeveel klanten het zichzelf terugverdient'))
+          : sales ? (x.need <= 1 ? (x.need ? t('It pays for itself from one sale a month on', 'Het verdient zichzelf terug vanaf één verkoop per maand') : t('It pays for itself from the first sale on', 'Het verdient zichzelf terug vanaf de eerste verkoop')) : t(`It pays for itself from ${count(x.need)} sales a month on`, `Het verdient zichzelf terug vanaf ${count(x.need)} verkopen per maand`))
+            : x.need <= 1 ? t('It pays for itself from the first paying customer on', 'Het verdient zichzelf terug vanaf de eerste betalende klant') : t(`It pays for itself from ${count(x.need)} paying customers on`, `Het verdient zichzelf terug vanaf ${count(x.need)} betalende klanten`),
+    ].filter(Boolean);
+  }
+
   /** How the business earns its money, as a row of facts: what one customer pays, costs and leaves, from how many
       it pays for itself, and how much of that is still a guess. m: { title, model, learned, real } of a business
       model (model.js), or nothing. real: what people really paid lately. */
   earns(m) {
     if (!m) return [];
-    const { t, s } = this, x = sumsOf(m.model), often = x.again ? t('a month', 'per maand') : t('each time', 'per keer'), guesses = this.rests(m).length;
-    const count = n => s.num(n), sales = !x.again;
+    const { t, s } = this, guesses = this.rests(m).length;
     return [[t('Business model', 'Bedrijfsmodel'), [
-      quoted(m.title), shapeName(m.model.shape, s.lang),
-      x.left === null ? t('Nobody knows yet what is left of what one customer pays', 'Niemand weet nog wat er overblijft van wat één klant betaalt')
-        : x.ahead ? t(`One customer pays ${s.money(-x.first)} more at the start than they cost then, and costs ${s.money(-x.left)} a month after that`, `Eén klant betaalt aan het begin ${s.money(-x.first)} meer dan die dan kost, en kost daarna ${s.money(-x.left)} per maand`)
-          : x.left > 0 ? t(`One customer pays ${s.money(x.in)} ${often} and costs ${s.money(x.out)}, so ${s.money(x.left)} is left`, `Eén klant betaalt ${s.money(x.in)} ${often} en kost ${s.money(x.out)}, dus er blijft ${s.money(x.left)} over`)
-            : t(`One customer pays ${s.money(x.in)} ${often} and costs ${s.money(x.out)}, so nothing is left`, `Eén klant betaalt ${s.money(x.in)} ${often} en kost ${s.money(x.out)}, dus er blijft niets over`),
-      x.left > 0 && x.first > 0 ? t(`At the start one customer costs ${s.money(x.first)} as well`, `Aan het begin kost één klant ook nog ${s.money(x.first)}`) : '',
-      x.need === Infinity ? t('It never pays for itself this way', 'Zo verdient het zichzelf nooit terug')
-        : x.need === null ? (x.left === null || x.ahead ? '' : t('Nobody knows yet from how many customers it pays for itself', 'Niemand weet nog vanaf hoeveel klanten het zichzelf terugverdient'))
-          : sales ? (x.need <= 1 ? (x.need ? t('It pays for itself from one sale a month on', 'Het verdient zichzelf terug vanaf één verkoop per maand') : t('It pays for itself from the first sale on', 'Het verdient zichzelf terug vanaf de eerste verkoop')) : t(`It pays for itself from ${count(x.need)} sales a month on`, `Het verdient zichzelf terug vanaf ${count(x.need)} verkopen per maand`))
-            : x.need <= 1 ? t('It pays for itself from the first paying customer on', 'Het verdient zichzelf terug vanaf de eerste betalende klant') : t(`It pays for itself from ${count(x.need)} paying customers on`, `Het verdient zichzelf terug vanaf ${count(x.need)} betalende klanten`),
+      quoted(m.title), shapeName(m.model.shape, s.lang), ...this.leaves(m.model),
       m.real ? s.some(m.real.people, `In the last four weeks one person really paid: ${s.money(m.real.average)}|In the last four weeks # people really paid, ${s.money(m.real.average)} each on average`, `In de laatste vier weken betaalde één persoon echt: ${s.money(m.real.average)}|In de laatste vier weken betaalden # mensen echt, gemiddeld ${s.money(m.real.average)} per persoon`) : '',
       !m.model.must.length ? '' : !guesses ? t('Everything it rests on has been checked', 'Alles waar het op rust, is nagegaan') : s.some(guesses, 'One thing it rests on is still a guess|# things it rests on are still a guess', 'Eén ding waar het op rust, is nog een aanname|# dingen waar het op rust, zijn nog een aanname'),
     ].filter(Boolean).join('\n')]];
@@ -102,6 +112,33 @@ export class Facts {
     const m = this.h.made.model();
     return m && m.usedAt <= at ? m : null;
   }
+
+  /** What was taken apart to learn from, as a row of facts: what each comes down to, what it would fall over without,
+      and what this business can use of it. all: [{ apart }] (apart.js). */
+  learnt(all = []) {
+    const { t, s } = this;
+    return all.length ? [[t('Taken apart, to learn from', 'Ontleed, om van te leren'), all.flatMap(({ apart: a }) => {
+      const falls = this.partsThat(a, 'falls'), use = a.use.filter(x => x.what !== 'leave').map(x => quoted(x.text));
+      return [
+        `${cap(subjectWords(a.of, s.lang))}${a.core ? `: ${quoted(a.core)}` : ''}`,
+        falls ? t(`It falls over without ${falls}`, `Zonder ${falls} valt het om`) : '',
+        use.length ? t(`What this business can use of it: ${s.and(use)}`, `Wat dit bedrijf ervan kan gebruiken: ${s.and(use)}`) : '',
+      ].filter(Boolean);
+    }).join('\n')]] : [];
+  }
+
+  /** The parts of it for which the same happens when they are taken out, as you say them in a sentence, or ''. */
+  partsThat(a, holds) { return this.s.and(a.about.filter(x => x.holds === holds).map(x => shortPart(x.part, this.s.lang))); }
+
+  /** How anyone knows one of its parts. */
+  sure(a, x) {
+    const { t, s } = this, hosts = s.and([...new Set((x.facts || []).map(n => hostOf((a.facts.find(f => f.n === n) || {}).url)).filter(Boolean))]);
+    return x.known === 'found' ? t(`Found on ${hosts}`, `Gevonden op ${hosts}`) : x.known === 'said' ? t('The owner said so', 'De opdrachtgever zei het')
+      : x.known === 'seen' ? t(`The numbers show it: ${x.source}`, `De cijfers laten het zien: ${x.source}`) : t('A guess', 'Een aanname');
+  }
+
+  /** What was taken apart and in use already at that moment. */
+  takenAt(at) { return this.h.made.apart().filter(m => m.usedAt <= at); }
 
   /** The most a plan lets the business spend in a day, or null. */
   budgetOf(doc) {
@@ -204,8 +241,9 @@ export class Facts {
   decides(steps) {
     const { t } = this;
     return [
+      steps.steps.some(x => x.ask && x.id === APART) ? t('on what the team learns from a business it takes apart', 'over wat het team leert van een bedrijf dat het ontleedt') : '',
       steps.steps.some(x => x.ask && x.id === MODEL) ? t('on the business model', 'over het bedrijfsmodel') : '',
-      steps.steps.some(x => x.ask && ![PIT_STOP, MODEL].includes(x.id)) ? t('on what customers will read', 'over wat klanten te lezen krijgen') : '',
+      steps.steps.some(x => x.ask && ![PIT_STOP, MODEL, APART].includes(x.id)) ? t('on what customers will read', 'over wat klanten te lezen krijgen') : '',
       steps.steps.some(x => x.type === 'test') ? t('before a test starts', 'voordat een test begint') : '',
       steps.steps.some(x => x.id === PIT_STOP) ? t('at every pit stop', 'bij elke pitstop') : '',
       t('on every change to this plan', 'over elke wijziging in dit plan'),

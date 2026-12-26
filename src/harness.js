@@ -20,6 +20,7 @@ import { Documents } from './documents.js';
 import { checkLaunch } from './rules.js';
 import { ADVICE, catalog, formatKit } from './ui.js';
 import { firstGuess, modelText } from './model.js';
+import { apartText } from './apart.js';
 import { HOW, checkOutside, newKey, hashOf, looksLikeKey } from './outside.js';
 
 export { HarnessError, OWNER, SYSTEM, TEAM, DEFAULT_POLICY, ALWAYS_OWNER, SOURCE_KINDS, FRESH_DAYS, GROWTH, HOW, checkLaunch };
@@ -138,7 +139,7 @@ export class Harness {
     this.meeting.on('make', {
       question: step => this.made.forMeeting(step),
       check: (input, step) => this.made.check(input, step),
-      summary: d => `${d.title}: ${d.sheet ? `${d.sheet.before} → ${d.sheet.after}. ` : ''}${d.model ? `${modelText(d, cur())} ` : ''}${d.review ? `${sentence(`Advice: ${ADVICE_ON[d.review.advice]}`)} ${d.review.changes.map(c => c.text).join(' ')} ` : ''}${d.parts.map(p => p.text).join(' ')}`,
+      summary: d => `${d.title}: ${d.sheet ? `${d.sheet.before} → ${d.sheet.after}. ` : ''}${d.model ? `${modelText(d, cur())} ` : ''}${d.apart ? `${apartText(d)} ` : ''}${d.review ? `${sentence(`Advice: ${ADVICE_ON[d.review.advice]}`)} ${d.review.changes.map(c => c.text).join(' ')} ` : ''}${d.parts.map(p => p.text).join(' ')}`,
       /* An idea with a test sheet is tried in the real world, and that answers its forecast. The advice of
          a pit stop is answered by what the owner decides. */
       forecast: d => (d.sheet ? 'The chance that the first test shows it helps' : d.review ? 'The chance that the owner follows this advice' : 'The chance that the owner uses it without changes'),
