@@ -24,9 +24,10 @@ import { TABS, blocksView, chatView, draftView, editorView, flowStrip, homeList,
 import { APART, MAX_APART, checkSubject, sameSubject, subjectName, takenText } from '../src/apart.js';
 import { judge } from '../src/leverage.js';
 import { MODEL, SHAPES, WHAT_IFS } from '../src/model.js';
+import { feedback } from './feedback/layer.js';
 
 const $ = id => document.getElementById(id);
-const clock = () => new Date().toISOString();
+let clock = () => new Date().toISOString();
 const narrow = window.matchMedia('(max-width: 860px)');
 const mouse = window.matchMedia('(hover: hover) and (pointer: fine)');
 
@@ -180,7 +181,7 @@ async function save(target) {
 const KEEP = 'agent-harness-here';
 const MINE = 'agent-harness-has-business';
 const HALF_DAY = 12 * 3600 * 1000;
-const typedNow = () => ({ idea: $('idea').value, picked, along, map: mapNow(), apart: apartNow(), bid, tab: ui.tab, day: ui.day, passed: ui.passed, doc: ui.docs.open ? ui.docs.id || 'all' : '', say: h ? $('say').value : '', typed: h ? typed : {} });
+let typedNow = () => ({ idea: $('idea').value, picked, along, map: mapNow(), apart: apartNow(), bid, tab: ui.tab, day: ui.day, passed: ui.passed, doc: ui.docs.open ? ui.docs.id || 'all' : '', say: h ? $('say').value : '', typed: h ? typed : {} });
 
 function keepTyped() {
   try {
@@ -1312,6 +1313,21 @@ function bringIn() {
   counted((r.experiments || []).filter(x => ['concluded', 'undecided', 'stopped'].includes(x.status)).map(x => x.experiment), idle);
 }
 
+/* The version for feedback lays a layer over this page, which gets hold of the state here. Whoever builds the app itself
+   (build.js) says that FEEDBACK is false, and then nothing of it is in the page. */
+if (FEEDBACK) {
+  feedback.start({
+    ui, here, toast, copy, show, render, renderHome, drawApart, pick, bring, enter, openBusiness, goHome, openMap, openApart, openDocs, openSteps, work,
+    use: name => use(name), ready: () => Promise.all([claudeReady, storeReady]),
+    get h() { return h; }, set h(x) { h = x; }, get bid() { return bid; }, set bid(x) { bid = x; }, get typed() { return typed; }, set typed(x) { typed = x; },
+    get sample() { return sample; }, set sample(x) { sample = x; }, get saver() { return saver; }, set saver(x) { saver = x; },
+    get clock() { return clock; }, set clock(x) { clock = x; }, get typedNow() { return typedNow; }, set typedNow(x) { typedNow = x; },
+    get businesses() { return businesses; }, set businesses(x) { businesses = x; }, get listState() { return listState; }, set listState(x) { listState = x; },
+    get picked() { return picked; }, get along() { return along; },
+  });
+  Object.assign(ACTIONS, feedback.actions);
+}
+
 document.addEventListener('click', async e => {
   const b = e.target.closest('button[data-act]');
   if (!b || b.disabled) return;
@@ -1485,6 +1501,7 @@ const storeReady = (async () => {
   const canWrite = user && typeof user.can === 'function' ? await user.can('data.write').catch(() => null) : null;
   if (db && uid && canWrite !== false) {
     saver = new Saver(db, uid);
+    if (FEEDBACK) saver = feedback.guard(saver);
     if (h) { address(bid); persist(); }
     watchList();
     return;
@@ -1514,6 +1531,7 @@ const hot = window.claude?.hot;
 hot?.snapshot?.(() => ({ ...typedNow(), opened: ui.opened, more: ui.more, asking: ui.asking }));
 
 async function begin(was) {
+  if (FEEDBACK) was = feedback.begin(was);
   const left = was?.idea || was?.map ? was : leftBehind();
   $('idea').value = left.idea || '';
   if (left.idea && left.picked) pick(left.picked);

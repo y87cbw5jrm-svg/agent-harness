@@ -5,7 +5,9 @@
    viewer doesn't allow Claude), __noCopy (the browser refuses to copy; 'rich': only a text with its layout),
    __noSave (the code with which saving a file fails), __asked (questions so far), __most (the most at once),
    __copied, __copiedHtml (the same with its layout) and __saved (the files the viewer saved: { filename,
-   data }, with the data in base64). On the opened page's db: down = true makes every write fail,
+   data }, with the data in base64). For the comments on the page: __can (whether one can go to Claude: available,
+   no_session …), __refuse (the code with which sending one fails) and __sent (the ones that went). __changed() says
+   that something was written in the database from somewhere else. On the opened page's db: down = true makes every write fail,
    slow = 25 makes each take 25 ms, and hot = the text of window.__snapshot() is what the page gets back
    when it loads as a new version. */
 import assert from 'node:assert/strict';
@@ -23,7 +25,7 @@ let chromium = null;
 try { ({ chromium } = createRequire(import.meta.url)('playwright')); } catch { /* not installed */ }
 export const noBrowser = !chromium && 'Playwright isn’t installed';
 
-/* What the artifact gives the page: claude.use('sample' | 'db' | 'user' | 'downloads') and claude.hot. Like the real
+/* What the artifact gives the page: claude.use('sample' | 'db' | 'user' | 'downloads' | 'comments') and claude.hot. Like the real
    one, sample works on two questions at once, lets four wait and refuses the rest, and it says beforehand whether
    Claude can search the web for this viewer. */
 const MOCK = `(() => {
@@ -65,6 +67,7 @@ const MOCK = `(() => {
   const snap = (path, data) => ({ id: path.split('/').pop(), exists: data != null, data: () => (data == null ? undefined : Object.freeze(JSON.parse(data))) });
   const listeners = new Set();
   const changed = () => { for (const l of listeners) l(); };
+  window.__changed = changed;
   const doc = path => ({
     path, id: path.split('/').pop(),
     get: async () => snap(path, await window.__db('get', path)),
@@ -95,9 +98,23 @@ const MOCK = `(() => {
     window.__saved.push({ filename, data: btoa(text) });
     return { status: 'saved' };
   } };
+  /* A comment goes to Claude only right in the viewer's tap, and only when it is a short, plain text. */
+  window.__sent = [];
+  const comments = {
+    canSendToClaude: async () => window.__can || 'available',
+    anchorFor: async el => { if (!el || !el.isConnected) throw error('invalid', 'No such part.'); return { path: el.id, x: 0.5, y: 0.5 }; },
+    sendToClaude: async ({ anchor, text }) => {
+      if (!navigator.userActivation.isActive) throw error('invalid', 'Not in a tap.');
+      await wait(20);
+      if (window.__refuse) throw error(window.__refuse, 'Not sent.');
+      if (!anchor || !text || new TextEncoder().encode(text).length > 4096 || /[\\u0000-\\u0008\\u000b-\\u001f\\u007f]/.test(text)) throw error('invalid', 'Not a comment.');
+      window.__sent.push(text);
+      return { threadId: 't-' + window.__sent.length, commentId: 'c-1' };
+    },
+  };
   const has = name => !(window.__without || []).includes(name);
   window.claude = {
-    use: async name => (!has(name) ? null : name === 'sample' ? sample : name === 'db' ? { doc, collection } : name === 'user' ? user : name === 'downloads' ? downloads : null),
+    use: async name => (!has(name) ? null : name === 'sample' ? sample : name === 'db' ? { doc, collection } : name === 'user' ? user : name === 'downloads' ? downloads : name === 'comments' ? comments : null),
     hot: { snapshot: fn => { window.__snapshot = fn; }, ready: async fn => { const before = await window.__hot(); fn(before ? JSON.parse(before) : undefined); } },
   };
   const allowed = rich => { if (window.__noCopy === true || (rich && window.__noCopy)) throw new Error('Not allowed.'); };
@@ -110,10 +127,11 @@ const MOCK = `(() => {
   } });
 })();`;
 
-/** Opens the built page. faults are the fake Claude's; without: capabilities the viewer doesn't give. */
-export async function open(faults, { width = 390, height = 844, without = [], timezoneId = 'Europe/Amsterdam' } = {}) {
+/** Opens the built page. faults are the fake Claude's; without: capabilities the viewer doesn't give; feedback: the
+    version for feedback. */
+export async function open(faults, { width = 390, height = 844, without = [], timezoneId = 'Europe/Amsterdam', feedback = false } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'harness-app-'));
-  const { out } = await buildApp({ out: join(dir, 'index.html') });
+  const { out } = await buildApp({ feedback, out: join(dir, 'index.html') });
   const fake = (await build({
     stdin: { contents: "import { fakeClaude } from './fake-claude.js'; window.__fakeClaude = fakeClaude;", resolveDir: here },
     bundle: true, format: 'iife', platform: 'browser', write: false, logLevel: 'silent',
@@ -246,6 +264,7 @@ export function shooter(page) {
   return async name => {
     for (const [width, tag] of [[360, ''], [390, 'phone'], [720, ''], [1280, 'desktop']]) {
       await page.setViewportSize({ width, height: 900 });
+      await page.evaluate(() => new Promise(requestAnimationFrame)); /* what follows the size by script has done so */
       const [wide, over] = await page.evaluate(() => {
         const w = window.innerWidth, inScroller = el => { for (let p = el; p && p !== document.body; p = p.parentElement) if (/auto|scroll/.test(getComputedStyle(p).overflowX) && !p.matches('html')) return true; return false; };
         /* An open dialog scrolls by itself, but never sideways either. */

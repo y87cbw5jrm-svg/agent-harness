@@ -192,6 +192,19 @@ npm test        # includes the agents' steps with a stand-in for Claude, and the
 
 The browser test needs Playwright, and is skipped without it.
 
+### The version for feedback
+
+An extra version of the app is there to say at every stage what has to change. An example business walks past all 27
+screens, from the start page to the last project document. On each one, and in a business of your own, you say what is
+good, unclear, should change or doesn't work, and point at the part you mean. Claude reads your notes in the chat
+where the app is made, changes the app, and answers with each note. The app itself has nothing of it.
+
+```sh
+node app/build.js --feedback     # builds app/dist/feedback.html, a page of its own
+```
+
+How a note gets to Claude and back is in [app/feedback/README.md](app/feedback/README.md).
+
 ## Set up a business
 
 ```sh
@@ -1189,6 +1202,7 @@ app/art.js            the app: the agents' faces, the icons and the lines of the
 app/icons.js          the app: the icons, from Lucide (ISC and MIT licences; the page carries both notices)
 app/glow.webp         the app: the gradient behind the first question, made for this page
 app/build.js          bundles the harness and the app into one HTML page
+app/feedback/         the version for feedback: the walk past every stage, the notes, and how Claude answers them
 examples/             the demo and an example PvE
 bench/                simulations that measure the decision rules; see BENCHMARKS.md
 PVE.md                the harness's own programme of requirements, with a test for every requirement

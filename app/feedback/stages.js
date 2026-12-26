@@ -1,0 +1,84 @@
+/* The stages a business goes through in the app, for the version for feedback: what each one is called, what to think
+   about there, where it is in the example's story, and where it is made. The same list names the screen of a real
+   business, so a note always says what it is about. */
+import { forOwner } from '../views.js';
+import { growthViews } from '../words.js';
+import { appState, nextStep } from '../agents.js';
+
+export const PARTS = { begin: 'Before you start', plan: 'The plan', make: 'What the team makes', test: 'The test', after: 'From then on', other: 'Now and then' };
+
+/* point: where in the example's story it is (example.js); without one it is on the start page. tab and open: what is
+   open there. ask: what to think about. code: the files in app that make it, with what is in them for it. */
+const stage = (id, part, pic, name, ask, code, more = {}) => ({ id, part, pic, name, ask, code, ...more });
+
+export const STAGES = [
+  stage('start', 'begin', 'edit', 'The start page', 'Is it clear what this app does for you, and how you begin?', 'page.html: begin, how · views.js: howView, blocksView, homeList'),
+  stage('map', 'begin', 'leverage', 'The leverage map', 'Does it help you to think of something you could change for people?', 'map.js: mapView', { open: 'map' }),
+  stage('ideas', 'begin', 'better', 'Ideas from the map', 'Would you try one of these? What do you need to know to choose?', 'map.js: mapView, ideaBody', { open: 'ideas' }),
+  stage('subject', 'begin', 'apart', 'What to take apart', 'Is it easy to say which business, idea or model you mean?', 'apart.js: apartView', { open: 'subject' }),
+  stage('pieces', 'begin', 'apart', 'A business in pieces', 'Do you see what holds the business up, and what you can use yourself?', 'apart.js: apartView, takenView', { open: 'pieces' }),
+  stage('talk', 'plan', 'meet', 'Making the plan', 'Are the questions easy to answer? Is it clear what happens with your answers?', 'views.js: chatView, draftView · agents.js: interviewTurn', { point: 'asked' }),
+  stage('agree', 'plan', 'plan', 'The finished plan', 'Would you agree on this plan? What do you still want to know first?', 'views.js: chatView, draftView, planBody', { point: 'planned' }),
+  stage('steps', 'plan', 'steps', 'The steps', 'Do you see how the steps work together, and how you change them?', 'views.js: editorView', { point: 'agreed', open: 'steps' }),
+  stage('working', 'make', 'team', 'The team at work', 'Do you see what the team is doing, and how long it takes?', 'views.js: todayView, flowStrip · agents.js: run', { point: 'agreed', open: 'work' }),
+  stage('taken', 'make', 'apart', 'What they took apart', 'Is it clear what your own business learns from this one?', 'views.js: todayView · apart.js: takenView', { point: 'taken' }),
+  stage('free', 'make', 'leverage', 'The idea at no cost', 'Would you say yes to this? What should it tell you first?', 'views.js: todayView · map.js: sheetCard', { point: 'free' }),
+  stage('try', 'make', 'eye', 'Trying it once', 'Do you know what to do and what to measure?', 'views.js: todayView · map.js: sheetCard', { point: 'trying' }),
+  stage('guest', 'make', 'pass', 'An outside agent', 'Is it easy to pass on a question to an agent in another app?', 'views.js: todayView · agents.js: questionFor', { point: 'guest' }),
+  stage('model', 'make', 'model', 'The business model', 'Do you understand how the business earns, and what is still a guess?', 'views.js: todayView · model.js: modelView', { point: 'model' }),
+  stage('made', 'make', 'offer', 'What the team made', 'Can you judge what the team made here, and say what should be different?', 'views.js: todayView', { point: 'made' }),
+  stage('source', 'test', 'file', 'How numbers come in', 'Is it clear why the team needs numbers, and which way fits you?', 'views.js: todayView · numbers.js: typeIn', { point: 'sources' }),
+  stage('approve', 'test', 'yes', 'Your yes to a test', 'Do you know enough here to say yes or no?', 'views.js: todayView · words.js: testView', { point: 'yes' }),
+  stage('running', 'test', 'people', 'The running test', 'Do you see how the test goes, and what you have to do?', 'views.js: todayView, flowStrip', { point: 'running' }),
+  stage('numbers', 'test', 'numbers', 'The numbers', 'Would you fill this in every day? What makes it easier?', 'views.js: numbersView · numbers.js: dayForm', { point: 'running', tab: 'numbers' }),
+  stage('tests', 'test', 'tests', 'All the tests', 'Can you follow what is tested, and why?', 'views.js: testsView', { point: 'running', tab: 'tests' }),
+  stage('result', 'test', 'win', 'The result', 'Do you believe this result, and do you know what to do with it?', 'views.js: todayView · words.js: todoView', { point: 'result' }),
+  stage('pitstop', 'test', 'pitstop', 'The pit stop', 'Do you have what you need to go on, change the plan or stop?', 'views.js: todayView', { point: 'pitstop' }),
+  stage('plan', 'after', 'plan', 'The plan, later on', 'Do you see what is settled by now, and what is still a guess?', 'views.js: planTab, planBody · words.js: planView', { point: 'after', tab: 'plan' }),
+  stage('growth', 'after', 'grow', 'Growth', 'Do you see where it grows, and what the team does with that?', 'words.js: growthViews · views.js: todayView', { point: 'growth' }),
+  stage('team', 'after', 'team', 'The team', 'Do you see who they are, how they decide and what they may do alone?', 'views.js: teamView', { point: 'growth', tab: 'team' }),
+  stage('docs', 'after', 'doc', 'The documents', 'Would you know which document you need?', 'documents.js: docsView', { point: 'growth', open: 'docs' }),
+  stage('doc', 'after', 'doc', 'One document', 'Would you give this document to somebody else as it is?', 'documents.js: docsView · ../src/documents.js: Documents', { point: 'growth', open: 'doc' }),
+];
+
+/* What a business of your own can also show. The example doesn't stop there. */
+export const OTHERS = [
+  stage('go', 'other', 'play', 'The team can go on', 'Is it clear what the team does when you tap?', 'views.js: todayView'),
+  stage('task', 'other', 'build', 'Work for you', 'Is it clear what you have to do, and when it is done?', 'views.js: todayView'),
+  stage('trouble', 'other', 'risk', 'Something is in the way', 'Do you understand what went wrong, and what you can do?', 'views.js: todayView · words.js: todoView'),
+  stage('rest', 'other', 'today', 'Nothing to do now', 'Is it clear what happens next, and when?', 'views.js: todayView'),
+];
+
+const ALL = [...STAGES, ...OTHERS];
+export const stageBy = id => ALL.find(s => s.id === id) || null;
+
+/* What waits for the owner on the first tab, and the stage that is. */
+const WAITS = {
+  outside: 'guest', try: 'try', data: 'source', approval: 'approve', running: 'running', after: 'result', pitstop: 'pitstop', task: 'task',
+  stuck: 'trouble', blocked: 'trouble', stopped: 'trouble', paused: 'trouble',
+};
+
+/** The first tab: the stage of what is on top there. */
+function todayStage(h, ui) {
+  if (ui.busy && ui.busy.kind === 'run') return 'working';
+  const waits = forOwner(h), x = waits.find(w => w.asks) || waits[0], next = nextStep(h).kind;
+  if (growthViews(h).length && !waits.some(w => w.asks)) return 'growth';
+  if (next !== 'wait' && !(x && x.asks)) return 'go';
+  if (!x) return 'rest';
+  if (x.kind !== 'made') return WAITS[x.kind] || 'rest';
+  const m = h.made.get(x.id);
+  return m.apart ? 'taken' : m.model ? 'model' : m.sheet ? 'free' : 'made';
+}
+
+/** The stage of what is on the screen now. h: the business that is open, or null; open: the window that lies over the
+    page, or ''. */
+export function stageNow(h, ui, open = '') {
+  if (open === 'map') return ui.map.view === 'ideas' ? 'ideas' : 'map';
+  if (open === 'apart') return ui.apart.view === 'found' ? 'pieces' : 'subject';
+  if (!h) return 'start';
+  if (open === 'editor') return 'steps';
+  if (open === 'docs') return ui.docs.id ? 'doc' : 'docs';
+  const app = appState(h);
+  if (!app.agreedAt) return app.draft && !app.problems.length && !ui.busy ? 'agree' : 'talk';
+  return ui.tab === 'today' ? todayStage(h, ui) : ui.tab;
+}

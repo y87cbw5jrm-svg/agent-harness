@@ -1,0 +1,59 @@
+
+/* The version for feedback (app/feedback). What belongs to this layer and not to the app has the colours the other way
+   round: dark on a light screen, and light on a dark one. */
+.fb-ink{color-scheme:dark;--bg:#0b0b0e;--card:#17171c;--fill:#26262d;--ink:#f5f5f7;--mut:#b2b2bd;--soft:#8a8a96;--line:#32323b;--rim:#4b4b57;--edge:#7f7f8c;--ok:#74ee86;--no:#ff8d84;--data:#7ba3ff;background:var(--bg);color:var(--ink)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]) .fb-ink{color-scheme:light;--bg:#fff;--card:#fff;--fill:#f0f0f4;--ink:#0b0b0f;--mut:#5a5a64;--soft:#8a8a94;--line:#e2e2e8;--rim:#c6c6cf;--edge:#8a8a95;--ok:#0a7a37;--no:#c4173a;--data:#3f74f5}}
+:root[data-theme=dark] .fb-ink{color-scheme:light;--bg:#fff;--card:#fff;--fill:#f0f0f4;--ink:#0b0b0f;--mut:#5a5a64;--soft:#8a8a94;--line:#e2e2e8;--rim:#c6c6cf;--edge:#8a8a95;--ok:#0a7a37;--no:#c4173a;--data:#3f74f5}
+
+/* Room at the end of every page for the bar. In a window with buttons at the bottom that is above those. */
+#fb{height:84px}.full:has(.ed-foot)>#fb{height:0}.full:has(>#fb) .ed-foot{margin-top:76px}
+#fb-bar,#fb-ask{position:fixed;z-index:3;left:0;right:0;bottom:var(--fb-low);margin:0 auto;width:max-content;max-width:calc(100% - 20px);display:flex;align-items:center;gap:6px;padding:5px;border-radius:19px;box-shadow:0 14px 44px -10px #0b0b0f73,0 2px 6px #0b0b0f26}
+/* The one button on a page that isn't in the example stands in the corner, where there is least under it. */
+#fb-bar:not(:has(.fb-where)){margin-right:max(14px,env(safe-area-inset-right,0px))}
+#fb-bar button{flex:none;background:none;border-color:transparent;border-radius:14px;white-space:nowrap}#fb-bar button:not(:disabled):hover{background:var(--fill)}
+#fb-bar .fb-give{background:var(--ink);color:var(--bg);font-weight:600;padding-inline:14px}#fb-bar .fb-give:not(:disabled):hover{background:var(--ink);opacity:.86}
+#fb-bar .round{border-radius:50%}#fb-bar:not(:has(.fb-where)) .fb-give{background:none;color:inherit;padding-inline:12px 16px}
+#fb-bar .fb-where{flex:1 1 150px;flex-direction:column;align-items:flex-start;gap:1px;padding:5px 8px;width:210px}.fb-where>*{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.fb-where b{font-size:15px;letter-spacing:-.01em}.fb-where span:not(.sr){font-size:13px;color:var(--mut);font-weight:400}
+.fb-give{position:relative}.fb-n{position:absolute;top:-7px;right:-5px;min-width:22px;padding:2px 6px;border-radius:11px;background:var(--you);color:#0b0b0f;font-size:13px;line-height:18px;text-align:center}
+#fb-bar .fb-new{background:var(--you);color:#0b0b0f}
+@media(pointer:coarse){body:has(textarea:focus,input:not([type=checkbox],[type=file],[type=range]):focus) #fb-bar{display:none}}
+@media(max-width:600px){#fb-bar:has(.fb-where){width:min(100% - 20px,430px);gap:3px}#fb-bar .fb-where{padding-inline:4px}#fb-bar:has(.fb-where) .fb-give{padding-inline:12px;font-size:15px}#fb-bar:has(.fb-where) .fb-give>.i{display:none}}@media(max-width:359px){.fb-more{display:none}}
+body #toast,body:has(>#fb)>#biz~#toast,.full:has(>#fb) #toast{z-index:8;bottom:calc(var(--fb-low) + 68px)}#fb-notes.full #toast{bottom:calc(20px + env(safe-area-inset-bottom,0px))}
+
+/* The example says that it is one. What the app has to say about the viewer's own businesses waits. */
+#fb-strip{display:flex;align-items:center;gap:8px 16px;margin:4px var(--pad) 10px;padding:8px 8px 8px 16px;border-radius:16px}#fb-strip p{flex:1;margin:0;font-size:15px;line-height:1.35}@media(max-width:600px){.fb-wide{display:none}}#fb-strip button{flex:none}
+body:has(>#fb-strip:not([hidden]))>.notice{display:none}
+
+/* The start page of this version. */
+#fb-home{padding-block:6px 10px}.fb-card{display:grid;gap:22px 56px;padding:clamp(20px,3vw,32px);border-radius:26px}.fb-card h2{font-size:clamp(26px,3.2vw,34px)}.fb-card h2+p{margin-top:10px;max-width:42em}
+@media(min-width:860px){.fb-card{grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);align-items:end}}
+.fb-far p{margin:0;color:var(--mut);font-size:15px}.fb-far ol{position:relative;display:flex;align-items:center;gap:3px;margin-top:12px}.fb-far ol::before{content:"";position:absolute;inset:calc(50% - 1px) 2px auto;height:2px;background:var(--wire)}
+.fb-far li{display:contents}.fb-far i{position:relative;flex:1 1 0;max-width:13px;aspect-ratio:1;border-radius:50%;border:1.5px solid var(--soft);background:var(--bg)}.fb-far li+li>i:first-child{margin-left:6px}
+.fb-far .good{background:var(--good);border-color:var(--good)}.fb-far .said{background:var(--you);border-color:var(--you)}.fb-far .bad{background:var(--bad);border-color:var(--bad)}
+:root[data-theme=dark] .fb-far .said{border-color:#8a9a00}@media(prefers-color-scheme:dark){:root:not([data-theme=light]) .fb-far .said{border-color:#8a9a00}}
+
+/* A note: a sheet from the bottom on a phone, a panel in the corner on a computer. */
+#fb-note{position:fixed;z-index:6;inset:auto 0 0;display:flex;flex-direction:column;max-height:min(78vh,700px);max-height:min(78dvh,700px);border-radius:24px 24px 0 0;box-shadow:0 -12px 50px -8px #0b0b0f66}
+@media(min-width:700px){#fb-note{inset:auto 18px 18px auto;width:408px;max-height:calc(100vh - 36px);max-height:min(calc(100dvh - 36px),760px);border-radius:24px;box-shadow:0 20px 60px -10px #0b0b0f80}}
+.fb-top{flex:none;display:flex;align-items:center;gap:10px;padding:12px 10px 0 20px}.fb-top h2{flex:1;font-size:22px}.fb-top h2:focus{outline:0}.fb-top button{background:none;border-color:transparent}
+.fb-body{overflow:auto;overscroll-behavior:contain;padding:0 20px calc(18px + env(safe-area-inset-bottom,0px))}.fb-body>p:first-child{margin-top:4px;color:var(--mut)}.fb-body h3{padding-top:18px;border-top:1px solid var(--line)}
+.fb-kinds{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:14px}.fb-kinds button{flex-direction:column;justify-content:center;gap:5px;min-height:64px;padding:8px 2px;border-radius:16px;font-size:15px;letter-spacing:-.01em}
+#fb-note .fb-kinds [aria-pressed=true]{background:var(--you);border-color:var(--you);color:#0b0b0f;font-weight:600}#fb-note .fb-kinds .good[aria-pressed=true]{background:var(--good);border-color:var(--good)}#fb-note .fb-kinds .bad[aria-pressed=true]{background:var(--bad);border-color:var(--bad)}.fb-kinds button:is(.good,.bad):not([aria-pressed=true]){color:inherit;font-weight:500}
+#fb-text{min-height:84px}.fb-body>.link{display:inline-flex;margin-top:4px}
+.fb-part{display:flex;align-items:center;gap:10px;margin-top:10px;padding:4px 4px 4px 14px;border-radius:14px;background:var(--fill)}.fb-part>span{flex:1;font-size:15px;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.fb-part button{background:none;border:0}
+
+/* Notes, one below the other, with what was said about them since. */
+.fb-list>li{padding:14px 0;border-top:1px solid var(--line)}.fb-list>li:first-child{border-top:0}.fb-list>li>p{margin-top:6px}.fb-list .row{margin-top:8px}.fb-line{display:flex;flex-wrap:wrap;align-items:center;gap:4px 9px}.fb-list .good{font-weight:600}
+.fb-said{margin-top:10px;padding:10px 14px;border-radius:14px;background:var(--fill)}.fb-said p{margin:0}.fb-said p+p{margin-top:3px}.fb-said.you{margin-left:28px;background:none;border:1px solid var(--line)}
+.fb-list>.right>p,.fb-list>.right .fb-said{color:var(--mut)}
+.fb-at{margin-bottom:4px;font-size:18px;letter-spacing:-.02em}.fb-at button,.fb-at b{padding:0;font-size:inherit;letter-spacing:inherit;font-weight:600}
+.fb-mine{margin-bottom:26px}.fb-mine .fb-list>li:first-child{padding-top:0}.fb-mine .fb-list>li:last-child{padding-bottom:0}
+
+/* Every stage, with the notes about it. */
+#fb-notes{scroll-padding:84px 0 40px}#fb-notes .two{padding-top:20px;padding-bottom:24px;gap:24px 28px;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr)}.fb-side{position:sticky;top:84px}#fb-notes .block>h3{margin-top:0}
+@media(max-width:860px){#fb-notes .two{grid-template-columns:minmax(0,1fr)}.fb-side{position:static}}
+.fb-stages{margin-top:6px}.fb-stage+.fb-stage{border-top:1px solid var(--line)}.fb-row{display:flex;align-items:center;gap:13px;width:100%;padding:9px 0;border:0;border-radius:0;background:none;font-weight:400}.fb-row .about{flex:1}.fb-look{flex:none;padding:6px 12px;border:1px solid var(--rim);border-radius:10px;font-weight:500;font-size:15px}.fb-stage .tile.none{background:none;border:1.5px dashed var(--rim)}
+
+/* Pointing at a part. */
+#fb-veil{position:absolute;z-index:5;top:0;left:0;right:0;cursor:crosshair}#fb-ask{z-index:7;padding:8px 8px 8px 18px;gap:16px}#fb-ask p{margin:0;font-size:15px;line-height:1.35}#fb-ask button{flex:none;white-space:nowrap}
+#fb-mark{position:absolute;z-index:5;pointer-events:none;border:3px solid var(--wire);border-radius:14px;background:#ff3c5d1f}
