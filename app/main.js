@@ -15,7 +15,7 @@ import { docsView, newDocs } from './documents.js';
 import { addOutside, bringBack, called, changeOutside, inMeeting, placeOf, takeOff } from './outside.js';
 import { crew, icon, me, sprite } from './art.js';
 import { plain, planCopy, brief, afterBrief, story, turnOf, whereText, whenText, testView, onDay, localDay, madeList } from './words.js';
-import { decidedBy, leftToAsk, readAsked, readBeach, readCounts, wentText } from './beachhead.js';
+import { decidedBy, leftToAsk, readAsked, readBeach, readCounts, readSmaller, wentText } from './beachhead.js';
 import { alongView, apartView, apartWay, newApart, readSubject, readTaken, seenNow, subjectField, subjectNow, takenField } from './apart.js';
 import { fieldOf, mapView, mapWay, newMap, pickedView, readSheet, readWorth, worthField } from './map.js';
 import { countOf, countView, modelField, readModel } from './model.js';
@@ -211,7 +211,7 @@ function draw(id, view) {
   const range = inside && at.selectionStart != null ? [at.selectionStart, at.selectionEnd] : null;
   el.innerHTML = text;
   el.drawn = text;
-  for (const f of el.querySelectorAll('[data-keep]')) if (f.id in typed) { f[f.type === 'checkbox' ? 'checked' : 'value'] = typed[f.id]; if (f.dataset.count) tally(f); }
+  for (const f of el.querySelectorAll('[data-keep]')) if (f.type === 'radio') { if (f.name in typed) f.checked = typed[f.name] === f.value; } else if (f.id in typed) { f[f.type === 'checkbox' ? 'checked' : 'value'] = typed[f.id]; if (f.dataset.count) tally(f); }
   if (!inside) return true;
   if ($(inside) && !$(inside).disabled) {
     $(inside).focus({ preventScroll: true });
@@ -899,7 +899,7 @@ function askedPeople(id, n, sure) {
   toast(`Saved. Now ask ${and(leftToAsk(h.made.get(id)))}.`);
 }
 
-/** How it goes with the group that is won first, once a week. */
+/** What the owner sees the group do that the team captures now, once a week. */
 function countedPeople(id) {
   const x = readCounts(h.made.get(id), { field, number: parseNumber });
   if (x.at) { missing(x.at, x.text); return; }
@@ -981,8 +981,10 @@ async function goHome() {
 
 /* ---------- what the owner taps ---------- */
 
-const field = id => String(typed[id] ?? $(id)?.value ?? '').trim();
+const field = id => String(typed[id] ?? ($(id) || document.querySelector(`input[name="${id}"]:checked`))?.value ?? '').trim();
 const ticked = id => typed[id] ?? $(id)?.checked ?? false;
+/** Where the cursor goes in a question with buttons to tap: the one that is chosen, or else the first. */
+const tapOf = id => (document.querySelector(`input[name="${id}"]:checked`) || document.querySelector(`input[name="${id}"]`))?.id;
 /** Something has to be filled in first: say what, and put the cursor there. */
 function missing(id, text) { toast(text, true); $(id)?.focus(); }
 
@@ -1144,7 +1146,7 @@ const ACTIONS = {
   'add-model': () => { openSteps(); plugIn(MODEL); },
   'write-made': d => { if (writeMade(d.id, d.of) && ui.tab === 'today') toTop(); },
   'copy-made': d => copy(h.made.text(d.id, { you: true })),
-  /* the lowest hanging fruit, and the group that is won first */
+  /* the lowest hanging fruit, and the group that is captured first */
   asked: d => askedPeople(d.id, d.n, d.sure === 'yes'),
   counted: d => countedPeople(d.id),
   'copy-say': d => copy(h.made.get(d.id).beach.groups[d.n].say),
@@ -1154,7 +1156,7 @@ const ACTIONS = {
     else if (act(() => h.made.pick(OWNER, d.id, Number(n)))) { delete typed[`group-${d.id}`]; toast(`The team works for “${h.made.beachNow().group.name}” first now.`); }
   },
   'other-groups': d => {
-    if (act(() => h.made.back(OWNER, d.id, field(`others-${d.id}`) || 'These people aren’t the ones to win first. Look for others.'))) { delete typed[`others-${d.id}`]; toast('The team looks for others.'); toTop(); }
+    if (act(() => h.made.back(OWNER, d.id, field(`others-${d.id}`) || 'These people aren’t the ones to begin with. Look for others.'))) { delete typed[`others-${d.id}`]; toast('The team looks for others.'); toTop(); }
   },
   /* the owner went on without who comes next, or took the step out, and wants them after all */
   'next-group': d => {
@@ -1162,6 +1164,14 @@ const ACTIONS = {
     if (act(() => h.made.back(OWNER, d.id, 'Look for who comes next.'))) { toast('The team looks for who comes next.'); toTop(); }
   },
   'group-won': d => { if (act(() => h.made.onward(OWNER, d.id))) { toast(wentText(h)); toTop(); } },
+  /* a smaller group, in which everybody needs the same */
+  'narrow-group': d => {
+    const x = readSmaller(h.made.get(d.id), { field, number: parseNumber });
+    if (x.at) missing(x.at, x.text);
+    else if (act(() => h.made.narrow(OWNER, d.id, x.change))) { forget(`small-${d.id}-`); toast(`The team works for “${h.made.beachNow().group.name}” now.`); }
+  },
+  /* nobody is left to capture, or somebody after all */
+  'only-one': d => { if (act(() => h.made.alone(OWNER, d.id, d.n === 'yes'))) { toast(d.n === 'yes' ? 'You are the only one.' : 'The team looks for who comes next.'); toTop(); } },
   'add-beach': () => { openSteps(); plugIn(BEACH); },
   /* a pit stop: n is what the owner decides */
   decide: d => {
@@ -1249,7 +1259,7 @@ const ACTIONS = {
     ui.asking = d.id;
     render();
     const [what, about, how] = d.id.split(':');
-    $({ close: 'close-ask', change: `change-${about}`, write: `w-${about}-title`, file: 'file-from', wish: `wish-${about}-how`, must: `must-${about}-${how}-how`, check: `check-${about}-holds`, count: `count-${about}-asked`, group: `group-${about}`, others: `others-${about}`, outside: how ? `out-${about}-name` : `b-ask-outside:${about}:hand` }[what] || 'b-never-mind')?.focus();
+    $({ close: 'close-ask', change: `change-${about}`, write: `w-${about}-title`, file: 'file-from', wish: `wish-${about}-how`, must: `must-${about}-${how}-how`, check: `check-${about}-holds`, count: tapOf(`count-${about}-same`), small: `small-${about}-name`, group: `group-${about}`, others: `others-${about}`, outside: how ? `out-${about}-name` : `b-ask-outside:${about}:hand` }[what] || 'b-never-mind')?.focus();
   },
   'never-mind': () => { ui.asking = ''; ui.odd = []; render(); },
   'send-back': d => {
@@ -1427,7 +1437,7 @@ document.addEventListener('input', e => {
     if (k === 'look') a.look = { ...a.look, [a.kind]: e.target.checked }; else a[k] = e.target.value;
   }
   if (e.target.dataset.count) tally(e.target);
-  typed[e.target.id] = e.target.type === 'checkbox' ? e.target.checked : e.target.value;
+  typed[e.target.type === 'radio' ? e.target.name : e.target.id] = e.target.type === 'checkbox' ? e.target.checked : e.target.value;
   if (ui.odd.length && e.target.matches('[data-day]')) { ui.odd = []; render(); } /* the question was about the old number */
 });
 

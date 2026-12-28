@@ -287,7 +287,7 @@ const OPEN = {
 };
 
 /* Where a stage isn't at the top of its page. */
-const BELOW = { growth: () => [...document.querySelectorAll('#panel h2')].find(x => x.textContent === growthViews(app.h)[0]?.title), beach: () => document.querySelector('#panel [id^="count-"]') };
+const BELOW = { growth: () => [...document.querySelectorAll('#panel h2')].find(x => x.textContent === growthViews(app.h)[0]?.title), beach: () => document.querySelector('#panel [id^="count-"]'), won: () => document.querySelector('#panel .beach h2'), only: () => document.querySelector('#panel .beach h2') };
 
 /** Goes to a stage of the example. */
 async function go(id) {
@@ -333,7 +333,9 @@ async function reach(id) {
     app.renderHome();
   }
   if (s.open) OPEN[s.open](extra);
-  BELOW[id]?.()?.closest('.card').scrollIntoView({ block: 'center' });
+  const card = BELOW[id]?.()?.closest('.card');
+  /* A card that doesn't fit on the screen starts at its top. */
+  card?.scrollIntoView({ block: card.offsetHeight > innerHeight * 0.6 ? 'start' : 'center' });
   walk.shows = stageHere();
   at(id);
   fb.busy = false;

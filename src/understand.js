@@ -98,7 +98,7 @@ export class Understand {
     const open = this.findings({ open: true }), beach = this.h.made.aimed();
     return {
       question: 'What is going on in the business, and what should the team test first?',
-      context: (beach ? `The team wins one small group first (${beach.id}). ${aimText(beach, this.h.policy().currency, this.h.now())} Look at it the way these people live through it. ` : '') + (open.length ? `Open findings: ${open.slice(-5).map(f => `${f.id} (${f.kind}): ${f.summary}`).join(' ')}` : 'No open findings yet.'),
+      context: (beach ? `The team captures one small group first (${beach.id}). ${aimText(beach, this.h.policy().currency, this.h.now())} Look at it the way these people live through it. ${this.h.made.fitting(beach)} ` : '') + (open.length ? `Open findings: ${open.slice(-5).map(f => `${f.id} (${f.kind}): ${f.summary}`).join(' ')}` : 'No open findings yet.'),
     };
   }
 

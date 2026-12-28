@@ -1,6 +1,7 @@
-/* The lowest hanging fruit: which small group of people a business can win first. The team guesses, the owner
-   asks, and what people do decides who the beachhead is, when it is won and when the next group comes. An extra
-   step: whoever doesn't plug it in never notices it. */
+/* The lowest hanging fruit and beachheading: which small group of people, all with the same need, a business can
+   capture first, and then the next one, until it is the only one. The team guesses, the owner asks, and what people
+   do decides who the beachhead is, when it is captured and when the next group comes. An extra step: whoever doesn't
+   plug it in never notices it. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { OWNER, TEAM } from '../src/harness.js';
@@ -8,14 +9,19 @@ import { LIBRARY, SETS } from '../src/workflow.js';
 import { low } from '../src/leverage.js';
 import { MODEL } from '../src/model.js';
 import {
-  BEACH, BEACH_PARTS, BEACH_QUESTIONS, BEACH_SIDES, GROUPS, MARKS, MAX_SIZE, SIGNS, STAGES, WON, beachMethod, checkBeach, checkCounts,
-  countAgain, farText, fromLow, groupText, guessOf, isWon, judgeGroup, progressOf, ringsOf, sideFor, standingOf, triedOf, verdictOf, verdictText, yardText,
+  BEACH, BEACHHEADING, BEACH_PARTS, BEACH_QUESTIONS, BEACH_SIDES, COURSE, GROUPS, MARKS, MAX_SIZE, SEEN, SEGMENT, SIGNS, STAGES, STRETCHES, beachMethod, checkBeach, checkCounts,
+  checkSeen, countAgain, courseOf, courseText, farText, fromLow, groupText, guessOf, isText, isWon, judgeGroup, narrowed, progressOf, ringsOf, roadText, saysOf, sideFor, standingOf,
+  stretchOf, triedOf, verdictOf, verdictText, yardText,
 } from '../src/beachhead.js';
 import { workspace, meet, makes, version, testSpec, DAY } from './helpers.js';
-import { HOUSES, NEXT, NURSES, SQUARE, beach, group } from './groups.js';
+import { HOUSES, NEXT, NURSES, ONLY, SQUARE, beach, group } from './groups.js';
 
 const refused = (fn, message, code) => assert.throws(fn, e => e.name === 'HarnessError' && message.test(e.message) && (!code || e.code === code), String(message));
 const did = (asked, yes, paid = 0, more = {}) => ({ asked, yes, paid, ...more });
+/** What has to happen before a group is captured, as the owner fills it in: it fits, and then all of it. */
+const FIT = { same: 'yes', back: 'yes' }, ALL = { ...FIT, come: 'yes', tell: 'yes', whole: 'yes' };
+/** A group that is captured completely. */
+const YOURS = did(30, 14, 10, { in: 60, out: 22, seen: ALL });
 /** A business with the step in its workflow. */
 function planned(set = 'beachhead-first', options) {
   const { h, clock } = workspace(options);
@@ -75,14 +81,22 @@ test('the method is whole, and short enough to read before every draft', () => {
   for (const [id, x] of Object.entries(SIGNS)) assert.ok(text.includes(`${id}, ${low(x.name)}: ${x.ask}`), id);
   for (const [id, x] of Object.entries(BEACH_SIDES)) assert.ok(text.includes(`${id}, ${low(x.name)}: ${x.what}`), id);
   for (const x of BEACH_QUESTIONS) assert.ok(text.includes(x), x);
-  assert.ok(text.length < 5000, String(text.length));
-  assert.equal(WON, 0.25);
-  assert.match(text, /a quarter of them pay and it earns money/);
+  assert.ok(text.length < 5400, String(text.length));
+  /* Beachheading in three sentences: the smallest group with one need, all of it, and then the next, until the end. */
+  for (const x of [SEGMENT, BEACHHEADING]) assert.ok(text.includes(x), x);
+  assert.match(SEGMENT, /minimum viable segment is the smallest group of people who all need the same thing/);
+  assert.match(BEACHHEADING, /capturing one such group completely, and then the one next to it, over and over, until you are the only one/);
+  /* No number says when a group is captured. What people do says it, in this order. */
+  assert.match(text, /No number says when that is\./);
+  assert.ok(text.includes(Object.values(COURSE).map(x => low(x.name)).join('; ')));
+  assert.doesNotMatch(text, /quarter|percent|%/);
+  assert.match(text, /By hand first\. No advertising and nothing in bulk before it fits them/);
 });
 
 test('what an agent writes is checked: a small group that exists, a yardstick that is an act, and nothing that costs money', () => {
   const ok = checkBeach(beach());
   assert.deepEqual(ok.measure, { yes: 'Leave an address and pick a day to start', ask: 10, least: 3 });
+  assert.deepEqual([ok.only, ok.groups[0].same], [ONLY, 'To know at three o’clock what is for dinner tonight']);
   /* The lowest first, by their signs: the houses can’t decide by themselves. */
   assert.deepEqual(ok.groups.map(g => g.name), [SQUARE, NURSES, HOUSES]);
   assert.deepEqual(ok.groups.map(g => guessOf(g).level), ['low', 'low', 'middle']);
@@ -95,6 +109,9 @@ test('what an agent writes is checked: a small group that exists, a yardstick th
   refused(() => checkBeach(beach({ least: 11 })), /from 1 to 10/);
   refused(() => checkBeach(beach({ minutes: 481 })), /one working day/);
   assert.equal(checkBeach(beach({ least: null })).measure.least, 3, '3 of 10 when it doesn’t say');
+  /* Everybody in a group needs the same, and it is clear where it goes. */
+  refused(() => checkBeach(one({ same: '' })), /the one thing that everybody in it needs[^]*When it takes two, they are two groups/);
+  refused(() => checkBeach(beach({ only: '' })), /what this business is the only one in/);
   /* A market is won one group at a time. */
   refused(() => checkBeach(one({ size: MAX_SIZE + 1 })), /That is a market/);
   refused(() => checkBeach(one({ size: 8 })), /has 8 people, and you ask 10/);
@@ -104,6 +121,7 @@ test('what an agent writes is checked: a small group that exists, a yardstick th
   refused(() => checkBeach(beach({ groups: [group(SQUARE), group(NURSES, { name: 'parents on one school square.' })] })), /there twice/);
   refused(() => checkBeach(one({ signs: { ...group(SQUARE).signs, pay: { is: 'maybe', why: 'x' } } })), /They decide|they decide and pay themselves/);
   refused(() => checkBeach(one({ signs: { ...group(SQUARE).signs, need: { is: 'yes', why: '' } } })), /how you know/);
+  refused(() => checkBeach(one({ signs: { ...group(SQUARE).signs, tell: undefined } })), /they tell each other/);
   refused(() => checkBeach(one({ better: '' })), /clearly better/);
   refused(() => checkBeach(one({ say: '' })), /ready to use/);
   refused(() => checkBeach(one({ next: [] })), /comes after them/);
@@ -113,11 +131,15 @@ test('what an agent writes is checked: a small group that exists, a yardstick th
   refused(() => checkBeach(one({ signs: { ...group(SQUARE).signs, reach: { is: 'yes', why: 'With an advert of €20.' } } })), /for nothing/);
   refused(() => checkBeach(beach(), [{ name: BEACH_PARTS[1], text: 'Buy 100 flyers for €15.' }]), /names no money/);
   /* The owner may leave out nearly everything. */
-  assert.equal(checkBeach({ yes: 'They say yes', groups: [{ name: 'My street' }] }, [], { owner: true }).groups[0].size, null);
+  const mine = checkBeach({ yes: 'They say yes', groups: [{ name: 'My street' }] }, [], { owner: true });
+  assert.deepEqual([mine.groups[0].size, 'same' in mine.groups[0], 'only' in mine], [null, false, false]);
+  /* A sheet from before anybody asked whether they tell each other is judged by the other five signs. */
+  const { tell: _tell, ...five } = group(SQUARE).signs;
+  assert.deepEqual([guessOf({ signs: five }).of, guessOf({ signs: five }).level, guessOf(group(SQUARE)).of], [10, 'low', 12]);
 });
 
-test('groups that were won, tried in vain or given up don’t come back', () => {
-  const before = [['won', /is won already/], ['high', /was asked already: 1 of 10 did it/], ['left', /gave up on/]];
+test('groups that were captured, tried in vain or given up don’t come back', () => {
+  const before = [['won', /is captured already\. Take people next to them/], ['high', /was asked already: 1 of 10 did it/], ['left', /gave up on/]];
   for (const [state, message] of before) refused(() => checkBeach(beach(), [], { before: [{ name: SQUARE, state, counts: did(10, 1) }] }), message);
   assert.ok(checkBeach(beach(), [], { before: [{ name: SQUARE, state: 'low', counts: did(10, 4) }] }), 'one that hung low may');
   assert.ok(checkBeach(beach(), [], { owner: true, before: [{ name: SQUARE, state: 'high', counts: did(10, 1) }] }), 'and the owner decides anyway');
@@ -171,35 +193,100 @@ test('the counts are the owner’s, and they have to add up', () => {
   refused(() => checkCounts(7, SQUARE), /Fill in/);
 });
 
-test('the numbers say how far the beachhead is, and the same numbers always give the same advice', () => {
-  const start = '2027-01-04T09:00:00.000Z', after = days => new Date(Date.parse(start) + days * DAY).toISOString();
-  const stage = (counts, { days = 1, size = 40, ...more } = {}) => {
-    const m = sheetWith({ 0: counts }, { focus: { n: 0, at: start, by: 'numbers', asked: 10 }, ...more });
-    m.beach.groups[0].size = size;
-    return progressOf(m, after(days)).stage;
-  };
-  assert.equal(stage(did(10, 4)), 'first');
-  assert.equal(stage(did(10, 4, 1)), 'on');
-  assert.equal(stage(did(20, 6)), 'nobody', 'half of them were asked');
-  assert.equal(stage(did(10, 4, 1), { size: 10 }), 'on', 'who said yes a moment ago still gets the chance to pay');
-  assert.equal(stage(did(12, 4, 1, { in: 6, out: 30 })), 'costs');
-  assert.equal(stage(did(12, 4, 1), { days: 28 }), 'still');
-  assert.equal(stage(did(12, 4, 1), { days: 28, moved: after(20) }), 'on');
-  assert.equal(stage(did(12, 4, 1), { size: null }), 'size');
-  assert.equal(stage(did(40, 12, 6)), 'all');
-  assert.equal(stage(did(30, 14, 10)), 'money', 'a quarter of 40 pays, and nobody knows whether it earns money');
-  assert.equal(stage(did(30, 14, 10, { in: 60, out: 80 })), 'loss');
-  assert.equal(stage(did(30, 14, 10, { in: 60, out: 22 })), 'won');
-  assert.equal(stage(did(30, 14, 9, { in: 60, out: 22 })), 'on');
-  assert.equal(stage(did(10, 4), { won: { at: start, by: OWNER } }), 'won', 'the owner may say so');
+const START = '2027-01-04T09:00:00.000Z', after = days => new Date(Date.parse(START) + days * DAY).toISOString();
+/** The beachhead after some days, with what the owner counted and saw. */
+const at = (counts, seen = {}, { days = 1, size = 40, ...more } = {}) => {
+  const m = sheetWith({ 0: counts }, { focus: { n: 0, at: START, by: 'numbers', asked: 10, ...(seen ? { seen } : {}) }, ...more });
+  m.beach.groups[0].size = size;
+  return progressOf(m, after(days));
+};
+const EARNS = did(30, 14, 10, { in: 60, out: 22 });
+
+test('what people do says how far the beachhead is: it fits, it grows by itself, it goes viral, and then it is all of them', () => {
+  const stage = (...x) => at(...x).stage;
+  assert.deepEqual(Object.values(COURSE).map(x => STRETCHES[x.of]), ['Product market fit', 'Product market fit', 'Product market fit', 'Organic growth', 'Viral growth', 'Captured completely']);
+  /* What comes first now is the first thing that is still missing. */
+  assert.deepEqual([
+    stage(did(10, 4)), stage(did(10, 4), { same: 'some' }), stage(did(10, 4), { same: 'yes' }), stage(did(10, 4, 1), { same: 'yes' }), stage(did(12, 4, 1, { in: 6, out: 30 }), { same: 'yes' }),
+    stage(EARNS, { same: 'yes' }), stage(EARNS, FIT), stage(EARNS, { ...FIT, come: 'yes' }), stage(EARNS, { ...FIT, come: 'yes', tell: 'yes' }), stage(EARNS, ALL),
+  ], ['same', 'same', 'first', 'money', 'costs', 'back', 'come', 'tell', 'whole', 'won']);
+  assert.equal(stage(EARNS, { ...ALL, same: 'no' }), 'same', 'however far the rest is');
+  /* No number of people makes a group captured, and none stands in the way. */
+  assert.deepEqual([at(did(40, 40, 40, { in: 400, out: 10 })).won, at(did(12, 4, 1, { in: 6, out: 2 }), ALL).won], [false, true]);
+  assert.equal(at(did(12, 4, 1), ALL).won, false, 'nobody knows whether something is left');
+  /* Nobody looked is something else than not yet. */
+  assert.deepEqual([at(did(10, 4)).unseen, at(did(10, 4), { same: 'no' }).unseen, at(did(10, 4), { same: 'yes' }).unseen], [true, false, false]);
+  assert.equal(saysOf(at(EARNS, FIT))[0], 'Nobody looked yet whether new ones come by themselves');
+  assert.equal(saysOf(at(EARNS, { ...FIT, come: 'some' }))[0], STAGES.come[0]);
+  assert.deepEqual(Object.keys(COURSE).filter(k => k !== 'pay' && !STAGES[k]), []);
   assert.deepEqual(Object.keys(STAGES).filter(k => STAGES[k].length !== 2 || STAGES[k].some(x => /[.]$/.test(x))), []);
+  /* These may not be the people. */
+  assert.equal(stage(did(20, 6), { same: 'yes' }), 'nobody', 'half of them were asked');
+  assert.equal(stage(did(10, 4), { same: 'yes' }, { size: 10 }), 'first', 'who said yes a moment ago still gets the chance to pay');
+  assert.equal(stage(did(12, 4, 1), { same: 'yes' }, { days: 28 }), 'still');
+  assert.equal(stage(did(12, 4, 1), { same: 'yes' }, { days: 28, moved: after(20) }), 'money');
+  assert.equal(stage(EARNS, FIT, { days: 28 }), 'come', 'once it fits, standing still is no reason to leave them');
+  /* The owner may say so, and that nobody is left. */
+  assert.equal(stage(did(10, 4), {}, { won: { at: START, by: OWNER } }), 'won');
+  assert.equal(stage(EARNS, ALL, { alone: { at: START } }), 'only');
   /* The size is what the owner found out, and never less than how many were asked. */
-  assert.equal(progressOf(sheetWith({ 0: did(30, 14, 10, { size: 100 }) }, { focus: { n: 0, at: start, asked: 10 } }), start).need, 25);
+  assert.deepEqual([at({ ...EARNS, size: 100 }).group.size, at(EARNS, {}, { size: 20 }).group.size], [100, 30]);
+  assert.equal(farText({ paid: 4, profit: 38 }, 'EUR'), '4 people pay. It earned €38 so far');
+  assert.equal(farText({ paid: 1, profit: -2.5 }, 'EUR'), '1 person pays. It cost €2.50 more than it brought in');
+  assert.deepEqual([{ paid: 0, profit: null }, { paid: 0, profit: -8 }, { paid: 2, profit: null }].map(x => farText(x, 'EUR')), ['Nobody pays yet', 'Nobody pays yet. It cost €8 more than it brought in', '2 people pay. Nobody filled in the money yet']);
+  /* Once a week, until the group is captured. */
+  const m = sheetWith({}, { focus: { n: 0, at: START, asked: 0, seen: {} }, askedAt: after(2) });
+  assert.deepEqual([countAgain(m, after(8)), countAgain(m, after(9)), countAgain({ ...m, won: { at: START, by: OWNER } }, after(9))], [false, true, false]);
+});
+
+test('how far it is, in words, and which stretch of the way comes now', () => {
+  const now = at(EARNS, { ...FIT, come: 'some', tell: 'no' });
+  assert.equal(courseText(now.course), 'There by now: they all need the same; they pay, and something is left; they come back by themselves. Still to come: new ones come by themselves (some do); one brings the next; everybody who needs this comes to this business');
+  assert.match(courseText(now.course, { you: true }), /; everybody who needs this comes to you$/);
+  assert.deepEqual(now.course.map(x => isText(x, now.profit)), ['Yes', 'Yes', 'Yes', 'Some do', 'Not yet', 'Nobody looked yet']);
+  assert.deepEqual([stretchOf(now.course), stretchOf(at(did(10, 4)).course), stretchOf(at(EARNS, { ...FIT, come: 'yes' }).course), stretchOf(at(EARNS, ALL).course)], ['organic', 'fit', 'viral', '']);
+  /* Some of the way is not the same as nothing. */
+  const pays = (paid, profit) => isText(courseOf({}, paid, profit)[1], profit);
+  assert.deepEqual([pays(0, null), pays(2, null), pays(2, -4), pays(2, 9)], ['Not yet', 'They pay', 'Nothing left yet', 'Yes']);
+  /* Where it goes: for the owner, for whoever else reads it, and once it is there. */
+  const goes = 'the only one in dinner plans for people who have no time to think about them';
+  assert.deepEqual([roadText(beach(), { you: true }), roadText(beach()), roadText({}), roadText({ only: ONLY, stage: 'only' })], [`Group by group, until you are ${goes}`, `Group by group, until this business is ${goes}`, '', '']);
+  assert.deepEqual([saysOf({ stage: 'only', only: ONLY }, { you: true })[0], saysOf({ stage: 'only', only: ONLY })[0], saysOf({ stage: 'only' }, { you: true })[0]], [`You are ${goes}`, `This business is ${goes}`, 'You are the only one']);
+  assert.deepEqual([saysOf({ stage: 'won' }, { you: true })[0], saysOf({ stage: 'won' })[0]], ['This group is yours, completely', 'This group is captured completely']);
+  assert.equal(roadText(beach({ only: '' })), '');
+});
+
+test('what the owner sees is checked, and a smaller group keeps what was known about it', () => {
+  assert.deepEqual(checkSeen({ same: 'Yes', back: 'Some do', come: '' }, { tell: 'no' }), { tell: 'no', same: 'yes', back: 'some' });
+  assert.deepEqual(Object.keys(SEEN), ['yes', 'some', 'no']);
+  refused(() => checkSeen({ pay: 'yes' }), /follows from the numbers/);
+  refused(() => checkSeen({ happy: 'yes' }), /is one of: same, back, come, tell, whole/);
+  refused(() => checkSeen({ back: 'maybe' }), /“Do they come back without you reminding them\?” is answered with yes, some or no/);
+  refused(() => checkSeen(7), /Say what you see/);
+  const g = checkBeach(beach()).groups[0], small = narrowed(g, { name: 'Parents who fetch two children.', same: 'One list for the whole week', size: '14' }, [NURSES, HOUSES]);
+  assert.deepEqual([small.name, small.same, small.size, small.source, small.was, small.say], ['Parents who fetch two children', 'One list for the whole week', 14, '', [SQUARE], g.say]);
+  assert.deepEqual(narrowed(small, { name: 'Parents who fetch three children' }).was, [SQUARE, 'Parents who fetch two children']);
+  const same = narrowed(g, { same: 'One list for the whole week' });
+  assert.deepEqual([same.name, same.size, 'was' in same], [SQUARE, 40, false], 'the same people, and now it is known what they all need');
+  refused(() => narrowed(g, {}), /who still belongs to the group, or what they all need/);
+  refused(() => narrowed(g, { name: `${NURSES}.` }, [NURSES, HOUSES]), /is there already/);
+  refused(() => narrowed(g, { name: 'Two of them', size: 2.5 }), /whole number/);
+});
+
+test('a group that was won when a quarter of it paid stays won, and one that wasn’t goes on by what people do', () => {
+  /* Before December 2026 nobody filled in what these people do. */
+  assert.deepEqual([at(EARNS, null).stage, at({ ...EARNS, paid: 9 }, null).stage, at({ ...EARNS, out: 80 }, null).stage, at(EARNS, null, { size: null }).stage], ['won', 'same', 'same', 'same']);
+  assert.equal(at(EARNS, {}).stage, 'same', 'that no longer goes for a group the team begins with now');
+  /* A pit stop of that time kept how many it took. */
   assert.equal(farText({ need: 10, paid: 4, profit: 38 }, 'EUR'), '4 people pay, and it takes 10 to win this group. It earned €38 so far');
-  assert.equal(farText({ need: 10, paid: 1, profit: -2.5 }, 'EUR'), '1 person pays, and it takes 10 to win this group. It cost €2.50 more than it brought in');
-  assert.equal(farText({ need: null, paid: 0, profit: null }, 'EUR'), 'Nobody pays yet. Nobody filled in the money yet');
-  const m = sheetWith({}, { focus: { n: 0, at: start, asked: 0 }, askedAt: after(2) });
-  assert.deepEqual([countAgain(m, after(8)), countAgain(m, after(9))], [false, true]);
+  /* It also stays won when the owner fills that in for the first time. */
+  const { h, id } = landed();
+  h.made.asked(OWNER, id, { 0: EARNS });
+  const m = h.made.get(id), { seen: _seen, ...focus } = m.focus;
+  h.store.put('made', id, { ...m, focus }, h.now());
+  assert.equal(h.made.beachNow().stage, 'won');
+  h.made.asked(OWNER, id, { 0: { seen: { come: 'some' } } });
+  assert.deepEqual([h.made.beachNow().stage, h.made.get(id).won.by, h.made.get(id).focus.seen], ['won', 'numbers', { come: 'some' }]);
 });
 
 test('the owner asks people, and what they do decides: the group that hangs lowest is the beachhead', () => {
@@ -207,7 +294,7 @@ test('the owner asks people, and what they do decides: the group that hangs lowe
   const m = makes(h, BEACH);
   assert.deepEqual([m.status, m.by, m.beach.groups[0].name], ['waiting', TEAM, SQUARE]);
   const round = h.meeting.all().pop();
-  assert.match(round.question, /small group of people/);
+  assert.equal(round.question, 'Which minimum viable segment does this business capture now, and who comes after them?');
   assert.equal(h.meeting.view(OWNER, round.id).agenda[0].forecast, `The chance that “${SQUARE}” turns out to hang lowest, once people in every group were asked`);
   const ask = h.approvals.list({ status: 'pending' })[0];
   assert.equal(ask.summary, 'Ask a few people of each of 3 groups, for nothing: “The beachhead” (Lowest hanging fruit)');
@@ -221,6 +308,7 @@ test('the owner asks people, and what they do decides: the group that hangs lowe
   refused(() => h.made.tried(OWNER, m.id, { before: 1, after: 2 }), /no number to measure/);
   refused(() => h.made.asked(OWNER, m.id, {}), /at least one group/);
   refused(() => h.made.asked(OWNER, m.id, { 3: did(1, 0) }), /has 3 groups/);
+  refused(() => h.made.asked(OWNER, m.id, { 0: did(10, 4, 1, { seen: FIT }) }), /is about the group the team captures now, and there is none yet/, 'conflict');
   h.made.asked(OWNER, m.id, { 0: did(10, 4, 1) });
   assert.equal(h.made.get(m.id).status, 'trying', 'two groups are still to be asked');
   const got = h.made.asked(OWNER, m.id, { 1: did(10, 3), 2: did(10, 1, 0, { note: 'The house has to agree.' }) });
@@ -258,13 +346,13 @@ test('when no group hangs low the team looks for others, and knows what these pe
 test('what comes after it is made for that group alone', () => {
   const { h, clock, id } = landed();
   const said = context(h, 'offer');
-  assert.match(said, new RegExp(`wins one small group first, and makes this for them alone \\(made-1\\). The beachhead is “${SQUARE}”, about 40 people`));
-  assert.match(said, /They need it now: they think about dinner at the gate/);
-  assert.match(said, /Everybody else waits until this group is won/);
+  assert.match(said, new RegExp(`captures one small group first, and makes this for them alone \\(made-1\\). The beachhead is “${SQUARE}”, about 40 people`));
+  assert.match(said, /They all need this: to know at three o’clock what is for dinner tonight\. They need it now: they think about dinner at the gate/);
+  assert.match(said, /about the one thing they all need\. [^]*Everybody else waits until this group is captured completely/);
   const offer = makes(h, 'offer');
   assert.deepEqual(offer.aims, { id, name: SQUARE });
   h.made.use(OWNER, offer.id);
-  for (const text of [h.experiments.forMeeting().context, h.understand.forMeeting('').context]) assert.match(text, new RegExp(`wins one small group first \\(made-1\\). The beachhead is “${SQUARE}”`));
+  for (const text of [h.experiments.forMeeting().context, h.understand.forMeeting('').context]) assert.match(text, new RegExp(`captures one small group first \\(made-1\\). The beachhead is “${SQUARE}”`));
   assert.match(h.experiments.forMeeting().context, /There are only about 40 of them/);
   /* The numbers of the group count, not what it was made for: the same group keeps what was made. */
   clock.advance(1);
@@ -292,7 +380,7 @@ test('a test that needs more people than there are in the group says so, and wai
   assert.equal(h.experiments.wider(exp), '');
 });
 
-test('the group is won when a quarter of them pay and it earns money, and then come the people next to them', () => {
+test('the group is captured when it fits, new ones come and bring each other, and nobody goes elsewhere: then come the people next to them', () => {
   const { h, clock, id } = landed();
   const offer = makes(h, 'offer');
   h.made.use(OWNER, offer.id);
@@ -301,13 +389,19 @@ test('the group is won when a quarter of them pay and it earns money, and then c
   assert.match(h.status(OWNER).beachhead.again, /harness made asked made-1 1 --asked/);
   assert.ok(!('again' in h.status('ana').beachhead));
   h.made.asked(OWNER, id, { 0: did(30, 14, 10) });
-  assert.deepEqual([h.made.beachNow().stage, h.made.beachNow().again, isWon(h.made.get(id))], ['money', false, false]);
+  assert.deepEqual([h.made.beachNow().stage, h.made.beachNow().unseen, h.made.beachNow().again], ['same', true, false]);
+  h.made.asked(OWNER, id, { 0: { seen: { same: 'yes' } } });
+  assert.deepEqual([h.made.beachNow().stage, isWon(h.made.get(id))], ['money', false]);
+  assert.match(context(h, 'offer'), /What comes first now: they pay, and nobody filled in the money yet/);
+  h.made.asked(OWNER, id, { 0: { in: 60, out: 22, seen: { back: 'yes', come: 'some' } } });
+  assert.deepEqual([h.made.beachNow().stage, h.made.beachNow().unseen], ['come', false]);
   assert.equal(h.workflow.next('ana').step, 'pages', 'the team goes on with this group');
-  h.made.asked(OWNER, id, { 0: { in: 60, out: 22 } });
+  refused(() => h.made.asked(OWNER, id, { 1: did(12, 4, 0, { seen: FIT }) }), new RegExp(`is about the group the team captures now, “${SQUARE}”`), 'conflict');
+  h.made.asked(OWNER, id, { 0: { seen: { come: 'yes', tell: 'yes', whole: 'yes' } } });
   assert.equal(h.made.beachNow().stage, 'won');
-  assert.deepEqual(events(h, 'made.won').map(e => [e.data.group, e.data.by]), [[SQUARE, undefined]]);
-  assert.match(h.workflow.next('ana').text, /The group in made-1 is won: find who comes next to them/);
-  assert.match(context(h, BEACH), new RegExp(`“${SQUARE}” is won \\(made-1\\)[^]*${NEXT} \\(They know each other from sports.\\); Grandparents`));
+  assert.deepEqual(events(h, 'made.won').map(e => [e.data.group, e.data.by, e.data.seen]), [[SQUARE, undefined, ALL]]);
+  assert.match(h.workflow.next('ana').text, /The group in made-1 is captured completely: find who comes next to them/);
+  assert.match(context(h, BEACH), new RegExp(`“${SQUARE}” is captured completely \\(made-1\\)[^]*${NEXT} \\(They know each other from sports.\\); Grandparents`));
   /* The next groups: the first one stays the beachhead until people showed which one is next. */
   const second = makes(h, BEACH, { beach: beach({ groups: [group(SQUARE, { name: NEXT, size: 200 }), group(NURSES)] }) });
   assert.deepEqual(second.counts, { 1: { asked: 10, yes: 3, paid: 0, in: null, out: null } }, 'the nurses were asked for the same step already');
@@ -320,12 +414,77 @@ test('the group is won when a quarter of them pay and it earns money, and then c
   /* What was made for the first group is made again for this one. It stays in use until then. */
   assert.equal(h.made.get(offer.id).status, 'in_use');
   assert.equal(h.made.passed(h.made.get(offer.id)), 'group');
-  assert.match(h.workflow.next('ana').text, new RegExp(`made-2 wasn’t made for “${NEXT}”, the group the team wins first now`));
+  assert.match(h.workflow.next('ana').text, new RegExp(`made-2 wasn’t made for “${NEXT}”, the group the team captures now`));
   assert.match(context(h, 'offer'), new RegExp(`The last one is made-2, which wasn’t made for “${NEXT}”`));
   assert.deepEqual(makes(h, 'offer').aims, { id: second.id, name: NEXT });
 });
 
-test('the owner is the boss: picks another group, calls it won, starts without asking, or lets the team look again', () => {
+test('the owner makes the group smaller until everybody in it needs the same, and what they did stays', () => {
+  const { h, clock, id } = landed(), SMALL = 'Parents who fetch two children';
+  const offer = makes(h, 'offer');
+  h.made.use(OWNER, offer.id);
+  h.made.asked(OWNER, id, { 0: did(12, 5, 2, { size: 44, seen: { same: 'some' } }) });
+  assert.equal(h.made.beachNow().stage, 'same');
+  refused(() => h.made.narrow('ana', id, { name: SMALL }), /Only the owner/);
+  refused(() => h.made.narrow(OWNER, id, { name: NURSES }), /is there already/);
+  refused(() => h.made.narrow(OWNER, offer.id, { name: SMALL }), /isn’t the beachhead/, 'conflict');
+  clock.advance(1);
+  h.made.narrow(OWNER, id, { name: SMALL, same: 'One list for the whole week', size: 14 });
+  const now = h.made.beachNow();
+  assert.deepEqual([now.group.name, now.group.same, now.group.size, now.group.was, now.paid, now.stage], [SMALL, 'One list for the whole week', 14, [SQUARE], 2, 'money']);
+  assert.deepEqual(events(h, 'made.narrowed').map(e => [e.data.group, e.data.was, e.data.same]), [[SMALL, SQUARE, 'One list for the whole week']]);
+  /* What was made for the bigger group is made again, for them. */
+  assert.equal(h.made.passed(h.made.get(offer.id)), 'group');
+  assert.match(context(h, 'offer'), new RegExp(`The beachhead is “${SMALL}”, part of “${SQUARE}”, about 14 people`));
+  assert.match(context(h, 'offer'), new RegExp(`which wasn’t made for “${SMALL}”`));
+  /* Only what they all need, or only how many there are: then they are still the same people. */
+  const made = makes(h, 'offer');
+  assert.equal(made.aims.name, SMALL);
+  h.made.narrow(OWNER, id, { same: 'One list, and one time shopping', size: 15 });
+  assert.deepEqual([h.made.beachNow().group.size, h.made.passed(h.made.get(made.id))], [15, '']);
+  /* The groups people were asked in before are told to the team by both names. */
+  assert.match(context(h, BEACH), new RegExp(`“${SMALL}”, part of “${SQUARE}”: 5 of 12 did it`));
+  h.made.onward(OWNER, id);
+  refused(() => h.made.narrow(OWNER, id, { name: 'Two of them' }), /captured already/, 'conflict');
+});
+
+test('group after group, until nobody is left: then this business is the only one, and nobody looks for a next group', () => {
+  const { h, clock, id } = landed();
+  refused(() => h.made.alone(OWNER, id), /Capture this group completely first/, 'conflict');
+  h.made.asked(OWNER, id, { 0: YOURS });
+  assert.deepEqual([h.workflow.next('ana').step, h.made.seeks(h.made.beach())], [BEACH, true]);
+  const open = h.meeting.call('system', 'make', BEACH);
+  refused(() => h.made.alone('ana', id), /Only the owner/);
+  clock.advance(1);
+  h.made.alone(OWNER, id);
+  assert.deepEqual([h.made.beachNow().stage, h.made.seeks(h.made.beach()), h.meeting.view(OWNER, open.id).state], ['only', false, 'void']);
+  assert.equal(h.workflow.next('ana').step, 'offer', 'the team goes on with everything else, for the same people');
+  const told = h.status(OWNER).beachhead;
+  assert.equal(told.says.split('. ')[0], 'You are the only one in dinner plans for people who have no time to think about them');
+  assert.deepEqual([told.goes, h.made.rings().map(r => r.state)], [undefined, ['won']], 'there is no road left, and nobody next');
+  assert.deepEqual(events(h, 'made.alone').map(e => [e.actor, e.data.only]), [[OWNER, ONLY]]);
+  refused(() => h.made.alone(OWNER, id), /You are the only one already/, 'conflict');
+  /* Somebody next after all. */
+  clock.advance(1);
+  h.made.alone(OWNER, id, false);
+  assert.deepEqual([h.made.beachNow().stage, h.workflow.next('ana').step, events(h, 'made.next').length], ['won', BEACH, 1]);
+  refused(() => h.made.alone(OWNER, id, false), /looks for the next group already/, 'conflict');
+  /* Not while the next groups wait for a yes or are being asked. */
+  const next = makes(h, BEACH, { beach: beach({ groups: [group(SQUARE, { name: NEXT, size: 200 }), group(NURSES)] }) });
+  refused(() => h.made.alone(OWNER, id), new RegExp(`The next groups are there already, in ${next.id}`), 'conflict');
+});
+
+test('the team works on what fits first, and on people coming by themselves only after that', () => {
+  const { h, id } = landed();
+  h.made.asked(OWNER, id, { 0: did(12, 4, 2, { in: 12, out: 2, seen: { same: 'yes' } }) });
+  assert.match(context(h, 'offer'), /It doesn’t fit them well enough yet, so work on that first\. More people, advertising and volume come after that\./);
+  h.made.asked(OWNER, id, { 0: { seen: { back: 'yes' } } });
+  assert.match(context(h, 'offer'), /It fits the ones who are there, so help the others in this group to come by themselves and to bring each other\./);
+  h.made.onward(OWNER, id);
+  assert.doesNotMatch(context(h, 'offer'), /fits the ones|fit them well/);
+});
+
+test('the owner is the boss: picks another group, calls it captured, starts without asking, or lets the team look again', () => {
   const { h, clock, id } = landed();
   const offer = makes(h, 'offer');
   refused(() => h.made.pick('ana', id, 1), /Only the owner/);
@@ -343,13 +502,13 @@ test('the owner is the boss: picks another group, calls it won, starts without a
   assert.deepEqual(h.made.get(id).had.map(x => [x.n, x.what]), [[1, 'left']]);
   assert.match(groupText(standingOf(h.made.get(id))[1], h.made.get(id).beach.measure, { you: true }), /You gave up on this group/);
   assert.deepEqual(h.made.groupsTried().map(x => [x.name, x.state]), [[SQUARE, 'now'], [NURSES, 'left'], [HOUSES, 'high']]);
-  /* Won, by the owner’s word. */
+  /* Captured, by the owner’s word. */
   refused(() => h.made.onward('ana', id), /Only the owner/);
   h.made.onward(OWNER, id);
   assert.equal(h.made.beachNow().stage, 'won');
-  refused(() => h.made.onward(OWNER, id), /won already/);
+  refused(() => h.made.onward(OWNER, id), /captured already/);
   assert.equal(h.workflow.next('ana').step, BEACH);
-  /* A correction takes that back only when the numbers had said so. */
+  /* A correction takes that back only when what was filled in had said so. */
   h.made.asked(OWNER, id, { 0: did(12, 4, 1) });
   assert.equal(isWon(h.made.get(id)), true);
   /* Starting without asking: with the group the team put first, and nothing is scored. */
@@ -365,20 +524,20 @@ test('the owner is the boss: picks another group, calls it won, starts without a
 });
 
 test('the owner may go on without the next group: then it is all for everybody, until the team looks for them after all', () => {
-  const offer = h => (h.made.aimOf(h.workflow.step('offer')) || { name: 'everybody' }).name, WINS = { 0: did(30, 14, 10, { in: 60, out: 22 }) };
+  const offer = h => (h.made.aimOf(h.workflow.step('offer')) || { name: 'everybody' }).name, WINS = { 0: YOURS };
   const { h, clock, id } = landed();
   h.made.asked(OWNER, id, WINS);
   assert.equal(offer(h), SQUARE);
   clock.advance(1);
   const next = makes(h, BEACH, { beach: beach({ groups: [group(SQUARE, { name: NEXT, size: 200 }), group(NURSES)] }) });
   h.made.drop(OWNER, next.id);
-  assert.deepEqual([offer(h), h.made.beachNow().stage], ['everybody', 'won'], 'what was won stays won');
+  assert.deepEqual([offer(h), h.made.beachNow().stage], ['everybody', 'won'], 'what was captured stays captured');
   assert.equal(h.workflow.next('ana').step, 'offer', 'nobody looks for them any more');
-  assert.doesNotMatch(context(h, 'offer'), /wins one small group first/);
+  assert.doesNotMatch(context(h, 'offer'), /one small group first/);
   clock.advance(1);
   h.made.back(OWNER, next.id, 'Look for who comes next.');
   assert.match(h.workflow.next('ana').text, new RegExp(`The owner sent ${next.id} back: Look for who comes next`));
-  assert.match(context(h, BEACH), new RegExp(`The owner sent ${next.id} back: Look for who comes next\\. “${SQUARE}” is won \\(${id}\\)\\. Now find who comes next`));
+  assert.match(context(h, BEACH), new RegExp(`The owner sent ${next.id} back: Look for who comes next\\. “${SQUARE}” is captured completely \\(${id}\\)\\. Now find who comes next`));
   assert.equal(offer(h), SQUARE);
 
   /* Groups of the owner's own that are put aside again change nothing: the team stays with the group it had. */
@@ -392,7 +551,7 @@ test('the owner may go on without the next group: then it is all for everybody, 
   const b = own();
   assert.deepEqual([offer(b.h), b.h.workflow.next('ana').step], [SQUARE, 'offer']);
   b.h.made.asked(OWNER, b.id, WINS);
-  assert.match(b.h.workflow.next('ana').text, /The group in made-1 is won: find who comes next to them/);
+  assert.match(b.h.workflow.next('ana').text, /The group in made-1 is captured completely: find who comes next to them/);
   const c = own();
   c.h.made.back(OWNER, c.id, 'These people move away in summer.');
   assert.match(c.h.workflow.next('ana').text, /The owner sent made-1 back: These people move away in summer/);
@@ -403,15 +562,17 @@ test('the owner may go on without the next group: then it is all for everybody, 
   assert.deepEqual([offer(d.h), d.h.workflow.next('ana').step], ['everybody', 'offer'], 'whoever goes on without any group isn’t asked again');
 });
 
-test('the owner corrects a number, and the team stays with the group', () => {
-  const { h, id } = landed();
-  h.made.asked(OWNER, id, { 0: did(30, 14, 10, { in: 60, out: 22 }) });
-  const open = h.meeting.call('system', 'make', BEACH);
-  h.made.asked(OWNER, id, { 0: { paid: 8 } });
-  assert.equal(h.made.beachNow().stage, 'on');
-  const v = h.meeting.view(OWNER, open.id);
-  assert.deepEqual([v.state, /isn’t won yet/.test(v.note)], ['void', true]);
-  assert.notEqual(h.workflow.next('ana').step, BEACH);
+test('the owner corrects what was filled in, and the team stays with the group', () => {
+  for (const [row, stage] of [[{ seen: { whole: 'some' } }, 'whole'], [{ out: 80 }, 'costs']]) {
+    const { h, id } = landed();
+    h.made.asked(OWNER, id, { 0: YOURS });
+    const open = h.meeting.call('system', 'make', BEACH);
+    h.made.asked(OWNER, id, { 0: row });
+    assert.equal(h.made.beachNow().stage, stage);
+    const v = h.meeting.view(OWNER, open.id);
+    assert.deepEqual([v.state, /isn’t captured yet/.test(v.note)], ['void', true]);
+    assert.notEqual(h.workflow.next('ana').step, BEACH);
+  }
 });
 
 test('the owner’s own groups: with the same group in it the beachhead goes on, with other groups people are asked first', () => {
@@ -425,7 +586,7 @@ test('the owner’s own groups: with the same group in it the beachhead goes on,
   assert.equal(h.made.beach().id, mine.id, 'until then the team goes on with the old one');
   h.made.asked(OWNER, others.id, { 0: did(5, 2) });
   assert.equal(h.made.beachNow().group.name, 'My street');
-  assert.equal(h.made.beachNow().stage, 'first');
+  assert.deepEqual([h.made.beachNow().stage, h.made.beachNow().unseen], ['same', true]);
 });
 
 test('the business model looks at the beachhead first, and the beachhead at the business model', () => {
@@ -447,10 +608,13 @@ test('the business model looks at the beachhead first, and the beachhead at the 
 
 test('a pit stop keeps how the beachhead stood', () => {
   const { h, id } = landed();
-  h.made.asked(OWNER, id, { 0: did(12, 5, 2, { in: 12, out: 3 }) });
+  h.made.asked(OWNER, id, { 0: did(12, 5, 2, { in: 12, out: 3, seen: { same: 'yes', back: 'some' } }) });
   const f = h.pitstop.facts();
-  assert.deepEqual(f.beach, { id, title: 'The beachhead', name: SQUARE, size: 40, counts: did(12, 5, 2, { in: 12, out: 3 }), need: 10, paid: 2, profit: 9, stage: 'on', won: 0 });
-  assert.ok(h.pitstop.lines(f).innovation.includes(`The team wins one small group first: “${SQUARE}”, about 40 people (made-1). 5 of 12 did it, and 2 paid. 2 people pay, and it takes 10 to win this group. It earned €9 so far. Somebody new paid in the last four weeks. Stay with this group, and leave the others alone until enough of them pay.`));
+  assert.deepEqual(f.beach, { id, title: 'The beachhead', name: SQUARE, same: group(SQUARE).same, size: 40, counts: did(12, 5, 2, { in: 12, out: 3 }), paid: 2, profit: 9, course: courseOf({ same: 'yes', back: 'some' }, 2, 9), stage: 'back', only: ONLY, won: 0 });
+  assert.ok(h.pitstop.lines(f).innovation.includes(`The team captures one small group first: “${SQUARE}”, about 40 people (made-1). They all need this: to know at three o’clock what is for dinner tonight. 5 of 12 did it, and 2 paid. 2 people pay. It earned €9 so far. There by now: they all need the same; they pay, and something is left. Still to come: they come back by themselves (some do); new ones come by themselves; one brings the next; everybody who needs this comes to this business. ${STAGES.back[0]}. ${STAGES.back[1]}.`));
+  /* What was kept before December 2026 still reads as it did then. */
+  const { course: _course, only: _only, same: _same, ...old } = { ...f.beach, need: 10, stage: 'on' };
+  assert.ok(h.pitstop.lines({ ...f, beach: old }).innovation.some(x => /2 people pay, and it takes 10 to win this group\. It earned €9 so far\. Somebody new paid in the last four weeks\. Stay with this group/.test(x)));
 });
 
 test('what was asked stays, over all sheets, the newest word on each', () => {

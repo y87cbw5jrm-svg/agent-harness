@@ -21,7 +21,7 @@ import { checkLaunch } from './rules.js';
 import { ADVICE, catalog, formatKit } from './ui.js';
 import { firstGuess, modelText } from './model.js';
 import { apartText } from './apart.js';
-import { STAGES, beachText, countsText, farText, groupText, standingOf, yardText } from './beachhead.js';
+import { beachText, countsText, courseText, farText, fillIn, groupText, roadText, saysOf, standingOf, yardText } from './beachhead.js';
 import { HOW, checkOutside, newKey, hashOf, looksLikeKey } from './outside.js';
 
 export { HarnessError, OWNER, SYSTEM, TEAM, DEFAULT_POLICY, ALWAYS_OWNER, SOURCE_KINDS, FRESH_DAYS, GROWTH, HOW, checkLaunch };
@@ -505,7 +505,7 @@ export class Harness {
       sources: this.data.sources().map(s => ({ id: s.id, kind: s.kind, status: s.status, provides: s.provides, lastImport: s.lastImport, fresh: s.fresh })),
       workflow: { name: flow.name, steps: flow.steps.map(({ step, name, state, made }) => ({ step, name, state, ...(made ? { made } : {}) })), next: flow.next },
       pves: this.pve.list(),
-      ...(beach ? { beachhead: { made: beach.id, group: beach.group.name, ...(beach.group.size === null ? {} : { size: beach.group.size }), did: countsText(beach.group.counts), far: farText(beach, m.currency), says: STAGES[beach.stage].join('. '), ...(actor === OWNER && beach.again ? { again: `It is a week since you filled in the numbers: harness made asked ${beach.id} ${beach.group.n + 1} --asked <number> --yes <number> --paid <number> --in <amount> --out <amount>` } : {}) } } : {}),
+      ...(beach ? { beachhead: { made: beach.id, group: beach.group.name, ...(beach.group.size === null ? {} : { size: beach.group.size }), did: countsText(beach.group.counts), far: farText(beach, m.currency), ...(beach.won ? {} : { course: courseText(beach.course, { you: actor === OWNER }) }), says: saysOf(beach, { you: actor === OWNER }).join('. '), ...(roadText(beach) ? { goes: roadText(beach, { you: actor === OWNER }) } : {}), ...(actor === OWNER && beach.again ? { again: `It is a week since you filled this in: ${fillIn(beach.id, beach.group.n)}` } : {}) } } : {}),
       ui: this.uiSummary(),
       seats: this.teamSeats(),
       gaps: trace.summary,

@@ -1,5 +1,6 @@
-/* The lowest hanging fruit and the app's agents: each of them looks for a small group somewhere else, the owner asks
-   a few people in the groups the team chose, and what those people did decides who the rest is made for. */
+/* The lowest hanging fruit and the app's agents: each of them looks for a small group with one need somewhere else,
+   the owner asks a few people in the groups the team chose, and what those people did decides who the rest is made
+   for: until that group is captured completely, and then the next one. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { OWNER } from '../src/harness.js';
@@ -16,6 +17,8 @@ const DAY = 86400000;
 const all = (ask, marker) => ask.calls.filter(c => c.includes(marker));
 const last = (ask, marker) => all(ask, marker).at(-1);
 const did = (asked, yes, paid = 0, got, out) => ({ asked, yes, paid, ...(got === undefined ? {} : { in: got, out }) });
+/** What the owner sees them do once the group is captured completely. */
+const ALL = { same: 'yes', back: 'yes', come: 'yes', tell: 'yes', whole: 'yes' }, YOURS = { ...did(30, 17, 10, 60, 22), seen: ALL };
 const forecast = h => h.meeting.all().find(r => r.link && r.link.trial === 'made-1');
 const line = h => flowView(h).map(s => `${{ now: '>', on: '+', done: 'done', next: 'later' }[s.state]} ${s.tag}: ${s.title}`);
 const label = h => stepsNow(h).find(s => s.id === BEACH).label;
@@ -50,9 +53,12 @@ test('each agent looks for a group somewhere else, and the owner says yes to who
   assert.deepEqual(r.waiting, { kind: 'wait', why: 'made', made: 'made-1', step: BEACH });
 
   const drafts = all(ask, MAKE), p = drafts[0];
-  assert.deepEqual(drafts.map(d => /Where you start looking: “([^”]+)”/.exec(d)[1]), ['Who comes already', 'Who makes do', 'Who is together']);
-  assert.match(p, /The meeting: Which small group of people can this business win first, and who comes after them\?/);
-  assert.match(p, /How to find the lowest hanging fruit:\nWhich small group of people can this business win first/);
+  assert.deepEqual(drafts.map(d => /Where you start looking: “([^”]+)”/.exec(d)[1]), ['Who you know already', 'Who comes already', 'Who makes do']);
+  assert.match(p, /The meeting: Which minimum viable segment does this business capture now, and who comes after them\?/);
+  assert.match(p, /How to find the lowest hanging fruit:\nWhich minimum viable segment can this business capture first/);
+  assert.match(p, /everybody in it needs the same/);
+  assert.match(p, /"same": /);
+  assert.match(p, /"only": /);
   assert.match(p, /The plan leads/);
   assert.match(p, /What they say about it counts for nothing/);
   assert.match(p, /never by health, belief or origin/);
@@ -70,6 +76,7 @@ test('each agent looks for a group somewhere else, and the owner says yes to who
 
   assert.deepEqual(todo(h).map(x => [x.kind, x.id]), [['made', 'made-1']]);
   assert.equal(todoView(h, todo(h)[0]).title, 'Which small group comes first?');
+  assert.match(todoView(h, todo(h)[0]).text, /^The agents found 3 small groups that may be easy to capture, and in each everybody needs the same\./);
   assert.equal(line(h)[1], '> Your turn: See who hangs low');
   assert.deepEqual(h.made.get('made-1').beach.groups.map(g => g.name), [SQUARE, NURSES, HOUSES], 'the lowest first, by the team’s own signs');
   readable(h, 'groups that wait for a yes');
@@ -92,7 +99,7 @@ test('what people did decides who comes first, and the offer, the page and the t
   h.made.asked(OWNER, 'made-1', { 2: { ...did(10, 1), note: 'The house has to agree.' } });
   assert.equal(h.made.beachNow().group.name, NURSES, 'and not the one the team put first');
   assert.equal(forecast(h).outcome, 0, 'so the team was wrong about its first group, and knows it');
-  assert.deepEqual([nextStep(h).call, label(h)], [{ work: 'make', subject: 'offer' }, '0 of 15 pay']);
+  assert.deepEqual([nextStep(h).call, label(h)], [{ work: 'make', subject: 'offer' }, 'Product market fit']);
   assert.deepEqual(line(h).slice(1, 3), [`done Your beachhead: ${NURSES}`, '> Ready to go on: What the offer says']);
   assert.equal(story(h)[0].text, `Your beachhead is “${NURSES}”`);
   readable(h, 'a beachhead');
@@ -100,8 +107,9 @@ test('what people did decides who comes first, and the offer, the page and the t
   await agreeing(h, ask);
   for (const [marker, what] of [[OFFER, 'the offer'], [PAGE, 'the page'], [TEST, 'the test']]) {
     const p = last(ask, marker);
-    assert.match(p, new RegExp(`The team wins one small group of people first, “${NURSES}”, and everybody else waits until that group is won`), what);
-    assert.match(p, /The first step they were asked to take: leave an address and pick a day to start\. 5 of 10 did it\. Nobody pays yet, and it takes 15 to win this group\./, what);
+    assert.match(p, new RegExp(`The team captures one small group of people completely, all with the same need, and then the one next to it, over and over, until this business is the only one\\. Now that is “${NURSES}”, and everybody else waits\\.`), what);
+    assert.match(p, /The first step they were asked to take: leave an address and pick a day to start\. 5 of 10 did it\. Nobody pays yet\./, what);
+    assert.match(p, /They all need this: a warm meal during a late shift\./, what);
   }
   assert.deepEqual(h.made.inUse().map(m => [m.step, m.aims ? m.aims.name : null]), [[BEACH, null], ['offer', NURSES], ['pages', NURSES]]);
   assert.match(last(ask, TEST), /about 60 people/, 'the group is too small for most tests, and whoever designs one knows that');
@@ -120,27 +128,27 @@ test('nobody wanted it: the team finds others, and knows what people did', async
   const p = last(ask, MAKE);
   assert.match(p, /The owner asked these people, and no group hangs low, so find others, with what they did/);
   assert.match(p, new RegExp(`“${SQUARE}”: 1 of 10 did it \\(leave an address and pick a day to start\\), which is too few\\. They said: “They have their own list”\\.`));
-  assert.deepEqual(all(ask, MAKE).slice(-3).map(d => /Where you start looking: “([^”]+)”/.exec(d)[1]), ['Who makes do', 'Who is together', 'Who has a date'], 'everybody looks somewhere else than the last time');
+  assert.deepEqual(all(ask, MAKE).slice(-3).map(d => /Where you start looking: “([^”]+)”/.exec(d)[1]), ['Who comes already', 'Who makes do', 'Who is together'], 'everybody looks somewhere else than the last time');
   assert.deepEqual(h.made.latest(BEACH).beach.groups.map(g => g.name), [CLUB, BOATS]);
-  assert.equal(todoView(h, todo(h)[0]).title, 'Which small group comes first?', 'no group was won yet');
+  assert.equal(todoView(h, todo(h)[0]).title, 'Which small group comes first?', 'no group was captured yet');
   readable(h, 'other groups');
 });
 
-test('a group that is won: the team goes on to the people next to it, and makes what it made again for them', async () => {
+test('a group that is captured: the team goes on to the people next to it, and makes what it made again for them', async () => {
   const { h, ask, now } = await asked(GATE);
   await agreeing(h, ask);
   now.add(8 * DAY);
-  h.made.asked(OWNER, 'made-1', { 0: did(30, 17, 10, 60, 22) });
+  h.made.asked(OWNER, 'made-1', { 0: YOURS });
   assert.deepEqual([nextStep(h).call, label(h)], [{ work: 'make', subject: BEACH }, 'Now']);
-  assert.equal(story(h)[0].text, `You won “${SQUARE}”`);
+  assert.deepEqual([story(h)[0].text, story(h)[0].detail], [`You captured “${SQUARE}”`, 'Everybody there who needs this comes to you.']);
   let r = await run(h, ask);
   assert.deepEqual([r.waiting.why, r.waiting.step, h.made.get('made-1').status], ['made', BEACH, 'in_use'], 'the team keeps what it has until the next group is there');
   const p = last(ask, MAKE);
-  assert.match(p, /The group the team won first is in it, so find who comes after them/);
-  assert.match(p, new RegExp(`“${SQUARE}”: 17 of 30 did it, and 10 paid .*and that group is won`));
+  assert.match(p, /The group the team captured is in it, so find who comes after them/);
+  assert.match(p, new RegExp(`“${SQUARE}”: 17 of 30 did it, and 10 paid .*and that group is captured`));
   const item = todoView(h, todo(h)[0]);
   assert.equal(item.title, 'Which small group comes next?');
-  assert.match(item.text, new RegExp(`2 groups who may come after “${SQUARE}”`));
+  assert.match(item.text, new RegExp(`2 small groups who may come after “${SQUARE}”, and in each everybody needs the same`));
   readable(h, 'who comes next');
 
   /* The next group, and everything that was made for the first one is held against it. */
@@ -153,15 +161,45 @@ test('a group that is won: the team goes on to the people next to it, and makes 
   assert.deepEqual(nextStep(h).call, { work: 'make', subject: 'offer' });
   r = await run(h, ask);
   assert.equal(r.waiting.step, 'offer');
-  assert.match(last(ask, OFFER), new RegExp(`It wasn’t made for “${NEXT}”, the group the team wins first now: keep what fits them, and change what doesn’t`));
+  assert.match(last(ask, OFFER), new RegExp(`It wasn’t made for “${NEXT}”, the group the team captures now: keep what fits them, and change what doesn’t`));
   readable(h, 'the second beachhead');
+});
+
+test('nobody is left: the team stops looking for a next group and goes on with the rest, until there is somebody after all', async () => {
+  const { h, ask, now } = await asked(GATE);
+  await agreeing(h, ask);
+  now.add(8 * DAY);
+  h.made.asked(OWNER, 'made-1', { 0: YOURS });
+  h.made.alone(OWNER, 'made-1');
+  assert.deepEqual([label(h), story(h)[0].text], ['The only one', 'You are the only one in dinner plans for people who have no time to think about them']);
+  const before = all(ask, MAKE).length;
+  await agreeing(h, ask);
+  assert.equal(all(ask, MAKE).length, before, 'nobody looks for a next group');
+  readable(h, 'the only one');
+  h.made.alone(OWNER, 'made-1', false);
+  assert.deepEqual([nextStep(h).call, story(h)[0].text], [{ work: 'make', subject: BEACH }, 'There is somebody next after all']);
+});
+
+test('a group that is made smaller: the team works for them, on the one thing they all need', async () => {
+  const { h, ask } = await asked(GATE);
+  await agreeing(h, ask);
+  h.made.narrow(OWNER, 'made-1', { name: 'Parents who fetch two children', same: 'One list for the whole week', size: 14 });
+  assert.deepEqual([story(h)[0].text, story(h)[0].detail], ['You made your beachhead smaller: “Parents who fetch two children”', 'They all need this: one list for the whole week.']);
+  assert.deepEqual(nextStep(h).call, { work: 'make', subject: 'offer' }, 'what was made for the bigger group is made again');
+  await run(h, ask);
+  const p = last(ask, OFFER);
+  assert.match(p, /Now that is “Parents who fetch two children”/);
+  assert.match(p, /They all need this: one list for the whole week\./);
+  readable(h, 'a smaller group');
+  h.made.narrow(OWNER, 'made-1', { same: 'One list, and one time shopping' });
+  assert.equal(story(h)[0].text, 'You wrote down what “Parents who fetch two children” all need');
 });
 
 test('a whole market is no group: the agent is told why, and asked once more', async () => {
   const { h, ask } = await small({ bigGroup: true });
   const r = await run(h, ask);
   assert.equal(r.waiting.why, 'made');
-  const again = all(ask, MAKE).filter(p => /has 2,000,000 people\. That is a market, and nobody wins that in one go/.test(p));
+  const again = all(ask, MAKE).filter(p => /has 2,000,000 people\. That is a market, and nobody captures that in one go/.test(p));
   assert.equal(again.length, 1);
   assert.equal(all(ask, MAKE).length, 4);
   assert.ok(!all(ask, 'Task: vote.').some(p => /2,000,000/.test(p)), 'nobody votes on a market');
@@ -174,38 +212,38 @@ test('once a week the owner is asked how it goes, and the team goes on meanwhile
   assert.ok(!kinds().includes('count'), 'they were asked a moment ago');
   now.add(7 * DAY);
   assert.ok(kinds().includes('count'));
-  assert.equal(todoView(h, todo(h).find(x => x.kind === 'count')).title, 'How many of them pay now?');
+  assert.equal(todoView(h, todo(h).find(x => x.kind === 'count')).title, 'What do you see them do now?');
   readable(h, 'a week later');
   h.stop(OWNER, 'Paused by the owner.');
   assert.ok(!kinds().includes('count'), 'nothing is asked while everything is paused');
   h.resume(OWNER);
-  h.made.asked(OWNER, 'made-1', { 0: did(20, 11, 4, 24, 10) });
+  h.made.asked(OWNER, 'made-1', { 0: { ...did(20, 11, 4, 24, 10), seen: { same: 'yes', back: 'yes' } } });
   assert.ok(!kinds().includes('count'));
-  assert.equal(label(h), '4 of 10 pay');
+  assert.equal(label(h), 'Organic growth', 'it fits, so now new ones have to come by themselves');
   assert.equal(story(h)[0].text, `You filled in how it goes with “${SQUARE}”`);
   now.add(7 * DAY);
   assert.ok(kinds().includes('count'));
   h.made.onward(OWNER, 'made-1');
-  assert.ok(!kinds().includes('count'), 'a group that is won needs no more counting');
+  assert.ok(!kinds().includes('count'), 'a group that is captured needs no more counting');
 });
 
-test('when the owner takes the step out nobody promises to look further, and everything made for the first group stays until it is won', async () => {
+test('when the owner takes the step out nobody promises to look further, and everything made for the first group stays until it is captured', async () => {
   const seen = x => String(x).replace(/<svg[^]*?<\/svg>/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
   const card = h => seen(beachCard(h, { asking: '', opened: {} })), offer = h => h.made.aimOf(h.workflow.step('offer'));
   const { h, ask } = await asked(GATE);
   await run(h, ask);
   assert.match(card(h), /Let the team look for others/);
   h.workflow.unplug(OWNER, BEACH);
-  assert.deepEqual(offer(h), { id: 'made-1', name: SQUARE }, 'the team still wins them');
+  assert.deepEqual(offer(h), { id: 'made-1', name: SQUARE }, 'the team still captures them');
   assert.doesNotMatch(card(h), /Let the team look for others/);
   assert.match(card(h), /The step that finds small groups isn’t in your workflow\. Plug it in again, and the team looks for others\. Plug it in/);
-  assert.match(seen(besideBeach(h)), new RegExp(`^Who comes first ${SQUARE} .*Plug it in$`));
-  h.made.asked(OWNER, 'made-1', { 0: did(40, 20, 12, 72, 10) });
-  assert.equal(wentText(h), `You won “${SQUARE}”.`);
-  assert.match(card(h), /12 pay, and it takes 10 It earned €62 so far\..*This group is won\..*Plug it in again, and the team looks for who comes next\. Plug it in/);
+  assert.match(seen(besideBeach(h)), new RegExp(`^One group after the other Now ${SQUARE} Next ${NEXT} In the end The only one in dinner plans .*Plug it in$`));
+  h.made.asked(OWNER, 'made-1', { 0: { ...did(40, 20, 12, 72, 10), seen: ALL } });
+  assert.equal(wentText(h), `You captured “${SQUARE}”, completely.`);
+  assert.match(card(h), /This group is yours, completely\..*Plug it in again, and the team looks for who comes next\. Plug it in 12 people pay\. It earned €62 so far\./);
   assert.equal(offer(h), null, 'and after that everybody can come');
   h.workflow.plug(OWNER, BEACH);
-  assert.equal(wentText(h), `You won “${SQUARE}”. The team looks for who comes next.`);
+  assert.equal(wentText(h), `You captured “${SQUARE}”, completely. The team looks for who comes next.`);
   assert.deepEqual(offer(h), { id: 'made-1', name: SQUARE });
 
   const none = await small();
@@ -226,15 +264,15 @@ test('at a pit stop the team holds the beachhead against the facts as well', asy
   h.experiments.abort(OWNER, 'exp-1', 'Enough seen.');
   h.made.asked(OWNER, 'made-1', { 0: did(18, 9, 3, 18, 6) });
   await run(h, ask);
-  const p = last(ask, 'Hold the group the team wins first against the facts too');
-  assert.match(p, new RegExp(`The team wins one small group first: “${SQUARE}”, about 40 people \\(made-1\\)\\. 9 of 18 did it, and 3 paid\\. 3 people pay, and it takes 10 to win this group\\. It earned €12 so far\\.`));
+  const p = last(ask, 'Hold the group the team captures now against the facts too');
+  assert.match(p, new RegExp(`The team captures one small group first: “${SQUARE}”, about 40 people \\(made-1\\)\\. They all need this: to know at three o’clock what is for dinner tonight\\. 9 of 18 did it, and 3 paid\\. 3 people pay\\. It earned €12 so far\\. There by now: they pay, and something is left\\. Still to come: they all need the same;`));
   assert.deepEqual(h.made.latest('pitstop').facts.beach.name, SQUARE);
   readable(h, 'a pit stop with a beachhead');
 });
 
 test('a business without the step reads nothing about it', async () => {
   const { ask } = await atPitStop();
-  const about = ask.calls.filter(c => /beachhead|hanging fruit|wins one small group/i.test(c));
+  const about = ask.calls.filter(c => /beachhead|hanging fruit|one small group/i.test(c));
   assert.ok(about.length && about.every(c => /The steps the team can go through/.test(c) || /beachhead: /.test(c)), 'only the interview names it, in the list of steps there are');
 });
 
@@ -246,4 +284,5 @@ test('an answer that is written loosely is read as it was meant', async () => {
   assert.equal(loose.minutes, 120);
   assert.deepEqual(loose.groups.map(g => [g.name, g.size]), [[NURSES, 60], [HOUSES, 25]]);
   assert.deepEqual(loose.groups[0].signs.need, { is: 'yes', why: 'The kitchen is closed when they get their break.' });
+  assert.deepEqual([loose.groups[0].same, loose.only], ['A warm meal during a late shift', 'Dinner plans for people who have no time to think about them']);
 });

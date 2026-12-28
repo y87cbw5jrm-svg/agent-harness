@@ -327,12 +327,12 @@ function askCard(h, ui, x) {
   return html`<section class="card you"><h2>${v.title}</h2><p>${v.text}</p><h3>Who does this?</h3><p class="big">${yard.yes}.</p>
     ${skip ? html`<p><b>Start without asking?</b> The team then starts with “${sheet.beach.groups[0].name}”, because it thinks they hang lowest. Nobody asked them, so that is a guess.</p>${row(button('skip-made', 'Start with them', { id: m.id, kind: 'primary' }), button('never-mind', 'I’ll ask them first'))}`
       : [`change:${m.id}`, `drop:${m.id}`].includes(ui.asking) ? madeActions(ui, m, [])
-        : html`<p>Ask them one by one, where that is allowed, and never push. A no is a no, and that is worth knowing too.</p>${askGroups(ui, sheet)}
+        : html`${askGroups(ui, sheet)}
           ${row(button('asked', 'Save what they did', { id: m.id, kind: 'primary', pic: 'on' }), m.plugged ? askChange(m) : '', writeIt(m.step, 'Change it yourself'), button('ask', 'Start without asking', { id: `skip:${m.id}` }), button('ask', 'Go on without it', { id: `drop:${m.id}`, kind: 'link' }))}`}
     ${fold(ui, `sheet-${m.id}`, 'Everything about these groups', partsOf(h, ui, m))}</section>`;
 }
 
-/** Once a week the owner fills in how it goes with the group that is won first. */
+/** Once a week the owner fills in what they see the group do that is captured first. */
 function countCard(h, ui, x) {
   const v = todoView(h, x);
   return html`<section class="card you"><h2>${v.title}</h2><p>${v.text}</p>${countForm(h.made.get(x.id), currencyOf(h), true)}</section>`;
@@ -675,7 +675,7 @@ function madeFold(h, ui, id) {
     dropped: again, replaced: [copy], failed: [copy],
   }[m.status] || [];
   return html`<div id="at-${id}">${fold(ui, id, title, ui.asking === `write:${m.step}:${id}` ? writeForm(h, m.step, id) : html`${m.stop ? pastStop(h, ui, m) : partsOf(h, ui, m, askWorth(h, ui, m))}${servesText(m)}
-    ${m.note ? html`<p>You asked for a change: “${m.note}”</p>` : ''}${m.stale ? html`<p>Your plan has changed since. Ask for a change if this no longer fits it.</p>` : ''}${m.outgrown ? html`<p>${m.outgrown === 'group' ? 'The team wins another small group first now, so it makes this again.' : 'The business model has changed since, so the team makes this again.'}</p>` : ''}
+    ${m.note ? html`<p>You asked for a change: “${m.note}”</p>` : ''}${m.stale ? html`<p>Your plan has changed since. Ask for a change if this no longer fits it.</p>` : ''}${m.outgrown ? html`<p>${m.outgrown === 'group' ? 'The team captures another small group now, so it makes this again.' : 'The business model has changed since, so the team makes this again.'}</p>` : ''}
     ${actions.length ? madeActions(ui, m, actions) : ''}${m.meeting ? html`<p>${button('see', 'How the team decided on it', { tab: 'team', id: m.meeting, n: id, kind: 'link' })}</p>` : ''}`, { cls: 'card' })}</div>`;
 }
 

@@ -14,7 +14,7 @@ const having = async (steps, faults, now) => {
   h.workflow.use(OWNER, typeof steps === 'string' ? steps : { format: 'agent-harness/workflow@1', steps });
   return { h, ask };
 };
-/* The ready-made funnel from its second step on: finding out who to win first has tests of its own, in
+/* The ready-made funnel from its second step on: finding out whom to capture first has tests of its own, in
    beachhead-team.test.js. */
 const FUNNEL = ['funnel', 'understand', 'test', 'lookback', 'growth'];
 const last = (ask, marker) => ask.calls.filter(c => c.includes(marker)).at(-1);

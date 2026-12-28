@@ -1,7 +1,7 @@
-/* The example business in the version for feedback: a meal planner that nobody has, from its idea to the day it grows
-   by itself. The harness really runs it, in the page, so that every screen is the real one. Only what the agents say
-   is made up beforehand: a stand-in answers in the place of Claude. That costs nothing, and a business of weeks is
-   there in a second. Nothing of it is saved. */
+/* The example business in the version for feedback: a meal planner that nobody has, from its idea to the day nobody is
+   left who needs it and goes somewhere else. The harness really runs it, in the page, so that every screen is the
+   real one. Only what the agents say is made up beforehand: a stand-in answers in the place of Claude. That costs
+   nothing, and a business of months is there in a second. Nothing of it is saved. */
 import { Harness, OWNER } from '../../src/harness.js';
 import { MemoryStore } from '../../src/store-memory.js';
 import { agree, interviewTurn, run, shownToAll, startBusiness, takeApart, findIdeas, todo } from '../agents.js';
@@ -108,13 +108,27 @@ const yes = (h, kind) => { const x = first(h, kind); h.approvals.decide(OWNER, k
 const theyDid = h => h.made.asked(OWNER, first(h, 'ask').id, {
   0: { asked: 10, yes: 5, note: 'They want to see one week before they pay.' }, 1: { asked: 10, yes: 3, note: 'I had to ask at the desk first.' }, 2: { asked: 10, yes: 1 },
 });
-/* Of the first group of forty people so many pay, week after week: ten of them make it won. They try it for two weeks,
-   and then they pay every four. */
-const PAY = [0, 0, 2, 3, 5, 6, 7, 8, 8, 9], MONTH = 4, PRICE = 6;
-/** The owner fills in, as every week, how it goes with that group. */
+/* The first group of forty people, week after week: how many the owner asked, how many did it and how many pay. They
+   try it for two weeks, and then they pay every four. */
+const COUNTS = [[10, 5, 0], [14, 7, 0], [16, 8, 2], [18, 9, 3], [20, 10, 5], [22, 12, 7], [24, 14, 9], [27, 17, 12], [30, 21, 15], [34, 25, 20], [38, 30, 27]], MONTH = 4, PRICE = 6;
+/* What the owner sees them do from that week on: first it fits them, then new ones come by themselves, and then one
+   brings the next. After ten weeks everybody there who needs it comes to this business. */
+const SEES = { 2: { same: 'some' }, 3: { same: 'yes', back: 'some' }, 4: { back: 'yes', come: 'no' }, 5: { come: 'some' }, 7: { come: 'yes', tell: 'no' }, 8: { tell: 'some' }, 10: { tell: 'yes', whole: 'yes' } };
+const HALF = { same: 'yes', back: 'yes', come: 'some' }, ALL = { same: 'yes', back: 'yes', come: 'yes', tell: 'yes', whole: 'yes' };
+/** The owner fills in, as every week, what they see that group do. */
 function countAgain(h, week) {
-  const { id, group } = h.made.beachNow(), w = Math.min(week, PAY.length - 1), times = PAY.filter((n, i) => i <= w && (w - i) % MONTH === 0).reduce((a, n) => a + n, 0);
-  h.made.asked(OWNER, id, { [group.n]: { asked: 12 + 2 * w, yes: 6 + w, paid: PAY[w], in: times * PRICE, out: 2 * w } });
+  const { id, group } = h.made.beachNow(), [asked, yes, paid] = COUNTS[week], times = COUNTS.filter((_, i) => i <= week && (week - i) % MONTH === 0).reduce((a, [, , n]) => a + n, 0);
+  h.made.asked(OWNER, id, { [group.n]: { asked, yes, paid, in: times * PRICE, out: 2 * week, seen: SEES[week] || {} } });
+}
+/** And of the next ones, that go faster because one group tells the other: halfway, and when they are captured. */
+function sees(h, seen, asked, yes, paid) {
+  const { id, group } = h.made.beachNow();
+  h.made.asked(OWNER, id, { [group.n]: { asked, yes, paid, in: paid * PRICE, out: 12, seen } });
+}
+/** The days go by until so many are left, and the owner fills in each of them. each: what else happens on a day, by
+    its number. */
+async function live({ h, wait, left }, until, people, each = () => {}) {
+  for (let day = 0; left() > until + 0.5; day++) { wait(1); await fillIn(h, [localDay(h.now())], null, people(), day); each(day); }
 }
 
 /* Each point goes on from the one before it, or from the one it names. x: { h, ask, wait(days), left() }: left is how
@@ -144,9 +158,26 @@ const STORY = {
   },
   pitstop: async ({ h, ask }) => { shownToAll(h, 'exp-1'); await run(h, ask); },
   after: async ({ h, wait }) => { wait(1); h.made.decide(OWNER, first(h, 'pitstop').id, { what: 'change' }); },
-  /* More people come by themselves in the last three weeks: two whole ones, whatever day of the week it is today. */
-  growth: async ({ h, wait, left }) => {
-    for (let day = 0; left() > 0.5; day++) { wait(1); await fillIn(h, [localDay(h.now())], null, left() < 21 ? many : few, day); if (day % 7 === 6) countAgain(h, 4 + Math.floor(day / 7)); }
+  /* More people come by themselves in its last three weeks: two whole ones, whatever day of the week it is today. */
+  growth: async x => live(x, REST, () => (x.left() < REST + 21 ? many : few), day => { if (day % 7 === 6) countAgain(x.h, 4 + Math.floor(day / 7)); }),
+  /* The first group is captured, and then the ones next to it, one after the other, until nobody is left. */
+  captured: async x => { await live(x, REST - 3, () => many); countAgain(x.h, 10); },
+  next: async ({ h, ask }) => { await run(h, ask); },
+  only: async x => {
+    const { h, wait } = x;
+    wait(0.2); yes(h, 'made');
+    await live(x, 40, () => many);
+    h.made.asked(OWNER, first(h, 'ask').id, { 0: { asked: 10, yes: 7, note: 'The parents at the other school told me.' }, 1: { asked: 10, yes: 4 } });
+    await live(x, 28, () => many);
+    sees(h, HALF, 60, 45, 34);
+    await live(x, 16, () => many);
+    sees(h, ALL, 150, 128, 112);
+    h.made.pick(OWNER, h.made.beachNow().id, 1);
+    await live(x, 8, () => many);
+    sees(h, HALF, 18, 14, 11);
+    await live(x, 0, () => many);
+    sees(h, ALL, 28, 25, 24);
+    h.made.alone(OWNER, h.made.beachNow().id);
   },
   /* A week after the owner decided how to go on, the first group is to be counted again: beside the story too. */
   counting: { from: 'after', then: async ({ h, wait }) => { wait(7); } },
@@ -154,8 +185,8 @@ const STORY = {
   guest: { from: 'asking', then: async ({ h, ask, wait }) => { wait(3); theyDid(h); addOutside(h, { name: 'Max', how: 'hand', app: 'ChatGPT' }); await run(h, ask); } },
 };
 export const POINTS = Object.keys(STORY);
-/* How many days ago the story began. */
-const LONG = 75;
+/* How many days ago the story began, and how many are left once it grows. */
+const LONG = 121, REST = 46;
 
 export class Example {
   constructor({ today = new Date(), ask = answers() } = {}) {

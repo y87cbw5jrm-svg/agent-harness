@@ -53,6 +53,8 @@ const learns = (h, of, { title = 'Nobody has to decide', facts = FACTS, ...more 
   const parts = h.workflow.known('apart').parts.map((name, i) => ({ name, text: Object.values(BOX_PARTS)[i] }));
   return h.made.use(OWNER, makes(h, 'apart', { title, parts, apart: apart({ facts, ...more }) }).id);
 };
+/** Everything the owner can see in a group, once it is captured completely. */
+const ALL = { same: 'yes', back: 'yes', come: 'yes', tell: 'yes', whole: 'yes' };
 /** The team finds small groups, the owner asks people in them, and one of them comes first. did: what people did, by
     group: [asked, first step, paid, came in, went out]. */
 const did = counts => Object.fromEntries(counts.map(([asked, yes, paid = 0, got, out], n) => [n, { asked, yes, paid, ...(got === undefined ? {} : { in: got, out }) }]));
@@ -250,20 +252,28 @@ export const CASES = {
     h.tick();
     return h;
   },
-  /* the team starts with the group that is easiest to win: more and more of them pay while a test runs that needs more
-     people than there are in it */
+  /* the team starts with the group that is easiest to capture: it fits them, and now it has to grow, while a test runs
+     that needs more people than there are in it */
   fruit: lang => builds(lang, null, h => {
     h.workflow.use(OWNER, 'beachhead-first');
     const id = finds(h, [[10, 4, 1], [10, 3], [10, 1]]);
-    h.made.asked(OWNER, id, { 0: { asked: 20, yes: 9, paid: 6, in: 36, out: 11 } });
+    h.made.asked(OWNER, id, { 0: { asked: 20, yes: 9, paid: 6, in: 36, out: 11, seen: { same: 'yes', back: 'yes', come: 'some' } } });
   }),
-  /* the first group is won and the team is on to the next, which costs more than it brings in */
+  /* the first group is captured completely and the team is on to the next, which costs more than it brings in */
   rings: lang => builds(lang, null, h => {
     h.workflow.use(OWNER, 'beachhead-first');
     const id = finds(h, [[10, 4, 1], [10, 3], [10, 1]]);
-    h.made.asked(OWNER, id, { 0: { asked: 25, yes: 14, paid: 12, in: 72, out: 20 } });
+    h.made.asked(OWNER, id, { 0: { asked: 25, yes: 14, paid: 12, in: 72, out: 20, seen: ALL } });
     const next = h.made.use(OWNER, makes(h, 'beachhead', { beach: after() }).id);
-    h.made.asked(OWNER, next.id, { 0: { asked: 10, yes: 2 }, 1: { asked: 10, yes: 5, paid: 2, in: 12, out: 30 } });
+    h.made.asked(OWNER, next.id, { 0: { asked: 10, yes: 2 }, 1: { asked: 10, yes: 5, paid: 1 } });
+    h.made.asked(OWNER, next.id, { 1: { asked: 10, yes: 5, paid: 2, in: 12, out: 30, seen: { same: 'yes' } } });
+  }),
+  /* the last group is captured completely, and the owner says that nobody is left */
+  onlyone: lang => builds(lang, null, h => {
+    h.workflow.use(OWNER, 'beachhead-first');
+    const id = finds(h, [[10, 4, 1], [10, 3], [10, 1]]);
+    h.made.asked(OWNER, id, { 0: { asked: 25, yes: 14, paid: 12, in: 72, out: 20, seen: ALL } });
+    h.made.alone(OWNER, id, true);
   }),
   /* only the groups, without a test or anything customers see; a week later nobody counted again */
   alone1: lang => {

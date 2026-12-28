@@ -25,7 +25,7 @@ export const STAGES = [
   stage('free', 'make', 'leverage', 'The idea at no cost', 'Would you say yes to this? What should it tell you first?', 'views.js: todayView · map.js: sheetCard', { point: 'free' }),
   stage('try', 'make', 'eye', 'Trying it once', 'Do you know what to do and what to measure?', 'views.js: todayView · map.js: sheetCard', { point: 'trying' }),
   stage('model', 'make', 'model', 'The business model', 'Do you understand how the business earns, and what is still a guess?', 'views.js: todayView · model.js: modelView', { point: 'model' }),
-  stage('groups', 'make', 'beachhead', 'Lowest hanging fruit', 'Do you see why this group comes first, and would you go and ask them?', 'views.js: todayView · beachhead.js: groupsView, branch', { point: 'groups' }),
+  stage('groups', 'make', 'beachhead', 'Lowest hanging fruit', 'Do you see what everybody in a group needs, and would you go and ask them?', 'views.js: todayView · beachhead.js: groupsView, branch', { point: 'groups' }),
   stage('asking', 'make', 'people', 'Asking a few people', 'Is it clear what to say to people, and what to fill in afterwards?', 'views.js: askCard · beachhead.js: askGroups, decidedView', { point: 'asking' }),
   stage('guest', 'make', 'pass', 'An outside agent', 'Is it easy to pass on a question to an agent in another app?', 'views.js: todayView · agents.js: questionFor', { point: 'guest' }),
   stage('made', 'make', 'offer', 'What the team made', 'Can you judge what the team made here, and say what should be different?', 'views.js: todayView', { point: 'made' }),
@@ -37,11 +37,14 @@ export const STAGES = [
   stage('result', 'test', 'win', 'The result', 'Do you believe this result, and do you know what to do with it?', 'views.js: todayView · words.js: todoView', { point: 'result' }),
   stage('pitstop', 'test', 'pitstop', 'The pit stop', 'Do you have what you need to go on, change the plan or stop?', 'views.js: todayView', { point: 'pitstop' }),
   stage('plan', 'after', 'plan', 'The plan, later on', 'Do you see what is settled by now, and what is still a guess?', 'views.js: planTab, planBody · words.js: planView', { point: 'after', tab: 'plan' }),
-  stage('beach', 'after', 'flag', 'Your beachhead', 'Is this easy to fill in every week, and do you see how far this group is?', 'views.js: countCard · beachhead.js: beachCard, countForm, ringsPicture', { point: 'counting' }),
+  stage('beach', 'after', 'flag', 'Your beachhead', 'Is this easy to fill in every week, and do you see what comes first in this group now?', 'views.js: countCard · beachhead.js: beachCard, countForm, courseView', { point: 'counting' }),
   stage('growth', 'after', 'grow', 'Growth', 'Do you see where it grows, and what the team does with that?', 'words.js: growthViews · views.js: todayView', { point: 'growth' }),
-  stage('team', 'after', 'team', 'The team', 'Do you see who they are, how they decide and what they may do alone?', 'views.js: teamView', { point: 'growth', tab: 'team' }),
-  stage('docs', 'after', 'doc', 'The documents', 'Would you know which document you need?', 'documents.js: docsView', { point: 'growth', open: 'docs' }),
-  stage('doc', 'after', 'doc', 'One document', 'Would you give this document to somebody else as it is?', 'documents.js: docsView · ../src/documents.js: Documents', { point: 'growth', open: 'doc' }),
+  stage('won', 'after', 'check', 'A captured group', 'Do you agree that this group is yours by now, completely? What would you want to see first?', 'beachhead.js: beachCard, ringsPicture', { point: 'captured' }),
+  stage('next', 'after', 'beachhead', 'The next group', 'Is it clear who comes after the first group, and why?', 'views.js: todayView · beachhead.js: groupsView, branch', { point: 'next' }),
+  stage('only', 'after', 'crown', 'The only one', 'Do you see how you got here, group by group, and what is left to do?', 'beachhead.js: beachCard, ringsPicture', { point: 'only' }),
+  stage('team', 'after', 'team', 'The team', 'Do you see who they are, how they decide and what they may do alone?', 'views.js: teamView', { point: 'only', tab: 'team' }),
+  stage('docs', 'after', 'doc', 'The documents', 'Would you know which document you need?', 'documents.js: docsView', { point: 'only', open: 'docs' }),
+  stage('doc', 'after', 'doc', 'One document', 'Would you give this document to somebody else as it is?', 'documents.js: docsView · ../src/documents.js: Documents', { point: 'only', open: 'doc' }),
 ];
 
 /* What a business of your own can also show. The example doesn't stop there. */
@@ -61,16 +64,23 @@ const WAITS = {
   stuck: 'trouble', blocked: 'trouble', stopped: 'trouble', paused: 'trouble',
 };
 
+/* What happened last, when that is what the first tab is about: a group is captured, or nobody is left. */
+const NEWS = { 'made.won': 'won', 'made.alone': 'only' };
+
 /** The first tab: the stage of what is on top there. */
 function todayStage(h, ui) {
   if (ui.busy && ui.busy.kind === 'run') return 'working';
   const waits = forOwner(h), x = waits.find(w => w.asks) || waits[0], next = nextStep(h).kind;
-  if (growthViews(h).length && !waits.some(w => w.asks)) return 'growth';
+  if (!waits.some(w => w.asks)) {
+    const [last] = h.store.events({ limit: 1 }), news = last && NEWS[last.type];
+    if (news) return news;
+    if (growthViews(h).length) return 'growth';
+  }
   if (next !== 'wait' && !(x && x.asks)) return 'go';
   if (!x) return 'rest';
   if (x.kind !== 'made') return WAITS[x.kind] || 'rest';
   const m = h.made.get(x.id);
-  return m.apart ? 'taken' : m.model ? 'model' : m.beach ? 'groups' : m.sheet ? 'free' : 'made';
+  return m.apart ? 'taken' : m.model ? 'model' : m.beach ? (h.made.rings().some(r => r.state === 'won') ? 'next' : 'groups') : m.sheet ? 'free' : 'made';
 }
 
 /** The stage of what is on the screen now. h: the business that is open, or null; open: the window that lies over the

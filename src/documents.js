@@ -19,7 +19,7 @@ import { PIT_STOP } from './pitstop.js';
 import { speaker, cap, guessLanguage, localDay } from './plain.js';
 import { SHARE } from './model.js';
 import { USE, pagesOf, partsOf } from './apart.js';
-import { say, table } from './paper.js';
+import { quoted, say, table } from './paper.js';
 import { need, clean, list, OWNER, SYSTEM, TEAM } from './util.js';
 
 const HOUR = 3600000, DAY = 24 * HOUR;
@@ -388,18 +388,20 @@ export class Documents {
   }
 
   /** The small groups the team laid side by side, as it saw them before anybody was asked: what counts, and of each
-      group who they are, what makes them easy to win or not, what the owner says to them, and who is next to them.
+      group who they are, what makes them easy to capture or not, what the owner says to them, and who is next to them.
       What they did when they were asked stands with what the document is about, as it was known when it was made. */
-  groups({ measure: { yes, ask, least }, groups }, s) {
+  groups({ measure: { yes, ask, least }, groups, only }, s) {
     const { t } = s, bare = text => text.replace(/[.!?]$/, '');
     return [
       ...part(t('What counts', 'Wat telt'), say(yes, t(`The owner asks ${s.num(ask)} people of each group, and at least ${s.num(least)} of them have to do it`, `De opdrachtgever vraagt ${s.num(ask)} mensen uit elke groep, en minstens ${s.num(least)} van hen moeten het doen`))),
       ...groups.flatMap(g => part(g.name,
         say(g.who, g.size === null ? '' : `${s.some(g.size, 'There is one of them|There are about # of them', 'Er is er één|Het zijn er ongeveer #')}${g.source ? ` (${bare(g.source)})` : ''}`),
+        g.same && `${t('What they all need', 'Wat ze allemaal nodig hebben')}: ${g.same}`,
         Object.entries(g.signs).map(([id, x]) => `${signName(id, s.lang)}: ${markName(x.is, s.lang).toLowerCase()}${x.why ? `. ${bare(x.why)}` : ''}`).join('\n'),
         g.better && `${t('What makes it clearly better for them', 'Wat het duidelijk beter voor hen maakt')}: ${g.better}`,
         g.say && `${t('What the owner says to them', 'Wat de opdrachtgever tegen hen zegt')}: “${bare(g.say)}”`,
         g.next.length ? `${t('Who comes after them', 'Wie er na hen komen')}: ${g.next.map(x => (x.why ? `${x.name} (${bare(x.why)})` : x.name)).join('; ')}` : '')),
+      ...(only ? part(t('Where it goes', 'Waar het naartoe gaat'), t(`Group by group, until this business is the only one in ${quoted(only)}`, `Groep voor groep, tot dit bedrijf het enige is in ${quoted(only)}`)) : []),
     ];
   }
 

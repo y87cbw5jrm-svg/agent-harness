@@ -60,7 +60,7 @@ describe('the walk past every stage', { concurrency: 3, skip: noBrowser }, () =>
   it('goes from the start page to the last document, and says at each stage where you are', () => using(undefined, OK, async app => {
     const { page, problems, text, wait, stored } = app;
     await opened(app);
-    assert.match(flat(await text('#fb-home')), /^Say what has to change This version of the app is for your feedback\. .* See every stage All stages 30 stages to look at$/);
+    assert.match(flat(await text('#fb-home')), /^Say what has to change This version of the app is for your feedback\. .* See every stage All stages 33 stages to look at$/);
     await page.click('#b-fb-walk');
     for (const [i, s] of STAGES.entries()) {
       await here(app, s.id);
@@ -86,14 +86,15 @@ describe('the walk past every stage', { concurrency: 3, skip: noBrowser }, () =>
     const { page, text, wait } = app;
     await opened(app, 'agree');
     await wait('#b-agree');
-    for (const [id, sel, says] of [['steps', '#editor', /Take a business apart/], ['pieces', '#apart', /Boxful, taken apart/], ['approve', '#panel', /Start “A guided first week”\?/], ['guest', '#panel', /A question for Max/], ['result', '#panel', /Show everyone version B/], ['groups', '#panel', /Start at one school gate.*Parents on one school square.*I’ll ask them/], ['asking', '#panel', /Ask a few people.*Save what they did/], ['beach', '#panel', /How many of them pay now\?.*Your beachhead.*Parents on one school square.*3 of 10 pay/], ['pitstop', '#panel', /The team advises you to change the plan.*In “Parents on one school square”, 3 people pay/], ['growth', '#panel', /More people come straight to you/], ['doc', '#docs', /Weekly meal planner.*Version 2/]]) {
+    for (const [id, sel, says] of [['steps', '#editor', /Take a business apart/], ['pieces', '#apart', /Boxful, taken apart/], ['approve', '#panel', /Start “A guided first week”\?/], ['guest', '#panel', /A question for Max/], ['result', '#panel', /Show everyone version B/], ['groups', '#panel', /Start at one school gate.*Parents on one school square.*I’ll ask them/], ['asking', '#panel', /Ask a few people.*Save what they did/], ['beach', '#panel', /What do you see them do now\?.*Your beachhead.*Parents on one school square.*They don’t all come back by themselves yet/], ['won', '#panel', /You captured your beachhead.*Parents on one school square.*This group is yours, completely/], ['next', '#panel', /Which small group comes next\?.*Parents of the other schools in town/], ['only', '#panel', /Your monopoly\s+Captured\s+Parents on one school square\s+Captured\s+Parents of the other schools in town\s+Captured\s+Bakers who start at four\s+You are the only one in dinner plans for people who have no time to think about them/], ['pitstop', '#panel', /The team advises you to change the plan.*In “Parents on one school square”, 3 people pay/], ['growth', '#panel', /More people come straight to you/], ['doc', '#docs', /Weekly meal planner.*Version 2/]]) {
       await page.goto(`${app.url}#stage-${id}`);
       await here(app, id);
       assert.match(flat(await text(sel)), says, id);
-      const own = { growth: 'More people come straight to you', beach: 'How many of them pay now?' }[id];
+      const own = { growth: 'More people come straight to you', beach: 'What do you see them do now?', won: 'You captured your beachhead', only: 'Your monopoly' }[id];
       if (!own) continue;
-      const card = await page.locator('#panel .card', { hasText: own }).boundingBox(), bar = await page.locator('#fb-bar').boundingBox();
-      assert.ok(card.y > 0 && card.y + card.height < bar.y, `“${own}” is on the screen`);
+      /* All of the card is on the screen, or its top when it doesn't fit. */
+      const card = await page.locator('#panel .card', { hasText: own }).first().boundingBox(), bar = await page.locator('#fb-bar').boundingBox(), top = await page.locator('#fb-strip').boundingBox();
+      assert.ok(card.y >= Math.max(0, top.y + top.height) && (card.y + card.height < bar.y || card.y < bar.y / 3), `“${own}” is on the screen: ${JSON.stringify([card, bar, top])}`);
     }
   }));
 
@@ -381,7 +382,7 @@ describe('a business of your own in the version for feedback', { concurrency: 3,
     const screen = flat(await text('#panel')), flag = await page.evaluate(() => localStorage.getItem('agent-harness-has-business')), before = saved();
     await page.goto(`${app.url}#stage-growth`);
     await here(app, 'growth');
-    await page.click('#b-fb-on'); await here(app, 'team');
+    await page.click('#b-fb-on'); await here(app, 'won');
     /* Meanwhile something changes in the database, from another device: that waits. */
     await page.evaluate(() => window.__changed());
     await page.click('#back');

@@ -11,12 +11,13 @@ import { PIT_STOP } from './pitstop.js';
 import { low, savesOf } from './leverage.js';
 import { MODEL, standing, sumsOf } from './model.js';
 import { APART, hostOf } from './apart.js';
-import { BEACH } from './beachhead.js';
-import { KINDS, PHASES, askedName, oftenWord, shapeName, shortPart, stageAsk, stageName, stepWords, subjectWords, whenMade } from './document-words.js';
+import { BEACH, wonBefore } from './beachhead.js';
+import { KINDS, PHASES, askedName, courseWords, oftenWord, shapeName, shortPart, stageAsk, stageName, stepWords, subjectWords, whenMade } from './document-words.js';
 import { cap, addDays, localDay } from './plain.js';
 import { OWNER } from './util.js';
 
 const DAY = 86400000;
+const CAPTURED = ['won', 'only'];
 const sum = list => list.reduce((t, x) => t + x, 0);
 const iso = t => new Date(t).toISOString();
 /** In the middle of a sentence: the first letter small, but not of a name or an abbreviation. */
@@ -114,46 +115,56 @@ export class Facts {
     return m && m.usedAt <= at ? m : null;
   }
 
-  /** The group to win first, as made.js keeps it (beachKept), if there was one already at that moment, or null. */
+  /** The group to capture first, as made.js keeps it (beachKept), if there was one already at that moment, or null. */
   firstAt(at) {
     const m = this.h.made.beach();
     return m && m.focus.at <= at ? this.h.made.beachKept() : null;
   }
 
-  /** What that group is called in a document: once a group is won, the next one isn't the first any more. */
-  firstName(b) { return b.won > (b.stage === 'won' ? 1 : 0) ? this.t('The group to win now', 'De groep om nu te winnen') : this.t('The group to win first', 'De groep om eerst te winnen'); }
+  /** What that group is called in a document: once a group is captured, the next one isn't the first any more. */
+  firstName(b) { return wonBefore(b) ? this.t('The group to capture now', 'De groep om nu te veroveren') : this.t('The group to capture first', 'De groep om eerst te veroveren'); }
 
-  /** How far that group is: how many of them pay, and how many it takes. */
+  /** How many of that group pay. need: how many it took, in what a pit stop kept before December 2026. */
   far({ need, paid }) {
     const { t, s } = this;
-    return `${paid ? s.some(paid, 'One of them pays|# of them pay', 'Eén van hen betaalt|# van hen betalen') : t('Nobody pays yet', 'Nog niemand betaalt')}${need === null || paid >= need ? '' : t(`, and it takes ${s.num(need)} to win this group`, `, en met ${s.num(need)} is deze groep gewonnen`)}`;
+    return `${paid ? s.some(paid, 'One of them pays|# of them pay', 'Eén van hen betaalt|# van hen betalen') : t('Nobody pays yet', 'Nog niemand betaalt')}${need == null || paid >= need ? '' : t(`, and it takes ${s.num(need)} to win this group`, `, en met ${s.num(need)} is deze groep gewonnen`)}`;
   }
 
-  /** The group to win first, as a row of facts: who they are, what they did when they were asked, how far it is, what
-      it earned and what the numbers say. b: as firstAt gives it, or as a pit stop kept it. */
+  /** What has happened in that group already, on the way to all of it, as words to put between commas. */
+  there(b) { return this.s.and((b.course || []).filter(x => x.is === 'yes').map(x => low(courseWords(x.id, this.s.lang)).replace(/, (?:and|en) .*$/, ''))); }
+
+  /** The group to capture first, as a row of facts: who they are and what they all need, what they did when they were
+      asked, how many pay, what it earned, what has happened there and what comes first now, and where it goes. b: as
+      firstAt gives it, or as a pit stop kept it. */
   firstGroup(b) {
     if (!b) return [];
-    const { t, s } = this, { asked, yes } = b.counts, before = b.won - (b.stage === 'won' ? 1 : 0), { profit } = b;
+    const { t, s } = this, { asked, yes } = b.counts, before = wonBefore(b), { profit } = b, there = CAPTURED.includes(b.stage) ? '' : this.there(b);
     return [[this.firstName(b), [
       `${quoted(b.name)}${b.size === null ? '' : `, ${s.some(b.size, 'one person|about # people', 'één persoon|ongeveer # mensen')}`}`,
+      b.same ? t(`They all need this: ${quoted(b.same)}`, `Dit hebben ze allemaal nodig: ${quoted(b.same)}`) : '',
       asked ? t(`${s.num(yes)} of the ${s.num(asked)} who were asked took the small first step`, `${s.num(yes)} van de ${s.num(asked)} die gevraagd werden, ${yes === 1 ? 'zette' : 'zetten'} de kleine eerste stap`) : t('Nobody was asked yet', 'Er is nog niemand gevraagd'),
       this.far(b),
       profit === null ? (b.paid ? t('Nobody filled in yet what came in and what went out', 'Niemand vulde nog in wat er binnenkwam en wat eruit ging') : '')
         : profit > 0 ? t(`It made a profit of ${s.money(profit)} so far`, `Het leverde tot nu toe ${s.money(profit)} winst op`)
           : profit < 0 ? t(`It cost ${s.money(-profit)} more than it brought in`, `Het kostte ${s.money(-profit)} meer dan het opbracht`) : t('It earned nothing so far', 'Het leverde nog niets op'),
-      ['first', 'costs'].includes(b.stage) ? '' : stageName(b.stage, s.lang),
-      before ? s.some(before, 'One group was won before this one|# groups were won before this one', 'Eén groep is hiervoor al gewonnen|# groepen zijn hiervoor al gewonnen') : '',
+      there ? t(`By now ${there}`, `Tot nu toe geldt: ${there}`) : '',
+      ['first', 'costs'].includes(b.stage) || (b.stage === 'only' && b.only) ? '' : stageName(b.stage, s.lang, b.unseen),
+      before ? s.some(before, 'One group was captured before this one|# groups were captured before this one', 'Eén groep is hiervoor al veroverd|# groepen zijn hiervoor al veroverd') : '',
+      !b.only ? '' : b.stage === 'only' ? t(`Nobody is left: this business is the only one in ${quoted(b.only)}`, `Er is niemand meer over: dit bedrijf is het enige in ${quoted(b.only)}`)
+        : t(`Where it goes: group by group, until this business is the only one in ${quoted(b.only)}`, `Waar het naartoe gaat: groep voor groep, tot dit bedrijf het enige is in ${quoted(b.only)}`),
     ].filter(Boolean).join('\n')]];
   }
 
-  /** Whether it goes the right way with that group. */
-  goesWell({ stage }) { return ['won', 'on'].includes(stage); }
+  /** Whether it goes the right way with that group: it is captured, or it fits them and now it has to grow. */
+  goesWell({ stage }) { return [...CAPTURED, 'come', 'tell', 'whole', 'on'].includes(stage); }
 
   /** How it goes with that group, in a sentence or two. */
   groupText(b) {
-    const { t } = this, says = stageName(b.stage, this.s.lang);
-    return b.stage === 'won' ? t(`The group ${quoted(b.name)} is won.`, `De groep ${quoted(b.name)} is gewonnen.`)
-      : t(`The group ${quoted(b.name)} isn’t won yet. ${says}.`, `De groep ${quoted(b.name)} is nog niet gewonnen. ${says}.`);
+    const { t } = this, says = stageName(b.stage, this.s.lang, b.unseen), name = quoted(b.name);
+    return b.stage === 'only' ? t(`The group ${name} is captured completely, and nobody is left. This business is the only one.`, `De groep ${name} is helemaal veroverd, en er is niemand meer over. Dit bedrijf is het enige.`)
+      : b.stage === 'won' ? t(`The group ${name} is captured completely.`, `De groep ${name} is helemaal veroverd.`)
+        : ['come', 'tell', 'whole'].includes(b.stage) ? t(`It fits the group ${name}: they all need the same, they pay, and they come back by themselves. ${says}.`, `Het past bij de groep ${name}: ze hebben allemaal hetzelfde nodig, ze betalen, en ze komen uit zichzelf terug. ${says}.`)
+          : t(`The group ${name} isn’t captured yet. ${says}.`, `De groep ${name} is nog niet veroverd. ${says}.`);
   }
 
   /** What to do about it, as a recommendation. when: by when. */
@@ -273,10 +284,10 @@ export class Facts {
       ...risksOf(doc).map(r => [r.risk, r.measure || t('The team watches for it. The owner decides when it happens.', 'Het team let erop. De opdrachtgever beslist als het gebeurt.')]),
       guesses.length ? [t(`People may not really want this: ${s.and(guesses.map(w => quoted(w.text)))}`, `Mensen willen dit misschien niet echt: ${s.and(guesses.map(w => quoted(w.text)))}`),
         tests ? t('Ask a few customers first. The first test shows it with real people, before more is built.', 'Vraag het eerst aan een paar klanten. De eerste test laat het bij echte mensen zien, voordat er meer gebouwd wordt.') : t('Ask a few customers before more is made.', 'Vraag het aan een paar klanten voordat er meer gemaakt wordt.')] : null,
-      first ? [t('The group the business starts with doesn’t really need it', 'De groep waar het bedrijf mee begint, heeft het niet echt nodig'),
-        t('The owner first asks a few people of more than one group to take a small step, for nothing. What they do decides which group comes first.', 'De opdrachtgever vraagt eerst een paar mensen uit meer dan één groep om een kleine stap te zetten, zonder kosten. Wat zij doen, bepaalt welke groep het eerst komt.')] : null,
+      first ? [t('The people the business starts with don’t really need it, or don’t all need the same', 'De mensen waar het bedrijf mee begint, hebben het niet echt nodig, of niet allemaal hetzelfde'),
+        t('The owner first asks a few people of more than one group to take a small step, for nothing. What they do decides which group comes first. That group gets smaller until everybody in it needs the same.', 'De opdrachtgever vraagt eerst een paar mensen uit meer dan één groep om een kleine stap te zetten, zonder kosten. Wat zij doen, bepaalt welke groep het eerst komt. Die groep wordt kleiner tot iedereen erin hetzelfde nodig heeft.')] : null,
       first ? [t('The business goes on to the next group too early', 'Het bedrijf gaat te vroeg door naar de volgende groep'),
-        t('A group is won when a quarter of it pays and it earns money. Until then the other groups wait.', 'Een groep is gewonnen als een kwart ervan betaalt en het geld oplevert. Tot dat moment wachten de andere groepen.')] : null,
+        t('A group is captured when its people pay and come back, new ones come by themselves, and nobody there goes elsewhere. Until then the other groups wait.', 'Een groep is veroverd als de mensen betalen en terugkomen, nieuwe mensen uit zichzelf komen, en niemand er nog ergens anders heen gaat. Tot dat moment wachten de andere groepen.')] : null,
       limit === 0 ? [t('Too few people come by, because nothing is spent on advertising', 'Er komen te weinig mensen langs, omdat er niets aan reclame wordt uitgegeven'), t('Go where these people are already. The progress report shows every week how many came.', 'Ga naar waar deze mensen al zijn. Het voortgangsrapport laat elke week zien hoeveel er kwamen.')]
         : limit ? [t('More money goes out than comes in', 'Er gaat meer geld uit dan er binnenkomt'), t(`The team can’t go over ${s.money(limit)} a day. Every report shows what came in and what went out.`, `Het team kan niet boven ${s.money(limit)} per dag uitkomen. Elk rapport laat zien wat er binnenkwam en wat eruit ging.`)] : null,
       tests ? [t('A test ends without an answer, because too few people came by', 'Een test eindigt zonder antwoord, omdat er te weinig mensen langskwamen'), t('The design report says beforehand how many people are needed. Without enough people nobody wins, and everything stays as it was.', 'Het ontwerprapport zegt vooraf hoeveel mensen er nodig zijn. Zonder genoeg mensen wint er niemand, en blijft alles zoals het was.')] : null,
@@ -296,7 +307,7 @@ export class Facts {
   often(x, tests) {
     const { t } = this;
     if (x.type === 'growth') return t('All the time', 'Doorlopend');
-    if (x.id === BEACH) return t('Again once a group is won', 'Opnieuw zodra een groep gewonnen is');
+    if (x.id === BEACH) return t('Again once a group is captured', 'Opnieuw zodra een groep veroverd is');
     if (x.type !== 'make') return tests ? t('In every round', 'In elke ronde') : t('Once', 'Eén keer');
     return { once: t('Once', 'Eén keer'), round: t('After every test', 'Na elke test'), week: t('Every week', 'Elke week') }[x.repeat] || t('Once', 'Eén keer');
   }

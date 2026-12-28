@@ -87,11 +87,25 @@ describe('the example', () => {
         assert.equal(stageNow(h, ui, open), s.id, when);
         for (const x of todo(h)) assert.ok(todoView(h, x), when);
       }
-      const end = await opened(story, stageBy('growth'));
+      assert.equal(growthViews(await opened(story, stageBy('growth'))).length, 1, `one thing grows, on ${today.toDateString()}`);
+      const end = await opened(story, STAGES.at(-1));
       assert.equal(localDay(end.now()), localDay(today.toISOString()), 'the story ends today');
-      assert.equal(growthViews(end).length, 1, `one thing grows, on ${today.toDateString()}`);
       assert.match(profitText(end), /€/, 'and it earns something');
     }));
+  });
+
+  it('goes the whole way: it fits one small group, it grows there, that group is captured, and then the next, until nobody is left', async () => {
+    const story = new Example({ ask: answers() }), at = async id => (await opened(story, stageBy(id))).made;
+    const stands = async id => { const made = await at(id), x = made.beachNow(); return [x.stage, x.course.filter(c => c.is === 'yes').map(c => c.id).join(' '), made.rings().filter(r => r.state === 'won').length]; };
+    assert.deepEqual(await stands('running'), ['same', 'pay', 0], 'some of them need something else');
+    assert.deepEqual(await stands('beach'), ['back', 'same pay', 0]);
+    assert.deepEqual(await stands('growth'), ['tell', 'same pay back come', 0], 'new ones come by themselves');
+    assert.deepEqual(await stands('won'), ['won', 'same pay back come tell whole', 1]);
+    assert.equal((await at('next')).latest('beachhead').status, 'waiting', 'who comes next waits for a yes');
+    assert.deepEqual(await stands('only'), ['only', 'same pay back come tell whole', 3], 'group by group');
+    /* Each week as many people or more, and never more than there are. */
+    const { group } = (await at('won')).beachNow();
+    assert.ok(group.counts.asked <= group.size && group.counts.paid <= group.counts.yes);
   });
 
   it('gives a business of its own every time, so that trying something out changes nothing at the next stage', async () => {

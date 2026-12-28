@@ -35,7 +35,7 @@
    - wordy: names and sentences as long as a real model tends to write them.
    - wait: the days before it is clear whether someone pays, in every test design. */
 import { apart, BOX_PARTS, FACTS, PAGES, REBUILT } from './boxful.js';
-import { HOUSES, NURSES, SQUARE, after, beach, group, others } from './groups.js';
+import { HOUSES, NURSES, ONLY, SQUARE, after, beach, group, others } from './groups.js';
 
 const text = input => (Array.isArray(input) ? input.map(t => t.content).join('\n\n') : String(input));
 
@@ -159,7 +159,7 @@ const PARTS = {
   'How we see that it works': 'More people who come by themselves next week than this week.',
   'Why this group first': 'They think about dinner at the same gate every day, and each of them decides for a whole family. When it helps ten of them, the others see it.',
   'How you ask them, for nothing': 'Stand at the gate on three days between three and half past, and ask one parent at a time. Do the same with the other groups, where somebody lets you in.',
-  'How the team wins the whole group': 'Make the first ten plans by hand, every Sunday. Ask on Thursday what they cooked, and make the next plan better with that.',
+  'How the team captures the whole group': 'Make the first ten plans by hand, every Sunday. Ask on Thursday what they cooked, and make the next plan better with that.',
   'Where it goes from there': 'From this school to the others in town, because the children know each other from sports. Then to the towns around it.',
   'What waits until then': 'An app, advertising, and every other kind of family. The page speaks to these people and to nobody else.',
   'What we expected': 'That a guided first week would get more people to pay.',
@@ -275,12 +275,12 @@ function pieces(t, side, { all = false } = {}) {
 const line = ({ is, why }) => `${is[0].toUpperCase()}${is.slice(1)}: ${why}`;
 const loosely = ({ signs, size, next, ...g }, i) => ({ ...g, size: `about ${size}`, signs: i ? Object.entries(signs).map(([sign, s]) => ({ sign, ...s })) : Object.fromEntries(Object.entries(signs).map(([k, s]) => [k, line(s)])), next: next.length > 1 ? next : next[0].name });
 const FOUND = {
-  here: ['Start at one school gate', () => beach({ groups: [HOUSES, SQUARE, NURSES].map(name => group(name)) })],
-  makes: ['A warm meal on a late shift', () => ({ measure: { yes: 'Leave an address and pick a day to start.', ask: 'about 10', least: '3 of the 10' }, minutes: '120 minutes', groups: [NURSES, HOUSES].map((name, i) => loosely(group(name), i)) })],
-  place: ['One house, and then the street', () => beach({ groups: [group(HOUSES), group(SQUARE)] })],
+  known: ['Start at one school gate', () => beach({ groups: [HOUSES, SQUARE, NURSES].map(name => group(name)) })],
+  here: ['A warm meal on a late shift', () => ({ measure: { yes: 'Leave an address and pick a day to start.', ask: 'about 10', least: '3 of the 10' }, minutes: '120 minutes', only: `${ONLY}.`, groups: [NURSES, HOUSES].map((name, i) => loosely(group(name), i)) })],
+  makes: ['One house, and then the street', () => beach({ groups: [group(HOUSES), group(SQUARE)] })],
 };
 function found(t, big) {
-  const where = /Where you start looking: “([^”]+)”/.exec(t)[1], side = { 'Who comes already': 'here', 'Who makes do': 'makes' }[where] || 'place';
+  const where = /Where you start looking: “([^”]+)”/.exec(t)[1], side = { 'Who you know already': 'known', 'Who comes already': 'here' }[where] || 'makes';
   if (t.includes('Now find who comes next')) return { title: 'The other schools in town', beach: after() };
   if (t.includes('and no group hangs low, so find others')) return { title: 'Where people eat late', beach: others() };
   const [title, groups] = FOUND[side], b = groups();

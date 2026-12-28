@@ -461,7 +461,7 @@ export class Writer extends Facts {
   progress({ exp, week, since }) {
     const { t, s } = this;
     const rows = exp ? [this.timeRow(exp), this.moneyRow(exp), this.qualityRow(exp), this.numbersRow(exp), this.tasksRow(exp)] : [this.weekRow(week, since), this.moneyRow(null, since), this.planRow(), this.numbersRow(null), this.tasksRow(null)];
-    const first = this.firstAt(this.h.now()), count = first && this.h.made.beachNow().again ? [this.owner, t(`Fills in how many people in ${quoted(first.name)} pay now`, `Vult in hoeveel mensen in ${quoted(first.name)} nu betalen`), t('This week', 'Deze week')] : null;
+    const first = this.firstAt(this.h.now()), count = first && this.h.made.beachNow().again ? [this.owner, t(`Fills in what people in ${quoted(first.name)} do now`, `Vult in wat mensen in ${quoted(first.name)} nu doen`), t('This week', 'Deze week')] : null;
     const off = rows.filter(r => r.tone === 'bad'), slow = rows.filter(r => r.tone === 'watch'), asks = [...rows.map(r => r.ask), count].filter(Boolean), today = localDay(this.h.now());
     const track = slow.length ? t('mostly on track', 'grotendeels op schema') : t('on track', 'op schema');
     const it = exp ? t('The test', 'De test') : t('The work', 'Het werk');
@@ -618,7 +618,7 @@ export class Writer extends Facts {
       ...open.map(e => t(`The test ${quoted(e.title)} was not finished.`, `De test ${quoted(e.title)} is niet afgerond.`)), ...tasks.map(x => t(`This task is still open: ${quoted(x.title)}.`, `Deze taak staat nog open: ${quoted(x.title)}.`)),
       ...bad.map(x => t(`This doesn’t hold: ${quoted(x.text)}.`, `Dit klopt niet: ${quoted(x.text)}.`)), ...guesses.map(w => t(`No customer has confirmed this wish: ${quoted(w.text)}.`, `Geen klant heeft deze wens bevestigd: ${quoted(w.text)}.`)), this.unknownWorth(idea && { saves: savesOf(idea) }),
       ...this.rests(model).map(x => t(`The business model rests on this, and nobody knows yet whether it is true: ${quoted(x)}.`, `Het bedrijfsmodel rust hierop, en niemand weet nog of het klopt: ${quoted(x)}.`)),
-      first && first.stage !== 'won' ? this.groupText(first) : ''].filter(Boolean);
+      first && !['won', 'only'].includes(first.stage) ? this.groupText(first) : ''].filter(Boolean);
     return paper({
       title: money.measured ? (money.profit < 0 ? t(`A loss of ${s.money(-money.profit)} in ${s.count(days, 'day|days', '')}`, `${s.money(-money.profit)} verlies in ${s.count(days, '', 'dag|dagen')}`) : t(`${s.money(money.profit)} profit in ${s.count(days, 'day|days', '')}`, `${s.money(money.profit)} winst in ${s.count(days, '', 'dag|dagen')}`)) : t(`The project after ${s.count(days, 'day|days', '')}`, `Het project na ${s.count(days, '', 'dag|dagen')}`),
       about: doc.title, question: this.question('final'), reader: t('The owner, who closes the project with it', 'De opdrachtgever, die er het project mee afsluit'),

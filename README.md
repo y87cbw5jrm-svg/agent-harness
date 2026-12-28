@@ -24,7 +24,7 @@ It combines seven methods:
 | **Meeting** | How the team decides every piece of work. Each agent drafts its own version in private, or passes. The drafts open together without names and everyone votes; the draft with the most votes and one drawn at random go on the agenda. Each agent seals the chance that each works, they talk about the gap, seal again, and the team goes ahead with the one it gives the better chance. Every forecast gets a Brier score when reality answers it. See [Meetings](#meetings). |
 | ***Projectmanagement*** and ***Rapportagetechniek*** | A project goes through six phases, and at every milestone the harness makes the document that belongs there, from the project proposal to the final report. Which ones follows the book by Roel Grit. How they are written, for readers with little time, follows the one by Rien Elling and others. See [Project documents](#project-documents). |
 | ***Business Model Generation*** | How it all fits together and earns money, after the book by Alexander Osterwalder, Yves Pigneur and others, as an extra step. Every agent drafts another model, the harness does the sums, and you find out what has to be true for it to work. See [The business model](#the-business-model). |
-| ***Zero to One*** | Start small, after the book by Peter Thiel with Blake Masters, as the first step of the marketing and sales funnel. The team looks for the lowest hanging fruit, you ask a few people of each small group, and what they do decides which one the team wins first. Only when the numbers say it is won do the people next to them come. See [The lowest hanging fruit](#the-lowest-hanging-fruit). |
+| **Startup Secrets**, **Startup School** and ***Zero to One*** | Start small, and end as the only one, after Michael Skok's course at the Harvard i-lab, Y Combinator's lessons and the book by Peter Thiel with Blake Masters. It is the first step of the marketing and sales funnel. The team looks for the lowest hanging fruit, the smallest group in which everybody needs the same, and what people do when you ask them decides who that is. Then the team captures that group completely: it fits them, new ones come by themselves, and one brings the next. Then the group next to it, over and over. See [The lowest hanging fruit](#the-lowest-hanging-fruit). |
 
 Around these sit the parts a business needs:
 
@@ -153,7 +153,7 @@ yours, blue the team's, pink real people, green a good result and red a problem.
      who need it what they would do with what they get back, and fill that in too.
    - Find out what has to be true for your business model to work, and fill in what you heard or saw.
    - Ask a few people of each small group the team found to take one small step, and fill in how many did. The one
-     that hangs lowest comes first. After that, fill in once a week how many of them pay.
+     that hangs lowest comes first. After that, fill in once a week what you see them do.
    - Ask customers what they want, and fill in what they told you. Look now and then at what no number shows,
      and say whether it holds.
    - Decide at a pit stop. You read how the plan stands next to your numbers and what the team advises, and go
@@ -173,7 +173,7 @@ yours, blue the team's, pink real people, green a good result and red a problem.
 
 | Tab | |
 | --- | --- |
-| Today | The flow, what waits for you, the most urgent first, how far the first small group is, new documents, and what happened |
+| Today | The flow, what waits for you, the most urgent first, what happens in the group you capture now, new documents, and what happened |
 | Tests | The running test and the ones that ended: the versions, how far each is, the result |
 | Numbers | A day to fill in, files, and the profit per week |
 | Team | Who is on the team, the agents you brought along, the steps they take, what they made, their meetings, what the team may do alone, and the full log |
@@ -197,7 +197,7 @@ The browser test needs Playwright, and is skipped without it.
 
 ### The version for feedback
 
-An extra version of the app is there to say at every stage what has to change. An example business walks past all 30
+An extra version of the app is there to say at every stage what has to change. An example business walks past all 33
 screens, from the start page to the last project document. On each one, and in a business of your own, you say what is
 good, unclear, should change or doesn't work, and point at the part you mean. Claude reads your notes in the chat
 where the app is made, changes the app, and answers with each note. The app itself has nothing of it.
@@ -299,7 +299,7 @@ learn*, which works at once.
 | `apart` Take a business apart | [What holds a business up](#taking-a-business-apart), what nobody would miss, and what you can use of it: one that exists, an idea, a way to earn, or your own | Once, and again when you choose another one | Yes |
 | `understand` Understand the problem | A Wicked Problems analysis: of the business, and of every finding | When there is something to understand | |
 | `model` The business model | [How it all fits together and earns money](#the-business-model): several models that differ, with their sums, and what has to be true | Once, and again when it rests on something that isn't true | Yes |
-| `beachhead` Lowest hanging fruit | [The small group that is easiest to win](#the-lowest-hanging-fruit), found by asking a few people of each. What comes after it is for that group alone | Once, and again when the group is won or no group hangs low | Yes, and then you ask them |
+| `beachhead` Lowest hanging fruit | [The smallest group in which everybody needs the same](#the-lowest-hanging-fruit), found by asking a few people of each, and captured completely. What comes after it is for that group alone | Once, and again when the group is captured or no group hangs low | Yes, and then you ask them |
 | `offer` The offer | What people get, what it costs, and why they would say yes | Once | Yes |
 | `funnel` Marketing and sales funnel | Every stage from never having heard of you to coming back, each with a number to watch, and the weakest one | Once | |
 | `pages` The page | The text of your page, ready to put online | Once | Yes |
@@ -318,7 +318,7 @@ learn*, which works at once.
 | `wishes-first` | customers, understand, offer, pages, test, pitstop, growth: from wish to proof |
 | `new-business` | customers, offer, pages, test, growth |
 | `funnel` | beachhead, funnel, understand, test, lookback, growth: the whole way to a sale, for one small group first |
-| `beachhead-first` | beachhead, offer, pages, test, pitstop, growth: win one small group, and then the next |
+| `beachhead-first` | beachhead, offer, pages, test, pitstop, growth: capture one small group completely, and then the next |
 | `content` | customers, content, growth |
 | `quick-tests` | test, growth |
 | `take-apart` | apart, customers, model, offer, pages, test, pitstop, growth: learn from a business that works already |
@@ -584,37 +584,59 @@ harness made write apart boxful.md
 
 ## The lowest hanging fruit
 
-Whom can you win first, now, with what is there already? The step `beachhead` finds the small group of people that is
-easiest to win, and the team wins that group before it goes on to the next. It opens the marketing and sales funnel,
-and fits into any other workflow. Without it everything works as before. With it the PvE still says where the
-business goes. What people really do says who comes first.
+Whom can you win first, now, with what is there already, and how does that become a business that is the only one? The
+step `beachhead` answers both:
 
-Starting small follows *Zero to One* by Peter Thiel with Blake Masters (Crown Business, 2014, ISBN
-978-0-8041-3929-8). In the harness's words, with the chapters where the book has it:
+- **The lowest hanging fruit** is the *minimum viable segment* that is easiest to capture now: the smallest group of
+  people who all need the same thing, and in which a first version can succeed already.
+- **Beachheading** is capturing that one group completely, and then the one next to it, over and over, until you are
+  the only one: a monopoly. The only one because it is far better for them, and never because they can't leave.
 
-| The book | The harness |
+No number says when a group is yours. What these people do says it, in this order:
+
+| | What you see them do |
 | --- | --- |
-| Begin with a very small market and take a large share of it, rather too small than too big (*5*) | A few dozen people is fine, and more than 5,000 is a market and not a group. A quarter of them has to pay before the group is won |
-| Take people who are together, need it badly and are hardly served by anybody (*5*) | Five signs for every group, each with why |
-| Don't make a market out of labels on top of each other (*3, 13*) | The first question to every group: do these people really exist together? |
-| Then go on to the people next to them, step by step (*5*) | Every group comes with who is next to it, and the team only goes there when the group is won |
-| One market usually beats all the others together, and so does one way to reach it (*7*) | One group at a time. The offer, the page and everything after it are made for that group alone |
-| People have secrets that nobody asks about (*8*) | One of the places where an agent starts looking: what nobody says |
-| What a customer brings has to be more than winning one costs (*11*) | A group is only won when it earns money |
-| Trying things out doesn't replace a plan (*6*) | Feedback says who comes first and when it is time to go on, and never where the business goes. That is the PvE |
+| **Product market fit** | They all need the same. They pay, and something is left. They come back by themselves |
+| **Organic growth** | New ones come by themselves |
+| **Viral growth** | One brings the next |
+| **Captured completely** | Everybody there who needs this comes to you, and to nobody else |
 
-The words aren't in that book. *Beachhead*, for the first small market, comes from *Crossing the Chasm* by Geoffrey
-Moore (1991).
+The first of those that isn't there yet is what the team works on. The step opens the marketing and sales funnel, and
+fits into any other workflow. Without it everything works as before. With it the PvE still says where the business
+goes. What people really do says who comes first, and when it is time for the next group.
+
+### Where it comes from
+
+From two courses, an essay and a book, in the harness's words. The numbers are the chapters where the book has it:
+
+| What they teach | The harness |
+| --- | --- |
+| Next to a first version of the product, find a first piece of the market: people with one and the same need, as few as you can lead, where that version can succeed. Break it down until that is so ([Startup Secrets](https://underscore.vc/resources/minimum-viable-segment/)) | The first question to every group is what they all need. You can make the group smaller at any time |
+| People who talk to each other are where viral growth begins, and what worked goes along to the groups that look like them (the same lesson) | One of the signs is whether they tell each other, and every group comes with who is next to it |
+| Growth comes after the fit, and whether people come back says most about that ([Growth for startups](https://www.ycombinator.com/library/6k-growth-for-startups)) | First it fits them, and only then new ones come. No advertising and nothing in bulk before that |
+| It fits when they pull it out of your hands, come back and it earns money. That is never one number ([The real product market fit](https://www.ycombinator.com/library/5z-the-real-product-market-fit)) | They need the same, they pay with something left, and they come back: all of it, and not some of it |
+| The first customers are the easiest ones, and people you know are easier than strangers ([Your first customers](https://www.ycombinator.com/library/Ip-how-to-get-your-first-customers), [your first ten](https://www.ycombinator.com/library/SF-how-to-get-your-first-10-customers)) | One agent starts from the people you know. You ask those first, and then people you don't know, because what they do says most |
+| Win the first ones by hand, in a market that is narrow on purpose ([Do things that don't scale](https://paulgraham.com/ds.html)) | Until somebody pays, the team's advice is to win the first one by hand |
+| Begin with a very small market, rather too small than too big, and go on to the people next to them step by step (*Zero to One*, *5*) | A few dozen people is fine, and more than 5,000 is a market and not a group. The next one comes when this one is yours |
+| A monopoly is a business so good at what it does that nobody comes close (*3*), and it knows where it goes before it starts (*6*) | Every sheet says from the start what you will be the only one in. Where the business goes is the PvE |
+| Take people who are together, need it badly and are hardly served by anybody (*5*), and not a few labels on top of each other (*3, 13*) | Six signs for every group, each with why, and the question whether these people really exist together |
+| One way to reach people usually beats all the others together (*7*), people have secrets that nobody asks about (*8*), and a customer has to bring more than winning one costs (*11*) | One group at a time, one of the places to start looking is what nobody says, and it only fits when something is left |
+
+Startup Secrets is Michael Skok's course, taught at the Harvard i-lab. The other lessons are from Y Combinator's
+Startup School and its library, by Gustaf Alströmer, Michael Seibel with Dalton Caldwell, and Max Kolysh, and the essay
+is Paul Graham's. *Zero to One* is by Peter Thiel with Blake Masters (Crown Business, 2014, ISBN 978-0-8041-3929-8).
+*Beachhead*, for the first small market, comes from *Crossing the Chasm* by Geoffrey Moore (1991).
 
 ### How the team finds it
 
-1. **Every agent lays two to four small groups side by side**, and each agent starts somewhere else: who comes
-   already, who makes do with something clumsy, who is together, who has a date, who is left out, and what nobody
-   says. Each group says who they are, how many there are and where that number comes from, what makes it clearly
-   better for them, what you say to them first, and who comes after them. The team picks one draft in a
-   [meeting](#meetings).
-2. **Five signs say how low a group hangs:** they need it now, you can reach them for nothing, nobody serves them
-   well, they decide and pay themselves, and you can help them this month. That is a guess, and it says so.
+1. **Every agent lays two to four small groups side by side**, and each agent starts somewhere else: whom you know
+   already, who comes already, who makes do with something clumsy, who is together, who has a date, who is left out,
+   and what nobody says. Each group says who they are, what they all need, how many there are and where that number
+   comes from, what makes it clearly better for them, what you say to them first, and who comes after them. The team
+   picks one draft in a [meeting](#meetings).
+2. **Six signs say how low a group hangs:** they need it now, you can reach them for nothing, nobody serves them
+   well, they decide and pay themselves, you can help them this month, and they tell each other. That is a guess, and
+   it says so.
 3. **You say yes, and ask a few people of each group**, for nothing. All of them get the same small step, like
    leaving an address and picking a day to start. How many you ask, and how many have to do it, is settled before you
    ask anybody.
@@ -624,25 +646,34 @@ Moore (1991).
    did.
 5. **What comes after it is made for that group alone**: the offer, the funnel, the page, the content plan, the ads,
    customer service and the tests.
-6. **Once a week you fill in how it goes**: how many of them pay, and what came in and went out. When the group is
-   won, the team finds out who comes next, and makes the offer and the rest again for them. What you wrote yourself
-   stays as it is.
+6. **Once a week you fill in what you see them do.** Five questions, each with yes, some do or not yet, and how many
+   pay, what came in and what went out. Then you know what comes first now.
+7. **When the group is yours, the next one comes.** The team finds out who is next to them, you ask a few of those,
+   and the offer and the rest are made again for them. What you wrote yourself stays as it is. That goes on, group by
+   group, until nobody is left who needs this and goes somewhere else. You say when that is so, and when there is
+   somebody after all.
 
-What the numbers say, and what to do then, is the same every time:
+What you see, and what to do then, is the same every time:
 
-| Your numbers | What to do |
+| What happens there | What to do |
 | --- | --- |
+| They don't all need the same | Make the group smaller, around the ones who want it most, until one thing helps them all |
 | Nobody pays yet | Win the first one by hand, and ask what nearly stopped them |
+| They pay, and nothing is left | Find out what each of them costs you before you win more of them |
+| They don't all come back by themselves | Be there when one of them uses it, and take away what gets in the way |
+| New ones don't come by themselves | Let the others see it where they are together already, and help each new one sooner |
+| They don't bring each other | Ask the happiest one who else runs into this, and make it easy to bring them along |
+| Some of them still go somewhere else | Go to the ones who are left, one by one, and find out what keeps them |
 | Half of them were asked, and nobody pays | These people aren't your beachhead: pick another group, or let the team look for one |
 | Nobody new paid for four weeks | Ask three who said no what stops them |
-| Enough of them pay, and it earns no money yet | Put that right first: more people would only make the loss bigger |
-| All of them were asked, and too few pay | Take what worked to another group |
-| A quarter of them pay, and it earns money | The group is won: go on to the people next to them |
+| Everybody there who needs this comes to you | The group is yours: go on to the people next to them, and take along what worked |
+| Nobody is left who needs this and goes somewhere else | You are the only one: stay so much better that nobody comes close |
 
 - **You are the boss.** Pick a group whatever the numbers say, start without asking anybody, write groups of your
-  own, say that a group is won, or let the team look again.
-- **You can take the step out at any time, or go on without a next group.** The team still wins the group it is busy
-  with. When that group is won, everything is for everybody again, until you let the team look for who comes next.
+  own, make a group smaller, say that it is yours or that nobody is left, or let the team look again.
+- **You can take the step out at any time, or go on without a next group.** The team still captures the group it is
+  busy with. When that group is yours, everything is for everybody again, until you let the team look for who comes
+  next.
 - **Ask people one by one, where that is allowed**, and a no is a no. The agents are told: no bulk mail, no bought
   lists, no accounts under another name, and never a group because it can't say no, is in trouble, or by health,
   belief or origin. What they write for you to say goes through the same check as a page: no made-up urgency, no
@@ -651,9 +682,9 @@ What the numbers say, and what to do then, is the same every time:
   are, and that it says little about this group, and it always waits for your yes.
 - **It stands next to your plan.** A [pit stop](#the-workflow), the owner's report and the [project
   documents](#project-documents) say how far the group is.
-- **The numbers in these rules are the harness's own**, not the book's: at most 5,000 people in a group, 5 to 30 to
-  ask in each (10 as a rule), at least one in five who has to take the step (three of ten as a rule), a quarter who
-  has to pay, and a week between two counts. They are together in `src/beachhead.js`.
+- **The numbers in these rules are the harness's own**, and none of them says when a group is yours: at most 5,000
+  people in a group, 5 to 30 to ask in each (10 as a rule), at least one in five who has to take the step (three of ten
+  as a rule), and a week between two times you fill it in. They are together in `src/beachhead.js`.
 
 ```sh
 harness beachhead                             # how to find it, and where you stand
@@ -662,16 +693,22 @@ harness made made-1                           # the groups, with what to say to 
 harness made asked made-1 1 --asked 10 --yes 5 --note "When do you start?"
 harness made asked made-1 2 --asked 10 --yes 3
 harness made asked made-1 3 --asked 10 --yes 1               # the last one: now you know who comes first
-harness made asked made-1 1 --asked 18 --yes 9 --paid 3 --in 18 --out 6   # a week later, in totals from the start
+harness made asked made-1 --same some --back some            # once a week: what you see them do
+harness made narrow made-1 --name "Parents of the youngest class" --need "Know at three what is for dinner" --size 14
+harness made asked made-1 --asked 13 --yes 8 --paid 6 --in 36 --out 6 --same yes --back yes --come some   # in totals
 harness made pick made-1 2                    # rather another group
-harness made onward made-1                    # this group is won: on to the people next to them
+harness made onward made-1                    # this group is yours, completely: on to the people next to them
+harness made only made-1                      # nobody is left who needs this. When there is: harness made next made-1
 ```
 
 In the app the groups hang from a branch, and what people did pulls them down or up. Once a group comes first, it
-stands on *Today* and on the *Plan* tab with how far it is. A business without the step can plug it in from there. A
-business that has the funnel of before keeps its steps as they are.
+stands on *Today* with the whole way it goes, from product market fit to captured completely, and on the *Plan* tab
+with the groups before it and after it. A business without the step can plug it in from there. A business that has the
+funnel of before keeps its steps as they are, and a group that was won by the rule of before, a quarter of them
+paying, stays won.
 
-This is in the harness's own words, with nothing copied from either book, and it has no ties with their makers.
+This is in the harness's own words, with nothing copied from the books, the lessons or the essay, and it has no ties
+with their makers.
 
 ## Project documents
 
@@ -972,7 +1009,7 @@ workflow, the team's level and what the team may do alone. Its tools:
 | Area | Tools |
 | --- | --- |
 | Start | `status` |
-| The workflow | `workflow` (the owner's steps, read only), `make_draft` (what a step makes), `made_get` (what the team works from), `leverage_map` (where to look for an idea), `business_model` (how to make one, and the one in use), `take_apart` (what to take apart, how that is done, and what the team learned), `beachhead` (how to find the lowest hanging fruit, where to start looking, and whom the team wins first) |
+| The workflow | `workflow` (the owner's steps, read only), `make_draft` (what a step makes), `made_get` (what the team works from), `leverage_map` (where to look for an idea), `business_model` (how to make one, and the one in use), `take_apart` (what to take apart, how that is done, and what the team learned), `beachhead` (how to find the lowest hanging fruit, where to start looking, and whom the team captures now) |
 | The PvE | `pve_list`, `pve_get`, `pve_trace` (gaps, and what is thin), `pve_check` (next to the owner's numbers), `pve_propose` |
 | Work | `task_create`, `task_complete` (drafts the report), `tasks` |
 | Understanding | `understand_guide`, `understand_save`, `understand_get`, `findings`, `finding_add` |
@@ -1057,7 +1094,7 @@ harness model                           how to make a business model: see The bu
 harness made learned <id> <n> heard|seen|wrong --source "…"   whether what a business model rests on is true
 harness apart [business|idea|model|ours|any]   take a business apart: see Taking a business apart
 harness beachhead                       how to find the lowest hanging fruit: see The lowest hanging fruit
-harness made asked <id> <group> --asked 10 --yes 4   what people did when you asked them; or: made pick <id> <group>, made onward <id>
+harness made asked <id> <group> --asked 10 --yes 4   what people did when you asked them; or: made narrow|pick|onward|only <id>
 harness made others <step>              the drafts the team didn't pick; and: made choose <step> <draft>
 harness made decide <id> go_on|change|own|stop   at a pit stop; with change, --only 1,3 takes over some of the changes
 harness docs [<id>|<kind>]              the project documents: see Project documents; and: docs save|folder|on|off|language
@@ -1187,9 +1224,9 @@ model is involved, so the numbers measure the harness's rules. In short, from
   it is true, or still is. What a business spends is rarely public, so most of that stays open or is a guess. And no
   test took a part out: what would happen without it is a judgment, for you to check with your own customers.
 - **Ten people say where to start, and not how big it gets.** With so few people chance plays along: the harness says
-  so when two groups are close, and it can't know who said yes to be nice. That is why people have to do something, and
-  why a group is only won by who pays. How many you asked and how many pay is what you fill in: nothing holds it
-  against the payments in your sources.
+  so when two groups are close, and it can't know who said yes to be nice. That is why people have to do something.
+  What you see them do after that, and how many pay, is what you fill in: nothing holds it against the payments in
+  your sources. Whether a group is yours, and whether you are the only one, is as true as how well you looked.
 - **What customers want is as true as its source.** The harness can't tell whether someone really said it, or
   whether you asked the people who will buy. It keeps a guess apart from what was heard or seen, and says who
   told it. That an agent finds a wish likely never makes it more than a guess.
@@ -1265,7 +1302,7 @@ src/pitstop.js        the pit stop: the PvE next to the numbers, what is settled
 src/leverage.js       the leverage map, the test sheet of an idea, the opportunity cost it saves, and what a trial says
 src/model.js          the business model: its nine parts, how it earns, its sums and what has to be true
 src/apart.js          taking a business apart: what holds it up, how anyone knows, and what to do with the pieces
-src/beachhead.js      the lowest hanging fruit: small groups, what people did, which one comes first and when it is won
+src/beachhead.js      the lowest hanging fruit: small groups, what people did, who comes first and what happens there
 src/documents.js      the project documents: which one is due at which milestone, versions, what is new
 src/document-*.js     what each says and in which words, as a Word file, a page or Markdown, and in a folder
 src/paper.js          how a report is put together: its parts, its numbers and its references
@@ -1297,7 +1334,7 @@ app/documents.js      the app: the project documents, taking them along, and clo
 app/map.js            the app: the leverage map, the ideas on it, an idea's test sheet and what it is worth
 app/model.js          the app: the business model, its sums, and what to find out
 app/apart.js          the app: taking a business apart, with its parts pulled away from each other
-app/beachhead.js      the app: the groups on their branch, asking people, and how far the first group is
+app/beachhead.js      the app: the groups on their branch, asking people, and the way from the first group to the only one
 app/html.js           the app: templates that escape what they show, and the parts all views share
 app/main.js           the app: what happens when the owner taps something
 app/persist.js        the app: saving businesses in the artifact's database, in chunks

@@ -19,7 +19,7 @@ import { cap } from './plain.js';
 import { VALUE, savesOf, savesText } from './leverage.js';
 import { modelText, reallyText } from './model.js';
 import { apartText, lessons, subjectName } from './apart.js';
-import { STAGES, holdText } from './beachhead.js';
+import { holdText, saysOf } from './beachhead.js';
 
 const DAY = 86400000;
 /** How far back the numbers go: four weeks, next to the four weeks before. */
@@ -212,7 +212,7 @@ export class PitStop {
         ...(f.wishes.heard.length + f.wishes.seen.length + f.wishes.guess.length ? [] : ['The PvE has no customer wishes.']),
         ...(f.idea ? [sentence(`The team builds on the change “${f.idea.title}” (${f.idea.id}). ${VALUE.name}: ${savesText(f.idea.saves, cur)}`)] : []),
         ...(f.model ? [[`The team works from the business model “${f.model.title}” (${f.model.id}). ${modelText(f.model, cur)}`, reallyText(f.model.model, f.model.real, cur)].filter(Boolean).join(' ')] : []),
-        ...(f.beach ? [`${holdText(f.beach, cur)} ${sentence(STAGES[f.beach.stage].join('. '))}`] : []),
+        ...(f.beach ? [`${holdText(f.beach, cur)} ${sentence(saysOf(f.beach).join('. '))}`] : []),
         ...(f.taken || []).map(x => [`${cap(subjectName(x.apart.of))} was taken apart, to learn from (${x.id}).`, apartText(x), lessons(x.apart)].filter(Boolean).join(' ')),
       ],
       team: [
