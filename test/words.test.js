@@ -315,7 +315,7 @@ test('the flow has a station for every step that is plugged in, in the owner’s
 });
 
 test('what goes on beside the step it is about shows too: a test runs while the team makes something', async () => {
-  const { h, ask, now } = await having('funnel');
+  const { h, ask, now } = await having(['funnel', 'understand', 'test', 'lookback', 'growth']);
   await run(h, ask);
   connect(h);
   await run(h, ask);

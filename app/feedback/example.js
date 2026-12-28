@@ -15,7 +15,7 @@ const DAY = 86400000;
 export const IDEA = 'A weekly meal-planning app for busy families. A free trial, then €6 a month.';
 export const ANSWER = 'Busy families who cook at home. 14 days free, then €6 a month.';
 /** The steps of the example: everything the harness has, once. */
-export const STEPS = ['apart', 'leverage', 'model', 'offer', 'understand', 'test', 'pitstop', 'growth'];
+export const STEPS = ['apart', 'leverage', 'model', 'beachhead', 'offer', 'understand', 'test', 'pitstop', 'growth'];
 
 /* ---------- what the agents say ---------- */
 
@@ -104,6 +104,19 @@ const many = i => 16 + wave(i);
 const first = (h, kind) => todo(h).find(x => x.kind === kind);
 const yes = (h, kind) => { const x = first(h, kind); h.approvals.decide(OWNER, kind === 'approval' ? x.id : h.approvals.list({ status: 'pending' }).find(a => a.subject === x.id).id, 'approve'); };
 
+/** What people did when the owner asked them, group by group. */
+const theyDid = h => h.made.asked(OWNER, first(h, 'ask').id, {
+  0: { asked: 10, yes: 5, note: 'They want to see one week before they pay.' }, 1: { asked: 10, yes: 3, note: 'I had to ask at the desk first.' }, 2: { asked: 10, yes: 1 },
+});
+/* Of the first group of forty people so many pay, week after week: ten of them make it won. They try it for two weeks,
+   and then they pay every four. */
+const PAY = [0, 0, 2, 3, 5, 6, 7, 8, 8, 9], MONTH = 4, PRICE = 6;
+/** The owner fills in, as every week, how it goes with that group. */
+function countAgain(h, week) {
+  const { id, group } = h.made.beachNow(), w = Math.min(week, PAY.length - 1), times = PAY.filter((n, i) => i <= w && (w - i) % MONTH === 0).reduce((a, n) => a + n, 0);
+  h.made.asked(OWNER, id, { [group.n]: { asked: 12 + 2 * w, yes: 6 + w, paid: PAY[w], in: times * PRICE, out: 2 * w } });
+}
+
 /* Each point goes on from the one before it, or from the one it names. x: { h, ask, wait(days), left() }: left is how
    many days there are until today, where the story ends. */
 const STORY = {
@@ -114,26 +127,31 @@ const STORY = {
   free: async ({ h, ask, wait }) => { wait(1); yes(h, 'made'); await run(h, ask); },
   trying: async ({ h, wait }) => { wait(0.2); yes(h, 'made'); },
   model: async ({ h, ask, wait }) => { wait(2); h.made.tried(OWNER, first(h, 'try').id, { before: 40, after: 30, minutes: 55, note: 'I walked past the milk once instead of three times.' }); await run(h, ask); },
-  made: async ({ h, ask, wait }) => { wait(1); yes(h, 'made'); await run(h, ask); },
+  groups: async ({ h, ask, wait }) => { wait(1); yes(h, 'made'); await run(h, ask); },
+  asking: async ({ h, wait }) => { wait(0.2); yes(h, 'made'); },
+  made: async ({ h, ask, wait }) => { wait(3); theyDid(h); await run(h, ask); },
   sources: async ({ h, ask, wait }) => { wait(1); yes(h, 'made'); await run(h, ask); },
   yes: async ({ h, ask }) => { typeIn(h); await run(h, ask); },
   running: async ({ h, wait }) => {
     wait(1);
     for (const t of h.tasks.list({ status: 'open' })) h.tasks.complete(OWNER, t.id, { checks: t.serves.map(ref => ({ ref, result: 'pass', checkedBy: 'person', evidence: 'Two families went through it on their own phones.' })), note: 'Two families tried it.' });
-    yes(h, 'approval'); wait(12); await fillIn(h, openDays(h).slice(0, -1), 'exp-1', few);
+    yes(h, 'approval'); wait(12); await fillIn(h, openDays(h).slice(0, -1), 'exp-1', few); countAgain(h, 2);
   },
   result: async ({ h, ask, wait }) => {
     for (let i = 0; i < 20 && h.experiments.get('exp-1').status === 'running'; i++) { await fillIn(h, openDays(h), 'exp-1', few, 12 + i); wait(1); }
+    countAgain(h, 3);
     await run(h, ask);
   },
   pitstop: async ({ h, ask }) => { shownToAll(h, 'exp-1'); await run(h, ask); },
   after: async ({ h, wait }) => { wait(1); h.made.decide(OWNER, first(h, 'pitstop').id, { what: 'change' }); },
   /* More people come by themselves in the last three weeks: two whole ones, whatever day of the week it is today. */
   growth: async ({ h, wait, left }) => {
-    for (let day = 0; left() > 0.5; day++) { wait(1); await fillIn(h, [localDay(h.now())], null, left() < 21 ? many : few, day); }
+    for (let day = 0; left() > 0.5; day++) { wait(1); await fillIn(h, [localDay(h.now())], null, left() < 21 ? many : few, day); if (day % 7 === 6) countAgain(h, 4 + Math.floor(day / 7)); }
   },
+  /* A week after the owner decided how to go on, the first group is to be counted again: beside the story too. */
+  counting: { from: 'after', then: async ({ h, wait }) => { wait(7); } },
   /* An agent from outside joins, and its question waits: beside the story, not in it. */
-  guest: { from: 'model', then: async ({ h, ask, wait }) => { wait(1); addOutside(h, { name: 'Max', how: 'hand', app: 'ChatGPT' }); yes(h, 'made'); await run(h, ask); } },
+  guest: { from: 'asking', then: async ({ h, ask, wait }) => { wait(3); theyDid(h); addOutside(h, { name: 'Max', how: 'hand', app: 'ChatGPT' }); await run(h, ask); } },
 };
 export const POINTS = Object.keys(STORY);
 /* How many days ago the story began. */

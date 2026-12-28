@@ -12,6 +12,7 @@ import { STRENGTH } from './understand.js';
 import { WAYS, SOURCES, EVERY, MAX_MINUTES, low, mapText } from './leverage.js';
 import { BLOCKS, EACH_EVERY, MAX_ROWS, MODEL_GROUPS, MUSTS, SHAPES, SHARE, STARTS, knownText, methodText, modelLines, reallyText } from './model.js';
 import { APART, APART_MUSTS, HOLDS, KINDS as TAKES, LOOK_FOR, MAX_BEARS, MAX_FACTS, MAX_USE, USE, apartText, foundText, lessons, methodText as apartMethod, subjectName, subjectText } from './apart.js';
+import { ASK, BEACH_SIDES, GROUPS, MARKS, MAX_NEXT, MAX_SIZE, SIGNS, STAGES as FAR, aimText, beachMethod, progressOf, triedText } from './beachhead.js';
 import { SECTIONS, WISHES, FIELDS, IMPORTANCE, KNOWN } from './pve.js';
 import { ADVICE_ON, MAX_CHANGES } from './pitstop.js';
 import { toMarkdown } from './document-files.js';
@@ -176,6 +177,24 @@ const takenApart = z.object({
   facts: z.array(z.object({ about: PART.optional(), text: z.string().describe('One fact, in one sentence and in your own words'), url: z.string().describe('The page where you read it, with https:// before it'), title: z.string().optional().describe('What the page is called') })).max(MAX_FACTS).optional()
     .describe('What you read about it yourself, one page for each fact. They count from 1, in this order. Leave it out when take_apart gives you the facts'),
 });
+/* Small groups of people that may be won first: one first step that is the same for all of them, and of every group who
+   they are, how low it hangs, what the owner says to them and who comes after them. */
+const smallGroups = z.object({
+  yes: z.string().describe('What counts: one small step that people can take for nothing, the same in every group, like "Leave an address and pick a day to start". Something they do, because what they say counts for nothing'),
+  ask: z.number().int().min(ASK.min).max(ASK.max).describe(`How many people of each group the owner asks, usually ${ASK.usual}`),
+  least: z.number().int().min(1).describe('How many of those have to do it before a group hangs low: at least 2 in 10, and usually 3. It is settled now, before anybody is asked'),
+  minutes: z.number().int().min(1).max(MAX_MINUTES).describe('How long it takes the owner to ask all of them, in all groups together. It costs no money at all'),
+  groups: z.array(z.object({
+    name: z.string().describe('What you call them, in a few words, like "Parents on one school square"'),
+    who: z.string().describe('Who exactly they are, so that the owner could point one of them out'),
+    size: z.number().int().min(1).max(MAX_SIZE).describe('About how many there are. Rather a few dozen than a few thousand'),
+    source: z.string().describe('Where that number comes from: counted, the owner’s own numbers, a public source by its name, or how you guessed it'),
+    signs: z.object(Object.fromEntries(Object.entries(SIGNS).map(([id, s]) => [id, z.object({ is: z.enum(Object.keys(MARKS)), why: z.string() }).describe(`${s.name}. ${s.ask} why: how you know, or why you think so`)]))),
+    better: z.string().describe('What makes it clearly better for them than what they use now'),
+    say: z.string().describe('What the owner says to them first, in a few sentences, ready to use and honest'),
+    next: z.array(z.object({ name: z.string(), why: z.string().optional() })).min(1).max(MAX_NEXT).describe('Who is next to them, wants nearly the same, and comes after them'),
+  })).min(GROUPS.min).max(GROUPS.max).describe('Groups that really differ. The harness puts them in the order in which they hang by their signs'),
+});
 const evidence = z.object({
   kind: z.enum(['data', 'past', 'doc', 'exp']).describe('data: data or a result; past: a past outcome; doc: a document; exp: experience only'),
   source: z.string().optional(),
@@ -259,6 +278,20 @@ function apartNow(h, me) {
   ].join('\n\n');
 }
 
+/** What an agent reads before it looks for the lowest hanging fruit: how to do that, where this agent starts, whom the
+    team wins first now, and what people did in every group that was asked. */
+function beachheadNow(h, me) {
+  const side = BEACH_SIDES[h.made.lookFrom(me)], m = h.made.beach(), tried = h.made.groupsTried(), { currency } = h.policy(), now = h.now();
+  const grows = h.growth.list({ open: true }).map(g => h.understand.finding(g.finding).summary);
+  return [
+    beachMethod(),
+    `Where you start this time: ${low(side.name)}. ${side.what}`,
+    m && !h.made.aimed() ? `The team won “${m.beach.groups[m.focus.n].name}” first (${m.id}), and works for everybody now.` : m ? `The team wins one small group first now (${m.id}). ${aimText(m, currency, now)} What the numbers say: ${low(FAR[progressOf(m, now).stage].join('. '))}.` : 'There is no group yet that the team wins first.',
+    tried.length ? `What people did when the owner asked them, group by group: ${triedText(tried)}` : 'Nobody was asked yet.',
+    grows.length ? `People who come by themselves already: ${grows.join(' ')}` : '',
+  ].filter(Boolean).join('\n\n');
+}
+
 export function createServer(h, agentId) {
   /* An agent waiting for a seat may start its server: each call is refused until it has one. */
   if ((h.agent(agentId) || {}).status !== 'waiting') h.requireAgent(agentId);
@@ -288,8 +321,10 @@ export function createServer(h, agentId) {
     'How to make a business model: the nine parts, which have to fit each other; where you start in this meeting, because models from the same place look alike; the ways to earn, each with what to watch; questions that get you away from how everyone does it; and what to ask of a model before anything is built on it. Then the model the team works from now, with its sums and what is still a guess, and what the owner found out about earlier ones. Read it before you draft the business model step, and whenever a choice depends on how the business earns money.', {}, () => modelNow(h, me), read);
   tool('take_apart', 'Take a business apart',
     'How to take apart a business that exists, an idea or a business model, to learn from it: what it really changes for people, what does the work, its nine parts and what happens when each is taken out, how it earns, what it rests on, and what to do with the pieces. Then on which side you start, what the owner wants taken apart and how to find out about it, and what the team learns from now. Read it before you draft the step that takes a business apart, and whenever you want to know how another business does something.', {}, () => apartNow(h, me), read);
+  tool('beachhead', 'The lowest hanging fruit',
+    'How to find the small group of people that this business can win first, now and with what is there already: what makes a group hang low, where to look, what to ask of a group, and how it is decided: the owner asks a few people of every group, and what they do counts, not what anybody thinks. Then where you start in this meeting, because groups from the same place look alike; whom the team wins first now, with how far that is by the owner’s numbers; and what people did in every group that was asked. Read it before you draft the step that finds the lowest hanging fruit, and whenever you make something for customers: it is for that group alone until the group is won.', {}, () => beachheadNow(h, me), read);
   tool('make_draft', 'Draft what a step makes',
-    'Draft your version of what a step of the workflow asks for: every part of it, in full and ready to use. Your draft is sealed in the team’s meeting on that step, where every agent drafts its own; the team picks one and forecasts whether the owner would use it as it is. The team works from its pick at once, or after the owner’s yes when the step waits for it. If the owner sends it back, the step is due again, with what the owner wants different. The leverage step also takes a sheet. It says what opportunity cost the idea saves, because that is the value it creates: what people get back, and the best other thing they would do with it. The owner tries its test once, for free, and what is measured decides whether the team builds on the idea. There the forecast is the chance that the test shows it helps. The business model step also takes a model: its sums, and what has to be true for it to work. The step that takes a business apart also takes apart: what is left of it when everything loose is gone, with the page of everything you found, because what has no page counts as a guess. A pit stop also takes your advice and, with the advice change, the changes to the business PvE: start from pve_check. There the forecast is the chance that the owner follows the advice.',
+    'Draft your version of what a step of the workflow asks for: every part of it, in full and ready to use. Your draft is sealed in the team’s meeting on that step, where every agent drafts its own; the team picks one and forecasts whether the owner would use it as it is. The team works from its pick at once, or after the owner’s yes when the step waits for it. If the owner sends it back, the step is due again, with what the owner wants different. The leverage step also takes a sheet. It says what opportunity cost the idea saves, because that is the value it creates: what people get back, and the best other thing they would do with it. The owner tries its test once, for free, and what is measured decides whether the team builds on the idea. There the forecast is the chance that the test shows it helps. The business model step also takes a model: its sums, and what has to be true for it to work. The step that takes a business apart also takes apart: what is left of it when everything loose is gone, with the page of everything you found, because what has no page counts as a guess. The step that finds the lowest hanging fruit also takes beach: the groups, and the one first step that counts in all of them. There the forecast is the chance that the group you put first hangs lowest. A pit stop also takes your advice and, with the advice change, the changes to the business PvE: start from pve_check. There the forecast is the chance that the owner follows the advice.',
     {
       step: z.string().describe('The step, like offer, funnel or own-1: see workflow'),
       title: z.string().describe('What this version is, in a few words'),
@@ -298,6 +333,7 @@ export function createServer(h, agentId) {
       sheet: sheet.optional().describe('Only for the leverage step: the test sheet of the idea'),
       model: businessModel.optional().describe('Only for the business model step: its sums. The harness works out what is left of them, so leave that out of your text'),
       apart: takenApart.optional().describe('Only for the step that takes a business apart: what every part holds up, how it earns, what it rests on, and what to do with the pieces. The harness does the sums, so leave those out of your text'),
+      beach: smallGroups.optional().describe('Only for the step that finds the lowest hanging fruit: the groups, and what counts. The owner asks people in all of them, and what they do decides'),
       advice: z.enum(Object.keys(ADVICE_ON)).optional().describe(`Only for a pit stop: ${Object.entries(ADVICE_ON).map(([k, v]) => `${k}, ${v}`).join('; ')}`),
       changes: z.array(z.object({
         why: z.string().describe('Which numbers or which customers ask for it'),

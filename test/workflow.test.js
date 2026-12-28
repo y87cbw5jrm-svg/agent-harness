@@ -471,6 +471,7 @@ test('Claude proposes steps with the plan; from the owner’s first change on, o
 test('everyone can read the workflow: every step, where it is, and what comes next', () => {
   const { h } = workspace();
   h.workflow.use(OWNER, 'funnel');
+  h.workflow.unplug(OWNER, 'beachhead');
   h.workflow.set(OWNER, 'funnel', { ask: true, note: 'Mind the price page.' });
   const states = () => Object.fromEntries(h.workflow.view().steps.map(s => [s.step, s.state]));
   assert.deepEqual(states(), { funnel: 'now', understand: 'later', test: 'later', lookback: 'later', growth: 'beside' });

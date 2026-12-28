@@ -4,6 +4,7 @@
    Findings (results and surprises) start this step; its explanations become tests. */
 import { need, clean, list, OWNER, TEAM } from './util.js';
 import { LENSES } from './lenses.js';
+import { aimText } from './beachhead.js';
 
 export const STRENGTH = ['none', 'weak', 'moderate', 'strong'];
 const EVIDENCE = ['data', 'past', 'doc', 'exp'];
@@ -94,10 +95,10 @@ export class Understand {
       const f = this.finding(subject);
       return { question: `What explains ${f.id}, and what should the team test first?`, context: f.summary };
     }
-    const open = this.findings({ open: true });
+    const open = this.findings({ open: true }), beach = this.h.made.aimed();
     return {
       question: 'What is going on in the business, and what should the team test first?',
-      context: open.length ? `Open findings: ${open.slice(-5).map(f => `${f.id} (${f.kind}): ${f.summary}`).join(' ')}` : 'No open findings yet.',
+      context: (beach ? `The team wins one small group first (${beach.id}). ${aimText(beach, this.h.policy().currency, this.h.now())} Look at it the way these people live through it. ` : '') + (open.length ? `Open findings: ${open.slice(-5).map(f => `${f.id} (${f.kind}): ${f.summary}`).join(' ')}` : 'No open findings yet.'),
     };
   }
 

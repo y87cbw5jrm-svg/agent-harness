@@ -14,6 +14,9 @@ const having = async (steps, faults, now) => {
   h.workflow.use(OWNER, typeof steps === 'string' ? steps : { format: 'agent-harness/workflow@1', steps });
   return { h, ask };
 };
+/* The ready-made funnel from its second step on: finding out who to win first has tests of its own, in
+   beachhead-team.test.js. */
+const FUNNEL = ['funnel', 'understand', 'test', 'lookback', 'growth'];
 const last = (ask, marker) => ask.calls.filter(c => c.includes(marker)).at(-1);
 const yes = h => h.made.use(OWNER, todo(h).find(x => x.kind === 'made').id);
 
@@ -59,7 +62,7 @@ test('a new business: the team goes through the steps in the owner’s order, an
 
 test('the marketing and sales funnel comes first, the test follows, and after it the team looks back', async () => {
   const now = clock();
-  const { h, ask } = await having('funnel', {}, now);
+  const { h, ask } = await having(FUNNEL, {}, now);
   let r = await run(h, ask);
   assert.deepEqual(r.done.map(d => d.kind), ['team', ...MEETING, ...MEETING, ...MEETING], 'the funnel, what is going on, and the test');
   assert.match(last(ask, 'Wicked Problems analysis'), /- The weakest stage, and what to test there: The first small step/);
@@ -107,7 +110,7 @@ test('what customers will read can’t push them: the harness refuses it, and th
 });
 
 test('the owner changes the workflow while the team is on it: the team goes on with what is plugged in', async () => {
-  const { h, ask } = await having('funnel');
+  const { h, ask } = await having(FUNNEL);
   await run(h, ask, { max: 3 });
   assert.equal(nextStep(h).kind, 'estimate');
   h.workflow.unplug(OWNER, 'funnel');

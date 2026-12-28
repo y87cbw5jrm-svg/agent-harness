@@ -24,8 +24,10 @@ export const STAGES = [
   stage('taken', 'make', 'apart', 'What they took apart', 'Is it clear what your own business learns from this one?', 'views.js: todayView · apart.js: takenView', { point: 'taken' }),
   stage('free', 'make', 'leverage', 'The idea at no cost', 'Would you say yes to this? What should it tell you first?', 'views.js: todayView · map.js: sheetCard', { point: 'free' }),
   stage('try', 'make', 'eye', 'Trying it once', 'Do you know what to do and what to measure?', 'views.js: todayView · map.js: sheetCard', { point: 'trying' }),
-  stage('guest', 'make', 'pass', 'An outside agent', 'Is it easy to pass on a question to an agent in another app?', 'views.js: todayView · agents.js: questionFor', { point: 'guest' }),
   stage('model', 'make', 'model', 'The business model', 'Do you understand how the business earns, and what is still a guess?', 'views.js: todayView · model.js: modelView', { point: 'model' }),
+  stage('groups', 'make', 'beachhead', 'Lowest hanging fruit', 'Do you see why this group comes first, and would you go and ask them?', 'views.js: todayView · beachhead.js: groupsView, branch', { point: 'groups' }),
+  stage('asking', 'make', 'people', 'Asking a few people', 'Is it clear what to say to people, and what to fill in afterwards?', 'views.js: askCard · beachhead.js: askGroups, decidedView', { point: 'asking' }),
+  stage('guest', 'make', 'pass', 'An outside agent', 'Is it easy to pass on a question to an agent in another app?', 'views.js: todayView · agents.js: questionFor', { point: 'guest' }),
   stage('made', 'make', 'offer', 'What the team made', 'Can you judge what the team made here, and say what should be different?', 'views.js: todayView', { point: 'made' }),
   stage('source', 'test', 'file', 'How numbers come in', 'Is it clear why the team needs numbers, and which way fits you?', 'views.js: todayView · numbers.js: typeIn', { point: 'sources' }),
   stage('approve', 'test', 'yes', 'Your yes to a test', 'Do you know enough here to say yes or no?', 'views.js: todayView · words.js: testView', { point: 'yes' }),
@@ -35,6 +37,7 @@ export const STAGES = [
   stage('result', 'test', 'win', 'The result', 'Do you believe this result, and do you know what to do with it?', 'views.js: todayView · words.js: todoView', { point: 'result' }),
   stage('pitstop', 'test', 'pitstop', 'The pit stop', 'Do you have what you need to go on, change the plan or stop?', 'views.js: todayView', { point: 'pitstop' }),
   stage('plan', 'after', 'plan', 'The plan, later on', 'Do you see what is settled by now, and what is still a guess?', 'views.js: planTab, planBody · words.js: planView', { point: 'after', tab: 'plan' }),
+  stage('beach', 'after', 'flag', 'Your beachhead', 'Is this easy to fill in every week, and do you see how far this group is?', 'views.js: countCard · beachhead.js: beachCard, countForm, ringsPicture', { point: 'counting' }),
   stage('growth', 'after', 'grow', 'Growth', 'Do you see where it grows, and what the team does with that?', 'words.js: growthViews · views.js: todayView', { point: 'growth' }),
   stage('team', 'after', 'team', 'The team', 'Do you see who they are, how they decide and what they may do alone?', 'views.js: teamView', { point: 'growth', tab: 'team' }),
   stage('docs', 'after', 'doc', 'The documents', 'Would you know which document you need?', 'documents.js: docsView', { point: 'growth', open: 'docs' }),
@@ -54,7 +57,7 @@ export const stageBy = id => ALL.find(s => s.id === id) || null;
 
 /* What waits for the owner on the first tab, and the stage that is. */
 const WAITS = {
-  outside: 'guest', try: 'try', data: 'source', approval: 'approve', running: 'running', after: 'result', pitstop: 'pitstop', task: 'task',
+  outside: 'guest', try: 'try', data: 'source', approval: 'approve', running: 'running', after: 'result', pitstop: 'pitstop', task: 'task', ask: 'asking', count: 'beach',
   stuck: 'trouble', blocked: 'trouble', stopped: 'trouble', paused: 'trouble',
 };
 
@@ -67,7 +70,7 @@ function todayStage(h, ui) {
   if (!x) return 'rest';
   if (x.kind !== 'made') return WAITS[x.kind] || 'rest';
   const m = h.made.get(x.id);
-  return m.apart ? 'taken' : m.model ? 'model' : m.sheet ? 'free' : 'made';
+  return m.apart ? 'taken' : m.model ? 'model' : m.beach ? 'groups' : m.sheet ? 'free' : 'made';
 }
 
 /** The stage of what is on the screen now. h: the business that is open, or null; open: the window that lies over the

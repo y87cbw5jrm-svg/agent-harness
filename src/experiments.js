@@ -20,6 +20,7 @@ import { isRate, meets, formatMetric, parseMetric, REF } from './pve.js';
 import { checkLaunch } from './rules.js';
 import { parseUse } from './ui.js';
 import { subjectName } from './apart.js';
+import { aimText, progressOf } from './beachhead.js';
 import { STAGES } from './meeting.js';
 
 const IDS = ['A', 'B', 'C', 'D'];
@@ -216,9 +217,11 @@ export class Experiments {
     const analyses = this.h.store.all('analysis');
     const a = analyses[analyses.length - 1];
     const made = this.h.made.inUse().filter(m => !m.apart).map(m => `${m.id} “${m.title}” (${m.name})`), learnt = this.h.made.apart().map(m => `${subjectName(m.apart.of)} (${m.id})`);
+    /* A test for a small group can only have as many people as there are in it. */
+    const beach = this.h.made.aimed(), size = beach && progressOf(beach, this.h.now()).group.size;
     return {
       question: 'Which test does the team run next?',
-      context: `${a ? `The latest analysis, ${a.id}: ${a.conclusion} ` : ''}${made.length ? `What the team made and works from: ${made.join(', ')}. ` : ''}${learnt.length ? `Taken apart, to learn from: ${learnt.join(', ')}. ` : ''}${going.length ? `Not ended yet: ${going.join(', ')}.` : 'No test is running.'}`,
+      context: `${a ? `The latest analysis, ${a.id}: ${a.conclusion} ` : ''}${made.length ? `What the team made and works from: ${made.join(', ')}. ` : ''}${learnt.length ? `Taken apart, to learn from: ${learnt.join(', ')}. ` : ''}${beach ? `The team wins one small group first (${beach.id}). ${aimText(beach, this.h.policy().currency, this.h.now())} The test is for these people.${size ? ` There are only about ${size.toLocaleString('en-US')} of them, and two versions share them: look for a change that is so big that this many people can show it. Say so when the test needs more people than there are.` : ''} ` : ''}${going.length ? `Not ended yet: ${going.join(', ')}.` : 'No test is running.'}`,
     };
   }
 
@@ -333,6 +336,9 @@ export class Experiments {
       }
       /* An agent launches for the team: the test is the team's, and so is the launch. */
       const launch = { by: actor === OWNER ? OWNER : TEAM, dailySpend, details: request, at: this.h.now() };
+      /* A test that needs more people than there are in the group the team wins first, is mostly about others. */
+      const wide = actor === OWNER ? '' : this.wider(exp);
+      if (wide) gate.reasons.push(wide);
       if (gate.reasons.length) {
         const approval = this.h.approvals.request(actor === OWNER ? OWNER : TEAM, {
           type: 'launch', subject: id, reasons: gate.reasons, summary: `Launch "${exp.title}"`, payload: launch,
@@ -345,6 +351,18 @@ export class Experiments {
       this.start(exp, launch);
       return { launched: true, experiment: this.view(actor, id) };
     });
+  }
+
+  /** The beachhead of a test that needs more people than there are in it: { name, size, takes }, or null. */
+  beyond({ design, variants }) {
+    const beach = this.h.made.aimed() && this.h.made.beachNow(), size = beach && beach.group.size, takes = design.perVariant * variants.length;
+    return size && takes > size ? { name: beach.group.name, size, takes } : null;
+  }
+
+  /** What to know about such a test, for the owner. '' when there are enough of them. */
+  wider(exp) {
+    const x = this.beyond(exp);
+    return x ? `This test needs about ${x.takes.toLocaleString('en-US')} people, and there are about ${x.size.toLocaleString('en-US')} in “${x.name}”, the group you win first. So most of them would be other people, and it says little about that group.` : '';
   }
 
   /** A test that could never see a real result, or never produce a winner, isn't launched. */

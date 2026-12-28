@@ -12,7 +12,7 @@
    No agent writes a document and no AI is asked, so they cost nothing and say nothing that isn't in the
    record. A document that can't be made never stops the work: the harness tries again at the next change. */
 import { Writer } from './document-write.js';
-import { KINDS, PHASES, holdsName, oftenWord, partName, shapeName, sourceName, subjectWords, useName, whenMade } from './document-words.js';
+import { KINDS, PHASES, holdsName, markName, oftenWord, partName, shapeName, signName, sourceName, subjectWords, useName, whenMade } from './document-words.js';
 import { asks, wishesOf, SECTIONS } from './pve.js';
 import { ENDED } from './experiments.js';
 import { PIT_STOP } from './pitstop.js';
@@ -384,7 +384,23 @@ export class Documents {
     if (!m) return [{ type: 'p', text: s.t('This text isn’t kept any more.', 'Deze tekst is niet meer bewaard.') }];
     if (m.apart) return this.taken(m, s);
     const parts = but ? m.parts.slice(0, -but) : m.parts;
-    return [...parts.flatMap(p => [parts.length > 1 ? { type: 'head', text: partName(m.step, p.name, s.lang) } : null, ...p.text.split(/\n{2,}/).map(text => ({ type: 'text', text }))]), ...(m.model ? this.sums(m.model, s) : [])];
+    return [...parts.flatMap(p => [parts.length > 1 ? { type: 'head', text: partName(m.step, p.name, s.lang) } : null, ...p.text.split(/\n{2,}/).map(text => ({ type: 'text', text }))]), ...(m.model ? this.sums(m.model, s) : []), ...(m.beach ? this.groups(m.beach, s) : [])];
+  }
+
+  /** The small groups the team laid side by side, as it saw them before anybody was asked: what counts, and of each
+      group who they are, what makes them easy to win or not, what the owner says to them, and who is next to them.
+      What they did when they were asked stands with what the document is about, as it was known when it was made. */
+  groups({ measure: { yes, ask, least }, groups }, s) {
+    const { t } = s, bare = text => text.replace(/[.!?]$/, '');
+    return [
+      ...part(t('What counts', 'Wat telt'), say(yes, t(`The owner asks ${s.num(ask)} people of each group, and at least ${s.num(least)} of them have to do it`, `De opdrachtgever vraagt ${s.num(ask)} mensen uit elke groep, en minstens ${s.num(least)} van hen moeten het doen`))),
+      ...groups.flatMap(g => part(g.name,
+        say(g.who, g.size === null ? '' : `${s.some(g.size, 'There is one of them|There are about # of them', 'Er is er één|Het zijn er ongeveer #')}${g.source ? ` (${bare(g.source)})` : ''}`),
+        Object.entries(g.signs).map(([id, x]) => `${signName(id, s.lang)}: ${markName(x.is, s.lang).toLowerCase()}${x.why ? `. ${bare(x.why)}` : ''}`).join('\n'),
+        g.better && `${t('What makes it clearly better for them', 'Wat het duidelijk beter voor hen maakt')}: ${g.better}`,
+        g.say && `${t('What the owner says to them', 'Wat de opdrachtgever tegen hen zegt')}: “${bare(g.say)}”`,
+        g.next.length ? `${t('Who comes after them', 'Wie er na hen komen')}: ${g.next.map(x => (x.why ? `${x.name} (${bare(x.why)})` : x.name)).join('; ')}` : '')),
+    ];
   }
 
   /** The amounts of a business model, each with where it comes from, and what has to be true for it to work. What is

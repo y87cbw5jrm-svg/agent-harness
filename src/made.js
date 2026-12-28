@@ -21,20 +21,29 @@
    A business that was taken apart (apart.js) is there to learn from. The owner can have several of them taken
    apart, one after the other, and the team learns from each that is in use.
 
+   The lowest hanging fruit (beachhead.js) is a guess until the owner has asked a few people of every group. What
+   they did decides which group is the beachhead, and the steps after it work for that group alone. The owner
+   keeps count, and once the group is won the team looks for the people next to them. When a group hangs too high,
+   or the owner gives up on it, the team looks for another with what was learned.
+
    A pit stop (pitstop.js) comes with advice: go on, change the PvE, or stop. The owner doesn't use it but
    decides on it, and what the owner decides is carried out at once: the changes the owner takes over make
    one new version of the PvE, and stop pauses everything. */
-import { need, clean, list, dayOf, plural, sentence, OWNER, SYSTEM, TEAM } from './util.js';
+import { need, clean, list, dayOf, plural, sentence, timeText, OWNER, SYSTEM, TEAM } from './util.js';
 import { checkCopy } from './rules.js';
 import { VALUE, checkSheet, checkSaves, judge, savesOf, savesText, sheetLines, trialText } from './leverage.js';
-import { FOUND, MODEL, QUESTIONS, carried, checkModel, foundOut, modelLines, modelText, startFor } from './model.js';
+import { FOUND, MODEL, QUESTIONS, carried, checkModel, foundOut, modelLines, modelText, sameWords, startFor } from './model.js';
 import { APART, MAX_APART, SIDES, apartText, checkApart, checkSubject, lessons, questionOf, sameSubject, subjectName, subjectText, takenText } from './apart.js';
+import { BEACH, aimText, beachLines, beachText, carriedCounts, checkBeach, checkCounts, countAgain, isWon, progressOf, ringsOf, sideFor, standingOf, triedOf, triedText, verdictOf, verdictText } from './beachhead.js';
 import { ADVICE_ON } from './pitstop.js';
 import { SECTIONS } from './pve.js';
 
 const DAY = 86400000;
-/** Whether what a step makes goes with the business model: the offer does, and looking back on a test doesn't. */
-const follows = s => !(s.sheet || s.model || s.review || s.needsTest || s.apart);
+/** Whether what a step makes goes with the business model and is made for the beachhead: the offer does, and
+    looking back on a test doesn't. */
+const follows = s => !(s.sheet || s.model || s.review || s.needsTest || s.apart || s.beach);
+/** How much of the counting is kept, for the line it makes. */
+const MAX_TALLY = 60;
 /** How long what was looked up about a business stays fresh. */
 const FRESH = 28 * DAY;
 /** The longest a part may be, in characters. */
@@ -82,6 +91,68 @@ export class Made {
     return this.inUse().filter(m => m.apart);
   }
 
+  /** The sheet with the small group the team wins first, or null. */
+  beach() {
+    return this.inUse().find(m => m.beach) || null;
+  }
+
+  /** The same, for as long as everything is made for that group alone. Once it is won and nobody looks for who comes
+      next, the business is there for everybody again. */
+  aimed() {
+    const m = this.beach();
+    return m && (!isWon(m) || this.seeks(m)) ? m : null;
+  }
+
+  /** Whether the team looks for who comes after the group that was won in m: not without the step, and not when the
+      owner went on without them. */
+  seeks(m) {
+    return isWon(m) && this.h.workflow.has(BEACH) && !this.without(m);
+  }
+
+  /** The sheet with who might come after the group that was won in m, when the owner put that aside; or null. */
+  without(m) {
+    const last = this.latest(BEACH);
+    return last.status === 'dropped' && last.rests === m.beach.groups[m.focus.n].name ? last : null;
+  }
+
+  /** What the team goes on from in a step: the last thing it made there. Of the small groups, what the owner put aside
+      doesn't count while the team still has a group, or when the owner sent that one back since. */
+  onFrom(step) {
+    const last = this.latest(step.id);
+    if (!step.beach || !last || last.status !== 'dropped') return last;
+    return this.beach() || this.list({ step: step.id }).find(m => m.status === 'sent_back' && m.endedAt > last.endedAt) || last;
+  }
+
+  /** How far that is, as in progressOf, with again: it is time to fill in the numbers again. null without one. */
+  beachNow() {
+    const m = this.beach(), now = this.h.now();
+    return m ? { id: m.id, title: m.title, ...progressOf(m, now), again: countAgain(m, now) } : null;
+  }
+
+  /** The same as a pit stop or a document keeps it: { id, title, name, size, counts, need, paid, profit, stage, won }.
+      won: how many groups were won so far, this one too. */
+  beachKept() {
+    const x = this.beachNow();
+    return x && { id: x.id, title: x.title, name: x.group.name, size: x.group.size, counts: x.group.counts, need: x.need, paid: x.paid, profit: x.profit, stage: x.stage, won: this.rings().filter(r => r.state === 'won').length };
+  }
+
+  /** What became of every group that people were asked in, whatever sheet it was on. */
+  groupsTried() {
+    return triedOf(this.list({ step: BEACH }));
+  }
+
+  /** The groups that were won, the one the team wins now, and who may come next. */
+  rings() {
+    return ringsOf(this.list({ step: BEACH }));
+  }
+
+  /** The group a step works for, { id, name }: the beachhead, in every step after it that makes something for
+      customers. null: it works for everybody. */
+  aimOf(s) {
+    const m = follows(s) ? this.aimed() : null, order = m ? this.h.workflow.get().order.map(x => x.id) : [];
+    return m && order.indexOf(s.id) >= order.indexOf(BEACH) ? { id: m.id, name: m.beach.groups[m.focus.n].name } : null;
+  }
+
   /** What was looked up on the web about a business, once for all agents, as long as it is fresh; or null. */
   lookedUp(of) {
     return this.h.store.all('facts').filter(x => sameSubject(x.of, of) && Date.parse(this.h.now()) - Date.parse(x.at) < FRESH).pop() || null;
@@ -111,25 +182,37 @@ export class Made {
     return foundOut(this.list({ step: MODEL }));
   }
 
-  /** Whether something the team made goes with a business model that was given up since, in a step after it.
-      What the owner wrote, and what the owner put right in a model, the owner looks after. */
+  /** Whether something the team made has had its time, because of what it was made for: see passed. */
   outgrown(m) {
-    if (!m.goesWith || m.by !== TEAM) return false;
-    if (m.status === 'replaced') return this.latest(m.step).id === m.id; /* letGo took it back */
-    if (m.status !== 'waiting' && !(m.status === 'in_use' && this.model())) return false;
-    const order = this.h.workflow.get().order.map(s => s.id), models = this.list({ step: MODEL });
-    return order.indexOf(m.step) >= order.indexOf(MODEL)
-      && models.slice(models.findIndex(x => x.id === m.goesWith)).some((x, i) => x.status === 'sent_back' || (i > 0 && (x.by === TEAM || x.chosen) && !!x.usedAt));
+    return !!this.passed(m);
   }
 
-  /** What still waits for a yes when its business model is given up isn't worth the owner's time any more: the
-      team makes it again for the next model. Nobody can tell whether the owner would have used it. */
+  /** Why something the team made has had its time: the business model it goes with was given up since ('model'), or
+      the team wins another group first than the one it was made for ('group'), in a step after that. '' while it
+      fits. What the owner wrote, and what the owner put right in a model, the owner looks after. */
+  passed(m) {
+    if (m.by !== TEAM) return '';
+    if (m.status === 'replaced') return this.latest(m.step).id === m.id ? m.gone || (m.goesWith ? 'model' : '') : ''; /* letGo took it back */
+    if (!['waiting', 'in_use'].includes(m.status)) return '';
+    if (m.goesWith && (m.status === 'waiting' || this.model())) {
+      const order = this.h.workflow.get().order.map(s => s.id), models = this.list({ step: MODEL });
+      if (order.indexOf(m.step) >= order.indexOf(MODEL)
+        && models.slice(models.findIndex(x => x.id === m.goesWith)).some((x, i) => x.status === 'sent_back' || (i > 0 && (x.by === TEAM || x.chosen) && !!x.usedAt))) return 'model';
+    }
+    const s = this.h.workflow.step(m.step), aim = s && this.aimOf(s);
+    return aim && !(m.aims && sameWords(m.aims.name, aim.name)) ? 'group' : '';
+  }
+
+  /** What still waits for a yes when the business model or the group it was made for is given up isn't worth the
+      owner's time any more: the team makes it again for the next one. Nobody can tell whether the owner would have
+      used it. */
   letGo() {
     for (const m of this.list({ status: 'waiting' })) {
-      if (!this.outgrown(m)) continue;
-      const note = 'The business model it goes with was given up.';
+      const why = this.passed(m);
+      if (!why) continue;
+      const note = why === 'model' ? 'The business model it goes with was given up.' : 'The team wins another group first now.';
       for (const r of this.h.meeting.linkedTo('made', m.id)) this.h.meeting.void(SYSTEM, r.id, note, { replaced: true });
-      this.settle(m, false, note, 'replaced');
+      this.update(this.settle(m, false, note, 'replaced'), { gone: why });
     }
   }
 
@@ -143,18 +226,26 @@ export class Made {
     return SIDES[(Math.max(0, this.h.activeAgents().findIndex(a => a.id === agent)) + this.list({ step: APART }).length) % SIDES.length];
   }
 
+  /** Where an agent starts to look for a group that hangs low. By turns, so that the team can choose from groups
+      that really differ. */
+  lookFrom(agent) {
+    return sideFor(this.h.activeAgents().findIndex(a => a.id === agent), this.list({ step: BEACH }).length);
+  }
+
   /** Whether a step has something to make now: { due, why }, { waiting } for the owner's yes or { trying }
       while the owner tries it, and what it made last. Something new is due after every test, or a week after
-      the last one came into use, when the step says so, and when an idea didn't hold. early: it needs a test
-      that has ended, and there is none yet. */
+      the last one came into use, when the step says so, and when an idea didn't hold. A beachhead that is won
+      asks for the next group. early: it needs a test that has ended, and there is none yet. */
   state(step, rounds = this.h.workflow.rounds()) {
-    const last = this.latest(step.id);
+    const last = this.onFrom(step);
     if (!last) return step.needsTest && !rounds ? { due: false, early: true } : { due: true, why: 'new' };
     if (last.status === 'waiting') return { due: false, waiting: last.id, made: last.id };
     if (last.status === 'trying') return { due: false, trying: last.id, made: last.id };
     if (step.apart && step.of && !this.list({ step: step.id }).some(m => m.status !== 'replaced' && sameSubject(m.apart.of, step.of))) return { due: true, why: 'subject', made: last.id };
     if (last.status === 'sent_back' || last.status === 'failed') return { due: true, why: last.status, made: last.id };
-    if (this.outgrown(last)) return { due: true, why: 'model', made: last.id };
+    if (step.beach) return last.status === 'in_use' && this.seeks(last) ? { due: true, why: 'won', made: last.id } : { due: false, made: last.id };
+    const passed = this.passed(last);
+    if (passed) return { due: true, why: passed, made: last.id };
     if (step.repeat === 'round') {
       const due = this.h.workflow.has('test') && last.round < rounds;
       return { due, made: last.id, ...(due ? { why: 'again' } : {}) };
@@ -174,15 +265,28 @@ export class Made {
     if (actor !== OWNER) return this.h.meeting.submit(actor, 'make', clean(step, 40), input);
     return this.h.store.tx(() => {
       const s = this.stepOf(step);
-      const last = this.latest(s.id);
-      const d = this.check({ serves: last ? last.serves : [], ...input, sheet: input.sheet || (last && last.sheet && { ...last.sheet, saves: savesOf(last) }), model: input.model || (last && last.model) || {}, apart: input.apart || (last && last.apart) || {} }, s, { owner: true });
+      const last = this.onFrom(s);
+      const d = this.check({ serves: last ? last.serves : [], ...input, sheet: input.sheet || (last && last.sheet && { ...last.sheet, saves: savesOf(last) }), model: input.model || (last && last.model) || {}, apart: input.apart || (last && last.apart) || {}, beach: input.beach || (last && last.beach) || {} }, s, { owner: true });
       const open = this.h.meeting.openOn('make', s.id);
       if (open) this.h.meeting.void(SYSTEM, open.id, 'The owner made it, so the team doesn’t have to.', { changed: true });
       if (last && ['waiting', 'trying'].includes(last.status)) this.settle(last, false, 'The owner changed it.', 'replaced');
       const m = this.insert(d, s, OWNER, input.chosen ? { chosen: true } : {});
       const tested = last && last.status === 'in_use' && last.trial && JSON.stringify(last.sheet.measure) === JSON.stringify(m.sheet.measure);
-      return tested ? this.putInUse(this.update(m, { trial: last.trial }), OWNER) : this.accept(m, s, OWNER);
+      const held = m.beach && last && last.status === 'in_use' ? this.holds(m, last) : null;
+      return tested ? this.putInUse(this.update(m, { trial: last.trial }), OWNER) : held ? this.putInUse(this.update(m, held), OWNER) : this.accept(m, s, OWNER);
     });
+  }
+
+  /** What a new version of the owner's keeps of the beachhead: everything, when the group is still in it. null when
+      it isn't, and then the owner asks people first. */
+  holds(m, last) {
+    const place = i => m.beach.groups.findIndex(g => sameWords(g.name, last.beach.groups[i].name)), n = place(last.focus.n), { focus, moved, askedAt, tally, won, had } = last;
+    if (n < 0) return null;
+    return {
+      focus: { ...focus, n }, counts: { ...m.counts, ...(last.counts[focus.n] ? { [n]: last.counts[focus.n] } : {}) },
+      ...(moved ? { moved } : {}), ...(askedAt ? { askedAt } : {}), ...(won ? { won } : {}),
+      ...(tally ? { tally: tally.map(x => ({ ...x, n: place(x.n) })).filter(x => x.n >= 0) } : {}), ...(had ? { had: had.map(x => ({ ...x, n: place(x.n) })).filter(x => x.n >= 0) } : {}),
+    };
   }
 
   /** The other drafts of the team's last meeting on a step, next to what came of it: [{ id, draft, votes }]. */
@@ -223,7 +327,8 @@ export class Made {
       need(text.length <= PART_MAX, `“${name}” is too long: at most ${PART_MAX} characters.`);
       return { name, text };
     });
-    const missing = parts.filter(p => !p.text);
+    /* The owner's own groups need no text beside them: what people do decides anyway. */
+    const missing = s.beach && owner ? [] : parts.filter(p => !p.text);
     need(!missing.length, `“${s.name}” needs every part. Missing: ${missing.map(p => p.name).join(', ')}.`);
     const named = [...new Set(list(input.serves).map(x => clean(x, 80)).filter(Boolean))];
     /* A pit stop is about the whole business PvE. */
@@ -235,7 +340,7 @@ export class Made {
       const wrong = checkCopy([title, ...parts.map(p => p.text)].join('\n'));
       need(!wrong.length, wrong.join(' '));
     }
-    return { title, parts, serves, ...(s.sheet ? { sheet: checkSheet(input.sheet, parts, { owner }) } : {}), ...(s.model ? { model: this.checkModel(input.model, owner) } : {}), ...(s.apart ? { apart: this.checkApart(input.apart, s, owner) } : {}), ...(s.review ? { review: this.h.pitstop.check(input) } : {}) };
+    return { title, parts: s.beach ? parts.filter(p => p.text) : parts, serves, ...(s.sheet ? { sheet: checkSheet(input.sheet, parts, { owner }) } : {}), ...(s.model ? { model: this.checkModel(input.model, owner) } : {}), ...(s.apart ? { apart: this.checkApart(input.apart, s, owner) } : {}), ...(s.beach ? { beach: checkBeach(input.beach, parts, { owner, before: this.groupsTried() }) } : {}), ...(s.review ? { review: this.h.pitstop.check(input) } : {}) };
   }
 
   /** The sums of a business model, held against the plan's budget and what the owner found out. */
@@ -254,9 +359,9 @@ export class Made {
   }
 
   insert(d, s, by, more = {}) {
-    const root = this.h.pve.root(), model = follows(s) ? this.model() : null;
+    const root = this.h.pve.root(), model = follows(s) ? this.model() : null, aims = this.aimOf(s);
     const id = `made-${this.h.store.next('made')}`;
-    const m = { id, step: s.id, name: s.name, ...d, ...(d.model ? { learned: carried(d.model, this.found()) } : {}), ...(d.apart ? { apart: this.whole(d.apart) } : {}), ...(model ? { goesWith: model.id } : {}), by, ...more, status: 'made', round: this.h.workflow.rounds(), pveVersion: root ? root.version : null, createdAt: this.h.now(), ...(s.review ? { facts: this.h.pitstop.facts() } : {}) };
+    const m = { id, step: s.id, name: s.name, ...d, ...(d.model ? { learned: carried(d.model, this.found()) } : {}), ...(d.apart ? { apart: this.whole(d.apart) } : {}), ...(d.beach ? { counts: carriedCounts(d.beach, this.groupsTried()) } : {}), ...(model ? { goesWith: model.id } : {}), ...(aims ? { aims } : {}), by, ...more, status: 'made', round: this.h.workflow.rounds(), pveVersion: root ? root.version : null, createdAt: this.h.now(), ...(s.review ? { facts: this.h.pitstop.facts() } : {}) };
     this.h.store.insert('made', id, m, m.createdAt);
     this.h.log(by, 'made.saved', id, { step: s.id, name: s.name, title: d.title, ...more });
     return m;
@@ -268,13 +373,15 @@ export class Made {
     return next;
   }
 
-  /** What happens after the yes: the team works from it, or, with an idea, the owner tries it first. The
-      advice of a pit stop is carried out. */
+  /** What happens after the yes: the team works from it, or, with an idea, the owner tries it first. With small
+      groups the owner asks a few people of each, unless they were asked before. The advice of a pit stop is
+      carried out. */
   accept(m, s, by) {
     if (s.review) return this.conclude(m, {}, by);
-    if (!s.sheet) return this.putInUse(m, by);
+    if (!s.sheet && !s.beach) return this.putInUse(m, by);
     this.h.log(by, 'made.trying', m.id, { step: m.step, name: m.name });
-    return this.update(m, { status: 'trying', yesAt: this.h.now() });
+    const now = this.update(m, { status: 'trying', yesAt: this.h.now() });
+    return s.beach ? this.land(now, null, by) : now;
   }
 
   /** From now on the team works from this one, and the one before it has had its time. Another business that was
@@ -296,13 +403,14 @@ export class Made {
     const m = this.insert(d, s, TEAM);
     if (!s.ask && !(s.review && m.review.advice !== 'go_on')) {
       this.accept(m, s, TEAM);
-      return { kind: 'made', id: m.id, note: s.sheet ? `The owner tries ${m.id}, “${m.title}”, once.` : s.review ? `${m.id}: the team goes on with the plan as it is.` : `${m.id}, “${m.title}”, is in use.` };
+      return { kind: 'made', id: m.id, note: s.sheet ? `The owner tries ${m.id}, “${m.title}”, once.` : s.beach ? `The owner asks a few people of each group in ${m.id}, “${m.title}”.` : s.review ? `${m.id}: the team goes on with the plan as it is.` : `${m.id}, “${m.title}”, is in use.` };
     }
     const approval = this.h.approvals.request(TEAM, {
       type: 'made', subject: m.id,
-      summary: s.sheet ? `Try “${m.title}” once, at no cost (${s.name})` : s.review ? `${s.name}: the team advises to ${ADVICE_ON[m.review.advice]}. “${m.title}”` : `Use “${m.title}” (${s.name})`,
+      summary: s.sheet ? `Try “${m.title}” once, at no cost (${s.name})` : s.beach ? `Ask a few people of ${m.beach.groups.length === 1 ? 'one group' : `each of ${m.beach.groups.length} groups`}, for nothing: “${m.title}” (${s.name})` : s.review ? `${s.name}: the team advises to ${ADVICE_ON[m.review.advice]}. “${m.title}”` : `Use “${m.title}” (${s.name})`,
       reasons: s.sheet ? [`You try it once before the team builds on it: about ${m.sheet.minutes} minutes of your time, and no money.`,
         sentence(`${VALUE.name}: ${this.saves(m, { you: true })}`)]
+        : s.beach ? [beachText(m, this.h.policy().currency, this.h.now()), `You ask them yourself, one by one: about ${timeText(m.beach.minutes)} of your time, and no money. What they do decides which group the team wins first.`]
         : s.review ? ['You decide: go on, change the plan or stop.', ...m.review.changes.map((c, i) => `${i + 1}. ${c.text} Why: ${c.why}`)]
           : [...(m.model ? [modelText(m, this.h.policy().currency)] : m.apart ? [apartText(m)] : []), `“${s.name}” waits for your yes before the team works from it.`],
     });
@@ -314,38 +422,51 @@ export class Made {
   forMeeting(stepId) {
     const s = this.h.workflow.step(stepId);
     need(s && s.type === 'make', `"${stepId}" isn't a step the team makes something in now.`, 'not_found');
-    const last = this.latest(s.id);
-    const other = s.apart && s.of && last && !sameSubject(last.apart.of, s.of);
+    const last = this.onFrom(s);
+    const other = s.apart && s.of && last && !sameSubject(last.apart.of, s.of), { currency } = this.h.policy(), now = this.h.now(), why = last ? this.passed(last) : '';
+    /* What a step makes for customers is for the beachhead alone, when there is one. */
+    const aim = this.aimOf(s), beach = aim || s.model || s.review || s.beach ? this.aimed() : null, group = beach && beach.beach.groups[beach.focus.n];
     const before = !last ? ''
       : other ? `What was taken apart before this, ${subjectName(last.apart.of)} (${last.id}), is something else: this one starts from nothing.`
+      : s.beach ? [last.status === 'sent_back' ? sentence(`The owner sent ${last.id} back: ${last.note}`) : last.status === 'failed' ? `No group in ${last.id} hangs low. Find others, with what these people did.` : '',
+          group && isWon(beach) ? `“${group.name}” is won (${beach.id}). Now find who comes next: people next to them, who want nearly the same, and a little more of them.${group.next.length ? ` The team named then: ${group.next.map(x => (x.why ? `${x.name} (${x.why})` : x.name)).join('; ')}.` : ''} Take along what worked.` : ''].filter(Boolean).join(' ')
       : last.status === 'sent_back' ? `The owner sent ${last.id} back: ${last.note}`
         : last.status === 'failed' ? `The last idea, ${last.id}, “${last.title}”, was tried and dropped. ${trialText(last)} Find another, with what that test showed.`
           : s.sheet ? `The last idea is ${last.id}, “${last.title}”. Find another change, or a better way to make that one.`
-            : this.outgrown(last) ? `The last one is ${last.id}, which goes with an earlier business model: keep what still fits, and change what doesn’t.`
+            : why === 'model' ? `The last one is ${last.id}, which goes with an earlier business model: keep what still fits, and change what doesn’t.`
+            : why === 'group' ? `The last one is ${last.id}, which wasn’t made for “${group.name}”: keep what fits them, and change what doesn’t.`
               : last.decision ? `At the last one, ${last.id}, the owner decided to ${ADVICE_ON[last.decision.what]}. Look at what has happened since.`
               : `The last one is ${last.id}: make it better with what is known now.`;
     const facts = s.review || (s.apart && s.of && s.of.kind === 'ours') ? this.h.pitstop.lines() : null;
+    /* Who comes by themselves already is the first place to look for people who are easy to win. */
+    const grows = s.beach ? this.h.growth.list({ open: true }).map(g => this.h.understand.finding(g.finding).summary) : [], tried = s.beach ? this.groupsTried() : [];
     /* A step that works for customers starts from what the change is worth to them. */
     const idea = s.sheet || s.review || s.apart ? null : this.idea();
     /* What a step makes goes with the business model, when there is one. */
-    const model = follows(s) ? this.model() : null, found = s.model ? this.found() : [];
+    const model = follows(s) || s.beach ? this.model() : null, found = s.model ? this.found() : [];
     /* What was learned from others is for every step that still has something to make up. */
     const learnt = s.apart || s.review || s.needsTest ? [] : this.apart();
     const told = wrong => found.filter(x => (x.known === 'wrong') === wrong).map(x => `“${x.text.replace(/\.$/, '')}” (${x.source})`).join('; ');
     return {
-      question: s.sheet ? 'Which change does the owner try first, at no cost?' : s.model ? 'Which business model does the team work from?' : s.review ? 'What does the team advise the owner at this pit stop: go on, change the plan or stop?' : s.apart ? questionOf(s.of) : `What does the team make in “${s.name}”?`,
+      question: s.sheet ? 'Which change does the owner try first, at no cost?' : s.model ? 'Which business model does the team work from?' : s.review ? 'What does the team advise the owner at this pit stop: go on, change the plan or stop?' : s.apart ? questionOf(s.of) : s.beach ? 'Which small group of people can this business win first, and who comes after them?' : `What does the team make in “${s.name}”?`,
       context: [
         s.task, s.apart ? `What to take apart: ${subjectText(s.of)}` : '', `Its parts: ${s.parts.join('; ')}.`, before,
         ...learnt.map(m => `${m.by === OWNER ? 'The owner' : 'The team'} took ${subjectName(m.apart.of)} apart (${m.id}). ${apartText(m)} ${lessons(m.apart)}`),
         learnt.length ? 'Learn from how it works, and copy no name, text or picture of it. The plan leads.' : '',
-        idea ? `The team builds on ${idea.id}, the change “${idea.sheet.before} → ${idea.sheet.after}”. ${sentence(`${VALUE.name}: ${this.saves(idea)}`)} Say what people get back from it. A price leaves them clearly better off: it takes a share of what the change is worth to them, and never all of it. A number that is still a guess is no promise, so customers don’t read it.` : '',
-        model ? `The team works from the business model ${model.id}, “${model.title}”. ${modelText(model, this.h.policy().currency)} What this step makes goes with it: the same people, the same way to earn. What is still a guess is no promise.` : '',
+        idea ? `The team builds on ${idea.id}, the change “${idea.sheet.before} → ${idea.sheet.after}”. ${sentence(`${VALUE.name}: ${this.saves(idea)}`)} ${s.beach ? 'The fruit hangs lowest where this saves each of them the most.' : 'Say what people get back from it. A price leaves them clearly better off: it takes a share of what the change is worth to them, and never all of it. A number that is still a guess is no promise, so customers don’t read it.'}` : '',
+        model ? `The team works from the business model ${model.id}, “${model.title}”. ${modelText(model, currency)} ${s.beach ? 'Look for a small part of the people it is for, who pay the way it earns.' : 'What this step makes goes with it: the same people, the same way to earn. What is still a guess is no promise.'}` : '',
+        aim ? `The team wins one small group first, and makes this for them alone (${beach.id}). ${aimText(beach, currency, now)} Speak to these people and to nobody else. Everybody else waits until this group is won.` : '',
+        beach && s.model ? `The team wins one small group first (${beach.id}). ${aimText(beach, currency, now)} The model works for them first, and what they do counts for more than a guess.` : '',
+        beach && s.review ? `Hold the beachhead against the facts too: is “${group.name}” still the group to win first?` : '',
+        tried.length ? `What people did when the owner asked them, group by group: ${triedText(tried)}` : '',
+        grows.length ? `People who come by themselves already: ${grows.join(' ')}` : '',
+        s.beach ? 'Nobody asked these people yet when you write it, so how low a group hangs is a guess. The owner asks them all for the same first step, and what they do decides.' : '',
         told(false) ? `The owner found out that this is true: ${told(false)}.` : '',
         told(true) ? `The owner found out that this isn’t true, so no model rests on it: ${told(true)}.` : '',
         s.review ? 'The owner decides on the advice.' : '',
         s.review && this.model() ? `Hold the business model against the facts too. Ask of it: ${QUESTIONS.join(' ')}` : '',
         s.seen ? 'Customers will read it: no urgency or scarcity, and no shaming.' : '',
-        s.ask && !s.review ? `It waits for the owner’s yes before ${s.sheet ? 'the owner tries it' : 'the team works from it'}.` : '',
+        s.ask && !s.review ? `It waits for the owner’s yes before ${s.sheet ? 'the owner tries it' : s.beach ? 'the owner asks anybody' : 'the team works from it'}.` : '',
         s.sheet ? 'What the owner measures decides whether the team builds on it.' : '',
       ].filter(Boolean).join(' '),
       ...(facts ? { facts: `The facts. The business: ${facts.project.join(' ')} The plan next to the numbers: ${facts.innovation.join(' ')} The team: ${facts.team.join(' ')}` } : {}),
@@ -417,7 +538,7 @@ export class Made {
   use(actor, id) {
     this.h.requireOwner(actor, 'Only the owner says yes to what the team made.');
     const m = this.get(id);
-    need(m.status === 'waiting', m.status === 'in_use' ? `${id} is in use already.` : m.status === 'trying' ? `You said yes to ${id} already: try it once, and fill in what you measured.` : `${id} doesn’t wait for a yes.`, 'conflict');
+    need(m.status === 'waiting', m.status === 'in_use' ? `${id} is in use already.` : m.status === 'trying' ? `You said yes to ${id} already: ${m.beach ? 'ask a few people of each group, and fill in what they did' : 'try it once, and fill in what you measured'}.` : `${id} doesn’t wait for a yes.`, 'conflict');
     this.h.approvals.decide(OWNER, m.approval, 'approve');
     return this.get(id);
   }
@@ -429,6 +550,7 @@ export class Made {
     this.h.requireOwner(actor, 'Only the owner says what the test showed: it was done in the real world.');
     return this.h.store.tx(() => {
       const m = this.get(id);
+      need(m.sheet, `${id} has no number to measure before and after.`, 'conflict');
       need(m.status === 'trying', m.status === 'waiting' ? `Say yes to ${id} first, and then try it.` : `${id} isn’t being tried now.`, 'conflict');
       const { held, text } = judge(m.sheet.measure, before, after);
       need(minutes === null || (typeof minutes === 'number' && Number.isFinite(minutes) && minutes >= 0), 'The time it took is a number of minutes.');
@@ -483,9 +605,100 @@ export class Made {
     return savesText(savesOf(m), this.h.policy().currency, { you });
   }
 
-  /** The owner goes on without the test: the team builds on the idea as it is, and nothing is scored. */
+  /** What people did in the groups of a sheet, by the owner: rows is { n: { asked, yes, paid, in, out, size, note } },
+      with n counted from 0, and every number a total from the start. Once every group has its answer the group that
+      hangs lowest is the beachhead, or the one the owner picks along with the numbers; when none hangs low, the team
+      looks for others. Later the owner keeps count of the beachhead the same way, and that says when it is won. */
+  asked(actor, id, rows, { pick } = {}) {
+    this.h.requireOwner(actor, 'Only the owner says what people did: it happened in the real world.');
+    return this.h.store.tx(() => {
+      const m = this.get(id);
+      need(m.beach, `${id} has no groups of people to ask.`, 'conflict');
+      need(['trying', 'in_use'].includes(m.status), m.status === 'waiting' ? `Say yes to ${id} first, and then ask them.` : `The team doesn’t work with ${id} any more.`, 'conflict');
+      const given = Object.entries(rows && typeof rows === 'object' ? rows : {}).map(([n, row]) => [Number(n), row]);
+      need(given.length, 'Fill in what people did in at least one group.');
+      const counts = { ...m.counts }, at = this.h.now(), was = isWon(m);
+      for (const [n, row] of given) counts[n] = checkCounts(row, this.groupOf(m, n).name, counts[n]);
+      const more = m.focus && counts[m.focus.n] && counts[m.focus.n].paid > ((m.counts || {})[m.focus.n] || { paid: 0 }).paid;
+      const now = this.update(m, { counts, askedAt: at, ...(more ? { moved: at } : {}), tally: [...(m.tally || []), ...given.map(([n]) => { const { asked, yes, paid, in: got, out } = counts[n]; return { at, n, asked, yes, paid, in: got, out }; })].slice(-MAX_TALLY) });
+      this.h.log(OWNER, 'made.asked', id, { step: m.step, name: m.name, groups: given.map(([n]) => ({ name: m.beach.groups[n].name, ...counts[n] })) });
+      if (m.status === 'trying') return this.land(now, pick);
+      if (isWon(now) && !was) this.h.log(OWNER, 'made.won', id, { step: m.step, name: m.name, group: m.beach.groups[m.focus.n].name });
+      if (!isWon(now) && was) this.stay(m.step, 'By the owner’s numbers the group isn’t won yet, so the team doesn’t look for the next one now.');
+      return pick == null || pick === m.focus.n ? now : this.pick(OWNER, id, pick);
+    });
+  }
+
+  groupOf(m, n) {
+    const g = Number.isInteger(n) ? m.beach.groups[n] : null, many = m.beach.groups.length;
+    need(g, many === 1 ? `${m.id} has one group: pick that one.` : `${m.id} has ${many} groups: pick from 1 to ${many}.`);
+    return g;
+  }
+
+  /** Once every group has its answer, or the owner picks one, the team knows whom to win first, and its forecast that
+      this would be the group it put first is scored. pick: which one, from 0. */
+  land(m, pick = null, by = OWNER) {
+    const v = verdictOf(m), n = pick ?? (v.best ? v.best.n : null), at = this.h.now();
+    if (pick == null && !v.done) return m;
+    if (pick != null) this.groupOf(m, pick);
+    const done = n == null ? this.update(m, { status: 'failed', endedAt: at }) : this.update(m, { focus: { n, at, by: pick == null ? 'numbers' : OWNER, asked: standingOf(m)[n].counts.asked } });
+    const first = standingOf(m)[0], note = verdictText(done);
+    for (const r of this.h.meeting.linkedTo('trial', m.id)) {
+      if (first.counts.asked) this.h.meeting.resolve(SYSTEM, r.id, n === 0, { note });
+      else this.h.meeting.void(SYSTEM, r.id, 'The owner picked a group before anybody in the first one was asked, so nothing answers this forecast.');
+    }
+    this.h.log(by, n == null ? 'made.missed' : 'made.landed', m.id, { step: m.step, name: m.name, ...(n == null ? {} : { group: m.beach.groups[n].name, by: done.focus.by }) });
+    if (n == null) return done;
+    const now = this.putInUse(done, by);
+    this.letGo();
+    return now;
+  }
+
+  /** The owner picks which group the team wins first: before everybody was asked, or instead of the one it wins now.
+      The one it leaves is won, or given up when more people in it were asked since the team began to win it. */
+  pick(actor, id, n) {
+    this.h.requireOwner(actor, 'Only the owner picks the group. Otherwise what people do decides.');
+    return this.h.store.tx(() => {
+      const m = this.get(id);
+      need(m.beach, `${id} has no groups to pick from.`, 'conflict');
+      need(['trying', 'in_use'].includes(m.status), m.status === 'waiting' ? `Say yes to ${id} first.` : `The team doesn’t work with ${id} any more.`, 'conflict');
+      const g = this.groupOf(m, n);
+      if (m.status === 'trying') return this.land(m, n);
+      need(m.focus.n !== n, `“${g.name}” is the beachhead already.`, 'conflict');
+      const all = standingOf(m), last = this.latest(m.step), at = this.h.now(), { moved: _moved, won: _won, ...rest } = m;
+      need(last.id === id || !['waiting', 'trying'].includes(last.status), `The next groups are there already, in ${last.id}: go on with those, or put them aside first.`, 'conflict');
+      const what = isWon(m) ? 'won' : all[m.focus.n].counts.asked > m.focus.asked ? 'left' : '';
+      this.stay(m.step, 'The owner picked another group.');
+      this.update(rest, { focus: { n, at, by: OWNER, asked: all[n].counts.asked }, had: [...(m.had || []).filter(x => x.n !== n), ...(what ? [{ n: m.focus.n, what, at }] : [])] });
+      this.h.log(OWNER, 'made.landed', id, { step: m.step, name: m.name, group: g.name, by: OWNER });
+      this.letGo();
+      return this.get(id);
+    });
+  }
+
+  /** The owner says the group is won, whatever the numbers say: the team looks for the people next to them. */
+  onward(actor, id) {
+    this.h.requireOwner(actor, 'Only the owner says that a group is won. Otherwise the numbers do.');
+    return this.h.store.tx(() => {
+      const m = this.get(id);
+      need(m.beach && m.status === 'in_use', `${id} isn’t the beachhead the team wins now.`, 'conflict');
+      need(!isWon(m), 'This group is won already.', 'conflict');
+      this.h.log(OWNER, 'made.won', id, { step: m.step, name: m.name, group: m.beach.groups[m.focus.n].name, by: OWNER });
+      return this.update(m, { won: { at: this.h.now(), by: OWNER } });
+    });
+  }
+
+  /** A meeting about the next group stops, because the team stays with the one it has. */
+  stay(step, note) {
+    const open = this.h.meeting.openOn('make', step);
+    if (open) this.h.meeting.void(SYSTEM, open.id, note, { changed: true });
+  }
+
+  /** The owner goes on without the test: the team builds on the idea as it is, and nothing is scored. Without
+      asking anybody, the team starts with the group it put first. */
   skip(actor, id) {
     this.h.requireOwner(actor, 'Only the owner goes on without the test.');
+    if (this.get(id).beach) return this.pick(actor, id, 0);
     return this.h.store.tx(() => {
       const m = this.get(id);
       need(m.status === 'trying', `${id} isn’t being tried now.`, 'conflict');
@@ -526,7 +739,9 @@ export class Made {
       const m = this.get(id);
       need(['waiting', 'trying', 'in_use'].includes(m.status), `${id} isn’t in use, and doesn’t wait for a yes.`, 'conflict');
       this.h.log(OWNER, 'made.dropped', id, { step: m.step, name: m.name });
-      if (m.status !== 'in_use') return this.settle(m, false, 'The owner doesn’t use it.', 'dropped');
+      /* After a group that was won, the owner goes on without the next one. */
+      const on = m.beach ? this.beach() : null, rests = on && on.id !== id && isWon(on) ? { rests: on.beach.groups[on.focus.n].name } : {};
+      if (m.status !== 'in_use') return this.update(this.settle(m, false, 'The owner doesn’t use it.', 'dropped'), rests);
       return this.update(m, { status: 'dropped', endedAt: this.h.now() });
     });
   }
@@ -553,7 +768,7 @@ export class Made {
   text(id, { you = false } = {}) {
     const m = this.get(id);
     if (m.apart) return takenText(m, { you });
-    const sheet = [...sheetLines(m, this.h.policy().currency, { you }), ...modelLines(m, this.h.policy().currency, { you })].map(([what, text]) => `${what}: ${text}`).join('\n');
+    const sheet = [...sheetLines(m, this.h.policy().currency, { you }), ...modelLines(m, this.h.policy().currency, { you }), ...beachLines(m, this.h.policy().currency, this.h.now(), { you })].map(([what, text]) => `${what}: ${text}`).join('\n');
     const advice = m.review ? [`The advice: ${ADVICE_ON[m.review.advice]}.${m.decision ? ` Decided: ${ADVICE_ON[m.decision.what]}.` : ''}`, ...m.review.changes.map((c, i) => `${i + 1}. ${c.text} Why: ${c.why}`)].join('\n') : '';
     return [m.title, ...(sheet ? [sheet] : []), ...(advice ? [advice] : []), ...m.parts.map(p => (m.parts.length > 1 ? `${p.name}\n${p.text}` : p.text))].join('\n\n');
   }

@@ -21,6 +21,7 @@ import { checkLaunch } from './rules.js';
 import { ADVICE, catalog, formatKit } from './ui.js';
 import { firstGuess, modelText } from './model.js';
 import { apartText } from './apart.js';
+import { STAGES, beachText, countsText, farText, groupText, standingOf, yardText } from './beachhead.js';
 import { HOW, checkOutside, newKey, hashOf, looksLikeKey } from './outside.js';
 
 export { HarnessError, OWNER, SYSTEM, TEAM, DEFAULT_POLICY, ALWAYS_OWNER, SOURCE_KINDS, FRESH_DAYS, GROWTH, HOW, checkLaunch };
@@ -139,13 +140,13 @@ export class Harness {
     this.meeting.on('make', {
       question: step => this.made.forMeeting(step),
       check: (input, step) => this.made.check(input, step),
-      summary: d => `${d.title}: ${d.sheet ? `${d.sheet.before} → ${d.sheet.after}. ` : ''}${d.model ? `${modelText(d, cur())} ` : ''}${d.apart ? `${apartText(d)} ` : ''}${d.review ? `${sentence(`Advice: ${ADVICE_ON[d.review.advice]}`)} ${d.review.changes.map(c => c.text).join(' ')} ` : ''}${d.parts.map(p => p.text).join(' ')}`,
-      /* An idea with a test sheet is tried in the real world, and that answers its forecast. The advice of
-         a pit stop is answered by what the owner decides. */
-      forecast: d => (d.sheet ? 'The chance that the first test shows it helps' : d.review ? 'The chance that the owner follows this advice' : 'The chance that the owner uses it without changes'),
+      summary: d => `${d.title}: ${d.sheet ? `${d.sheet.before} → ${d.sheet.after}. ` : ''}${d.model ? `${modelText(d, cur())} ` : ''}${d.apart ? `${apartText(d)} ` : ''}${d.beach ? `${beachText(d, cur(), this.now())} ` : ''}${d.review ? `${sentence(`Advice: ${ADVICE_ON[d.review.advice]}`)} ${d.review.changes.map(c => c.text).join(' ')} ` : ''}${d.parts.map(p => p.text).join(' ')}`,
+      /* An idea with a test sheet is tried in the real world, and that answers its forecast. What people do in
+         small groups answers which one hangs lowest, and what the owner decides answers the advice of a pit stop. */
+      forecast: d => (d.sheet ? 'The chance that the first test shows it helps' : d.beach ? `The chance that “${d.beach.groups[0].name}” turns out to hang lowest, once people in every group were asked` : d.review ? 'The chance that the owner follows this advice' : 'The chance that the owner uses it without changes'),
       adopt: (d, round) => this.made.adopt(d, round.work.subject),
-      link: (work, d) => (d.sheet ? { trial: work.id } : work.waiting ? { made: work.id } : null),
-      never: (work, d) => (d.sheet || work.waiting ? null : 'This step doesn’t wait for the owner’s yes, so nothing answers this forecast.'),
+      link: (work, d) => (d.sheet || d.beach ? { trial: work.id } : work.waiting ? { made: work.id } : null),
+      never: (work, d) => (d.sheet || d.beach || work.waiting ? null : 'This step doesn’t wait for the owner’s yes, so nothing answers this forecast.'),
     });
 
     this.approvals.on('spend', {
@@ -488,7 +489,7 @@ export class Harness {
     const findings = this.understand.findings({ open: true }).map(f => ({ id: f.id, kind: f.kind, summary: f.summary }));
     const experiments = this.experiments.list(actor).filter(e => !ENDED.includes(e.status));
     const m = this.data.money({ days: 28 });
-    const flow = this.workflow.view(actor);
+    const flow = this.workflow.view(actor), beach = this.made.beachNow();
     const unclassed = this.growth.channels().filter(c => c.kind === 'unknown').map(c => c.channel);
     const base = {
       workspace: (this.workspace() || {}).name,
@@ -504,6 +505,7 @@ export class Harness {
       sources: this.data.sources().map(s => ({ id: s.id, kind: s.kind, status: s.status, provides: s.provides, lastImport: s.lastImport, fresh: s.fresh })),
       workflow: { name: flow.name, steps: flow.steps.map(({ step, name, state, made }) => ({ step, name, state, ...(made ? { made } : {}) })), next: flow.next },
       pves: this.pve.list(),
+      ...(beach ? { beachhead: { made: beach.id, group: beach.group.name, ...(beach.group.size === null ? {} : { size: beach.group.size }), did: countsText(beach.group.counts), far: farText(beach, m.currency), says: STAGES[beach.stage].join('. '), ...(actor === OWNER && beach.again ? { again: `It is a week since you filled in the numbers: harness made asked ${beach.id} ${beach.group.n + 1} --asked <number> --yes <number> --paid <number> --in <amount> --out <amount>` } : {}) } } : {}),
       ui: this.uiSummary(),
       seats: this.teamSeats(),
       gaps: trace.summary,
@@ -523,7 +525,7 @@ export class Harness {
         })),
         meetings,
         documents: { made: this.documents.all().length, fresh: this.documents.news().map(d => ({ id: d.id, name: d.name, title: d.title, day: d.day })), closed: !!this.documents.closed() },
-        toTry: this.made.list({ status: 'trying' }).map(m => ({ made: m.id, title: m.title, measure: m.sheet.measure, ask: VALUE.ask, next: `When you have tried it: harness made tried ${m.id} --before <number> --after <number>`, worth: `When the people who need it told you: harness made worth ${m.id} heard --source "who said it"` })),
+        toTry: this.made.list({ status: 'trying' }).map(m => (m.beach ? { made: m.id, title: m.title, ask: `${yardText(m.beach.measure, m.beach.groups.length === 1)}.`, groups: standingOf(m).map(g => ({ group: g.n + 1, name: g.name, say: g.say, so_far: groupText(g, m.beach.measure) })), next: `When you have asked them: harness made asked ${m.id} <group> --asked <number> --yes <number> --paid <number>` } : { made: m.id, title: m.title, measure: m.sheet.measure, ask: VALUE.ask, next: `When you have tried it: harness made tried ${m.id} --before <number> --after <number>`, worth: `When the people who need it told you: harness made worth ${m.id} heard --source "who said it"` })),
         ...(find ? { toFindOut: find } : {}),
         toScore: this.meeting.toScore()
           .map(r => ({ meeting: r.id, question: r.question, next: `When you know the answer: harness resolve ${r.id} yes|no` })),

@@ -11,10 +11,11 @@ import { LIBRARY, ONE_PART } from '../src/workflow.js';
 import { apartFields, besideApart, nameOf as tookApart, stepSubject, subjectLine, takenView } from './apart.js';
 import { appState, checkDraft, nextStep, todo, questionsAhead, NAMES, STAGE_STEP } from './agents.js';
 import { crew, face, icon, looks, me } from './art.js';
+import { askGroups, beachCard, beachFields, besideBeach, countForm, decidedView, groupsView } from './beachhead.js';
 import { CLOSING, besideIt, docsCard, goOnRow, newsCard, readIt, testDocs } from './documents.js';
 import { html, raw, askForm, button, outward, tile, row, list, pill, fold, line, area, choice, tickbox } from './html.js';
 import { sameSubject, subjectName } from '../src/apart.js';
-import { VALUE, savesOf } from '../src/leverage.js';
+import { VALUE, low, savesOf } from '../src/leverage.js';
 import { change, costsNothing, sheetCard, sheetFields, worthBlock, worthFields } from './map.js';
 import { besidePlan, modelFields, modelView, restsCard, whatIfs } from './model.js';
 import { APPS, called, opensAt, placeOf } from './outside.js';
@@ -48,7 +49,7 @@ export function homeList(items, state) {
     ${b.profit ? html`<p class="fig"><b>${b.profit}</b> profit in 4 weeks</p>` : ''}
     <div class="foot"><span class="small mut">${b.savedAt ? `Saved ${when(b.savedAt, new Date().toISOString())}` : 'Only on this page: not saved'}</span>${button('open', 'Open', { id: b.id, kind: b.turn === 'you' ? 'primary' : '', pic: 'on' })}</div></article>`)}`;
 }
-const lowFirst = s => (s ? s[0].toLowerCase() + s.slice(1) : s);
+const lowFirst = s => (s ? low(s) : s);
 /** A moment inside a sentence: today and yesterday get a small letter, a weekday keeps its capital. */
 const when = (iso, now) => whenText(iso, now).replace(/^(To|Yester)day/, lowFirst);
 
@@ -249,7 +250,7 @@ function askWorth(h, ui, m) {
     worthFields(f, s.known, currencyOf(h)), area(f('source'), 'Who said it, or which numbers show it?', '', { rows: 2, place: 'The planner, after a day with the new order' }));
 }
 
-const partsOf = (h, ui, m, worth = '') => (m.sheet ? sheetCard(m, h.now(), worth) : m.business ? modelView(h, ui, m) : m.apart ? takenView(ui, m) : html`<div class="paper"><h3>${m.title}</h3>${m.parts.map(p => html`${m.parts.length > 1 ? html`<h4>${p.name}</h4>` : ''}<p>${p.text}</p>`)}</div>`);
+const partsOf = (h, ui, m, worth = '') => (m.sheet ? sheetCard(m, h.now(), worth) : m.business ? modelView(h, ui, m) : m.beach ? groupsView(h, ui, m) : m.apart ? takenView(ui, m) : html`<div class="paper"><h3>${m.title}</h3>${m.parts.map(p => html`${m.parts.length > 1 ? html`<h4>${p.name}</h4>` : ''}<p>${p.text}</p>`)}</div>`);
 const servesText = m => (m.serves.length ? html`<p class="small mut">It serves this in your plan: ${and(m.serves.map(lowFirst))}.</p>` : '');
 
 /** What the owner writes instead of the team: a title and every part, starting from what was made last, or from the
@@ -259,6 +260,9 @@ function writeForm(h, step, about = '') {
   const text = (name, i) => (last && ((last.parts.find(p => p.name === name) || last.parts[i] || {}).text)) || '';
   if (s.apart) return html`<div class="write">${line(`w-${step}-title`, 'Title', last.title)}${apartFields(step, last, currencyOf(h))}</div>
     ${row(button('write-made', 'Save it and use it', { id: step, of: last.id, kind: 'primary', pic: 'check' }), button('never-mind', 'Never mind'))}`;
+  /* Of groups the owner fills in, the words beside them can wait. */
+  if (s.beach) return html`<div class="write">${line(`w-${step}-title`, 'Title', last ? last.title : '', 'Start at one school gate')}${beachFields(step, last && last.beach)}<details><summary>More about it, if you like</summary><div class="fold">${s.parts.map((name, i) => area(`w-${step}-${i}`, name, text(name, i), { rows: 2 }))}</div></details></div>
+    ${row(button('write-made', 'Save it', { id: step, kind: 'primary', pic: 'check' }), button('never-mind', 'Never mind'))}`;
   return html`<div class="write">${line(`w-${step}-title`, 'Title', last ? last.title : '')}${s.parts.map((name, i) => area(`w-${step}-${i}`, name, text(name, i), { rows: s.sheet || s.model ? 2 : 4 }))}${s.sheet ? sheetFields(step, last && last.sheet && { ...last.sheet, saves: savesOf(last) }, currencyOf(h)) : ''}${s.model ? modelFields(step, last && last.model, currencyOf(h)) : ''}</div>
     ${row(button('write-made', s.sheet ? 'Save it' : 'Save it and use it', { id: step, kind: 'primary', pic: 'check' }), button('never-mind', 'Never mind'))}`;
 }
@@ -270,21 +274,26 @@ function madeActions(ui, m, buttons) {
   }
   if (ui.asking === `drop:${m.id}`) {
     const waits = m.status !== 'in_use', idea = m.sheet && waits;
-    return html`<p><b>${idea ? 'Drop' : waits ? 'Go on without' : 'Stop using'} ${m.thing}?</b> The team no longer works from it. You can still ask for another one later, under Team.</p>
+    return html`<p><b>${idea ? 'Drop' : waits ? 'Go on without' : 'Stop using'} ${m.thing}?</b> ${m.stays ? `The team stays with “${m.stays}”.` : m.beach ? 'The team then works for everybody at once, and not for one small group first.' : 'The team no longer works from it.'} You can still ask for another one later, under Team.</p>
       ${row(button('drop-made', idea ? 'Drop it' : waits ? 'Go on without it' : 'Stop using it', { id: m.id, kind: 'primary' }), button('never-mind', 'Keep it'))}`;
   }
   return row(...buttons);
 }
-const askChange = m => button('ask', 'Ask for a change', { id: `change:${m.id}`, pic: 'edit' });
+const askChange = m => button('ask', m.beach && m.status === 'in_use' ? 'Let the team look for others' : 'Ask for a change', { id: `change:${m.id}`, pic: 'edit' });
 const writeIt = (step, label, about = '') => button('ask', label, { id: `write:${step}${about && `:${about}`}` });
+
+/* What happens with a version of the owner's own. */
+const OWN = { sheet: 'You try yours once, and the team builds on it when it holds.', beach: 'You ask people in the groups you fill in here, and what they do decides.' };
+/* What the team gave a chance to. */
+const bet = m => (m.sheet ? 'your test shows it helps' : m.beach ? `“${m.beach.groups[0].name}” turns out to hang lowest` : 'you use it as it is');
 
 /** Something the team made, that waits for the owner's yes. */
 function madeCard(h, ui, x) {
   const v = todoView(h, x), m = madeView(h, x.id);
-  if (ui.asking === `write:${m.step}`) return html`<section class="card you"><h2>Change ${m.thing}</h2><p>${m.sheet ? 'You try yours once, and the team builds on it when it holds.' : 'The team works from yours as soon as you save it.'}</p>${writeForm(h, m.step)}</section>`;
+  if (ui.asking === `write:${m.step}`) return html`<section class="card you"><h2>Change ${m.thing}</h2><p>${m.sheet ? OWN.sheet : m.beach ? OWN.beach : 'The team works from yours as soon as you save it.'}</p>${writeForm(h, m.step)}</section>`;
   return html`<section class="card you"><h2>${v.title}</h2><p>${v.text}</p>${partsOf(h, ui, m, askWorth(h, ui, m))}${servesText(m)}
-    ${m.chance == null ? '' : html`<p>The team gives it a chance of ${m.chance} in 100 that ${m.sheet ? 'your test shows it helps' : 'you use it as it is'}.</p>${button('see', 'See how they decided', { tab: 'team', id: m.meeting, kind: 'link' })}`}
-    ${madeActions(ui, m, [button('use-made', m.sheet ? 'I’ll try it' : 'Use it', { id: m.id, kind: 'primary', pic: 'check' }), askChange(m), writeIt(m.step, 'Change it yourself'), button('ask', m.sheet ? 'Drop the idea' : 'Go on without it', { id: `drop:${m.id}`, kind: 'link' })])}
+    ${m.chance == null ? '' : html`<p>The team gives it a chance of ${m.chance} in 100 that ${bet(m)}.</p>${button('see', 'See how they decided', { tab: 'team', id: m.meeting, kind: 'link' })}`}
+    ${madeActions(ui, m, [button('use-made', m.sheet ? 'I’ll try it' : m.beach ? 'I’ll ask them' : 'Use it', { id: m.id, kind: 'primary', pic: 'check' }), askChange(m), writeIt(m.step, 'Change it yourself'), button('ask', m.sheet ? 'Drop the idea' : 'Go on without it', { id: `drop:${m.id}`, kind: 'link' })])}
     ${m.seen ? html`<p class="small mut">The agents can’t put it online themselves. After your yes you find it under Team, to copy.</p>` : ''}</section>`;
 }
 
@@ -294,7 +303,7 @@ function tryCard(h, ui, x) {
   const v = todoView(h, x), m = madeView(h, x.id), p = sheetParts(m), f = k => `try-${m.id}-${k}`;
   const found = ui.asking === `tried:${m.id}` && ui.found;
   const skip = ui.asking === `skip:${m.id}`;
-  if (ui.asking === `write:${m.step}`) return html`<section class="card you"><h2>Change ${m.thing}</h2><p>You try yours once, and the team builds on it when it holds.</p>${writeForm(h, m.step)}</section>`;
+  if (ui.asking === `write:${m.step}`) return html`<section class="card you"><h2>Change ${m.thing}</h2><p>${OWN.sheet}</p>${writeForm(h, m.step)}</section>`;
   return html`<section class="card you"><h2>${v.title}</h2><p>${v.text}</p>
     <div class="paper">${change(m.sheet)}${costsNothing(m.sheet)}<p>${p.test}</p><h4>Whose permission or equipment it needs</h4><p>${p.ask}</p><h4>What to ask the people who need it</h4><p>“${VALUE.ask}”</p></div>
     <h3>${m.sheet.measure}</h3><p>${m.sheet.rule}</p>
@@ -306,6 +315,27 @@ function tryCard(h, ui, x) {
             <div class="pairs"><div>${line(f('minutes'), 'Minutes it took you, if you know', '', '', 'numeric')}</div></div>${area(f('note'), 'What did you notice? You can leave this empty.', '', { rows: 2 })}</div>
           ${row(button('tried', 'See what it says', { id: m.id, kind: 'primary', pic: 'on' }), askChange(m), writeIt(m.step, 'Change it yourself'), button('ask', 'Skip the test', { id: `skip:${m.id}` }), button('ask', 'Drop the idea', { id: `drop:${m.id}`, kind: 'link' }))}`}
     ${worthBlock(m.sheet, askWorth(h, ui, m))}${fold(ui, `sheet-${m.id}`, 'The whole idea', partsOf(h, ui, m))}</section>`;
+}
+
+/** The owner asks a few people in every group. What the numbers decide is shown before it counts, because the team
+    goes on with it at once. */
+function askCard(h, ui, x) {
+  const v = todoView(h, x), m = madeView(h, x.id), sheet = h.made.get(x.id), yard = sheet.beach.measure;
+  const found = ui.asking === `asked:${m.id}` && ui.found, skip = ui.asking === `skip:${m.id}`;
+  if (ui.asking === `write:${m.step}`) return html`<section class="card you"><h2>Change ${m.thing}</h2><p>${OWN.beach}</p>${writeForm(h, m.step)}</section>`;
+  if (found) return html`<section class="card you"><h2>What people did</h2>${decidedView(h, sheet, found)}</section>`;
+  return html`<section class="card you"><h2>${v.title}</h2><p>${v.text}</p><h3>Who does this?</h3><p class="big">${yard.yes}.</p>
+    ${skip ? html`<p><b>Start without asking?</b> The team then starts with “${sheet.beach.groups[0].name}”, because it thinks they hang lowest. Nobody asked them, so that is a guess.</p>${row(button('skip-made', 'Start with them', { id: m.id, kind: 'primary' }), button('never-mind', 'I’ll ask them first'))}`
+      : [`change:${m.id}`, `drop:${m.id}`].includes(ui.asking) ? madeActions(ui, m, [])
+        : html`<p>Ask them one by one, where that is allowed, and never push. A no is a no, and that is worth knowing too.</p>${askGroups(ui, sheet)}
+          ${row(button('asked', 'Save what they did', { id: m.id, kind: 'primary', pic: 'on' }), m.plugged ? askChange(m) : '', writeIt(m.step, 'Change it yourself'), button('ask', 'Start without asking', { id: `skip:${m.id}` }), button('ask', 'Go on without it', { id: `drop:${m.id}`, kind: 'link' }))}`}
+    ${fold(ui, `sheet-${m.id}`, 'Everything about these groups', partsOf(h, ui, m))}</section>`;
+}
+
+/** Once a week the owner fills in how it goes with the group that is won first. */
+function countCard(h, ui, x) {
+  const v = todoView(h, x);
+  return html`<section class="card you"><h2>${v.title}</h2><p>${v.text}</p>${countForm(h.made.get(x.id), currencyOf(h), true)}</section>`;
 }
 
 /** How the business, the plan and the team are doing at a pit stop, in a line each. */
@@ -384,6 +414,8 @@ function todoCard(h, ui, x) {
   if (x.kind === 'made') return madeCard(h, ui, x);
   if (x.kind === 'pitstop') return pitStopCard(h, ui, x);
   if (x.kind === 'try') return tryCard(h, ui, x);
+  if (x.kind === 'ask') return askCard(h, ui, x);
+  if (x.kind === 'count') return countCard(h, ui, x);
   if (x.kind === 'outside') return passCard(h, ui, x);
   const v = todoView(h, x);
   const actions = {
@@ -449,7 +481,7 @@ export function todayView(h, ui) {
       : html`<section class="card"><h2>Nothing waits for you</h2><p>The team has done what it can for now.</p></section>`);
   }
   const growth = growthViews(h).map(g => html`<section class="card"><h2>${g.title}</h2><p>${g.text}</p><p class="small mut">${g.next}</p></section>`);
-  return html`<div class="two today"><div class="main">${first}${cards}</div><div class="side">${newsCard(h, waits)}${restsCard(h, ui)}${growth}${storyView(h, ui)}</div></div>`;
+  return html`<div class="two today"><div class="main">${first}${cards}</div><div class="side">${newsCard(h, waits)}${beachCard(h, ui)}${restsCard(h, ui)}${growth}${storyView(h, ui)}</div></div>`;
 }
 
 /* ---------- tests ---------- */
@@ -639,11 +671,11 @@ function madeFold(h, ui, id) {
   const actions = {
     in_use: m.stop ? [copy] : [copy, ...again, button('ask', 'Stop using it', { id: `drop:${id}`, kind: 'link' })],
     waiting: [button('see', 'Decide on it', { tab: 'today', kind: 'primary' })],
-    trying: [button('see', 'Fill in what you measured', { tab: 'today', kind: 'primary' }), copy],
+    trying: [button('see', m.beach ? 'Fill in what people did' : 'Fill in what you measured', { tab: 'today', kind: 'primary' }), copy],
     dropped: again, replaced: [copy], failed: [copy],
   }[m.status] || [];
   return html`<div id="at-${id}">${fold(ui, id, title, ui.asking === `write:${m.step}:${id}` ? writeForm(h, m.step, id) : html`${m.stop ? pastStop(h, ui, m) : partsOf(h, ui, m, askWorth(h, ui, m))}${servesText(m)}
-    ${m.note ? html`<p>You asked for a change: “${m.note}”</p>` : ''}${m.stale ? html`<p>Your plan has changed since. Ask for a change if this no longer fits it.</p>` : ''}${m.outgrown ? html`<p>The business model has changed since, so the team makes this again.</p>` : ''}
+    ${m.note ? html`<p>You asked for a change: “${m.note}”</p>` : ''}${m.stale ? html`<p>Your plan has changed since. Ask for a change if this no longer fits it.</p>` : ''}${m.outgrown ? html`<p>${m.outgrown === 'group' ? 'The team wins another small group first now, so it makes this again.' : 'The business model has changed since, so the team makes this again.'}</p>` : ''}
     ${actions.length ? madeActions(ui, m, actions) : ''}${m.meeting ? html`<p>${button('see', 'How the team decided on it', { tab: 'team', id: m.meeting, n: id, kind: 'link' })}</p>` : ''}`, { cls: 'card' })}</div>`;
 }
 
@@ -685,7 +717,7 @@ const GROUPS = [['understand', 'Understand'], ['make', 'Make'], ['sell', 'Sell']
 
 /** How a step is done: how often, and whether it waits for a yes. At a pit stop only going on can be left to
     the team. */
-const habits = (f, s) => html`${choice(f('repeat'), 'How often?', s.repeat || 'once', OFTEN)}${s.review ? tickbox(f('ask'), 'It always waits for me', s.ask, 'Without this, the team goes on by itself when that is its advice. A change to the plan or a stop always waits for you.')
+const habits = (f, s) => html`${s.beach ? '' : choice(f('repeat'), 'How often?', s.repeat || 'once', OFTEN)}${s.review ? tickbox(f('ask'), 'It always waits for me', s.ask, 'Without this, the team goes on by itself when that is its advice. A change to the plan or a stop always waits for you.')
   : tickbox(f('ask'), 'It waits for my yes', s.ask ?? true, 'Nothing is done with it before you have read it.')}`;
 /** What makes a step the owner's own. */
 const ownFields = (f, s = {}) => html`${line(f('name'), 'Name', s.name, 'Recipe of the week')}
@@ -777,7 +809,7 @@ export function planTab(h, ui) {
   return html`<div class="two"><div class="main">${ui.phone ? docsCard(h) : ''}<section class="legend"><h2>${p.title}</h2>${planBody(h, ui)}
       ${row(button('reopen', 'Change the plan', { pic: 'edit', off: off || !ui.claude }), button('copy-plan', 'Copy the plan', { pic: 'copy' }))}
       <p class="small mut">Version ${p.version}. You agreed on it ${when(p.agreedAt, h.now())}.</p></section></div>
-    <div class="side">${ui.phone ? '' : docsCard(h)}${besidePlan(h)}${besideApart(h, ui.apart.done)}${thin.length ? html`<section class="card"><h2>Good to know</h2>${list(thin)}<p>Fill it in with Claude, under “Change the plan”.</p></section>` : ''}
+    <div class="side">${ui.phone ? '' : docsCard(h)}${besideBeach(h)}${besidePlan(h)}${besideApart(h, ui.apart.done)}${thin.length ? html`<section class="card"><h2>Good to know</h2>${list(thin)}<p>Fill it in with Claude, under “Change the plan”.</p></section>` : ''}
       <section class="card"><h2>What the plan does</h2><p>It is the programme of requirements (<span lang="nl">programma van eisen</span>). It starts from the problem and what customers want. Everything the team does has to serve something in it, and it never breaks what must be true or a fixed limit.</p><p>It grows with what you find out, and only you can change it.</p></section>
       <section class="card">${h.stopped() ? html`<h2>${h.documents.closed() ? 'The project is closed' : 'Everything is paused'}</h2>${goOnRow(h, button('docs-end', 'Close the project', { kind: 'link' }))}`
     : html`<h2>Pause everything</h2><p>Every test stops counting, and the team does nothing until you let it go on.</p>${row(button('pause', 'Pause everything', { pic: 'pause' }), button('docs-end', 'Close the project', { kind: 'link' }))}`}</section>

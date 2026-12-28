@@ -3,6 +3,7 @@
 import { atPitStop, working, started, clock } from './business.js';
 import { workspace, readyTest, designTest, feed, makes, model, version, apart, BOXES, FACTS, DAY } from './helpers.js';
 import { BOX_PARTS } from './boxful.js';
+import { after, beach } from './groups.js';
 import { OWNER } from '../src/harness.js';
 
 /* ---- a business from the app ---- */
@@ -51,6 +52,15 @@ const learns = (h, of, { title = 'Nobody has to decide', facts = FACTS, ...more 
   if (h.workflow.has('apart')) h.workflow.set(OWNER, 'apart', { of }); else h.workflow.plug(OWNER, 'apart', { at: 1, of });
   const parts = h.workflow.known('apart').parts.map((name, i) => ({ name, text: Object.values(BOX_PARTS)[i] }));
   return h.made.use(OWNER, makes(h, 'apart', { title, parts, apart: apart({ facts, ...more }) }).id);
+};
+/** The team finds small groups, the owner asks people in them, and one of them comes first. did: what people did, by
+    group: [asked, first step, paid, came in, went out]. */
+const did = counts => Object.fromEntries(counts.map(([asked, yes, paid = 0, got, out], n) => [n, { asked, yes, paid, ...(got === undefined ? {} : { in: got, out }) }]));
+const finds = (h, counts, more = {}) => {
+  if (!h.workflow.has('beachhead')) h.workflow.plug(OWNER, 'beachhead');
+  const { id } = h.made.use(OWNER, makes(h, 'beachhead', { beach: beach(more) }).id);
+  h.made.asked(OWNER, id, did(counts));
+  return id;
 };
 const IDEA = { kind: 'idea', text: 'A stall where neighbours swap leftovers. Everybody brings one thing, and takes another.' };
 /* Nobody looked anything up: an amount stays open, or somebody remembers it, and that is a guess. */
@@ -238,6 +248,55 @@ export const CASES = {
     h.documents.set(OWNER, { off: [] });
     c.advance(1);
     h.tick();
+    return h;
+  },
+  /* the team starts with the group that is easiest to win: more and more of them pay while a test runs that needs more
+     people than there are in it */
+  fruit: lang => builds(lang, null, h => {
+    h.workflow.use(OWNER, 'beachhead-first');
+    const id = finds(h, [[10, 4, 1], [10, 3], [10, 1]]);
+    h.made.asked(OWNER, id, { 0: { asked: 20, yes: 9, paid: 6, in: 36, out: 11 } });
+  }),
+  /* the first group is won and the team is on to the next, which costs more than it brings in */
+  rings: lang => builds(lang, null, h => {
+    h.workflow.use(OWNER, 'beachhead-first');
+    const id = finds(h, [[10, 4, 1], [10, 3], [10, 1]]);
+    h.made.asked(OWNER, id, { 0: { asked: 25, yes: 14, paid: 12, in: 72, out: 20 } });
+    const next = h.made.use(OWNER, makes(h, 'beachhead', { beach: after() }).id);
+    h.made.asked(OWNER, next.id, { 0: { asked: 10, yes: 2 }, 1: { asked: 10, yes: 5, paid: 2, in: 12, out: 30 } });
+  }),
+  /* only the groups, without a test or anything customers see; a week later nobody counted again */
+  alone1: lang => {
+    const { h, clock: c } = onLine(lang);
+    h.workflow.use(OWNER, 'beachhead-first');
+    for (const step of ['offer', 'pages', 'test', 'pitstop', 'growth']) h.workflow.unplug(OWNER, step);
+    finds(h, [[10, 4, 1, 6, 2], [10, 3], [10, 1]]);
+    c.advance(8);
+    h.tick();
+    return h;
+  },
+  /* the owner knows a group and nothing much about it yet, next to a text for customers */
+  hunches: lang => {
+    const { h, clock: c } = onLine(lang);
+    h.workflow.use(OWNER, 'content');
+    h.workflow.plug(OWNER, 'beachhead');
+    makes(h, 'customers');
+    const m = h.made.save(OWNER, 'beachhead', { title: 'The street', parts: [], beach: { yes: 'Pay for a week', groups: [{ name: 'Neighbours in our street' }] } });
+    h.made.pick(OWNER, m.id, 0);
+    makes(h, 'content');
+    const a = h.approvals.list({ status: 'pending' })[0];
+    if (a) h.approvals.decide(OWNER, a.id, 'approve');
+    c.advance(9);
+    h.tick();
+    return h;
+  },
+  /* no group hangs low, and the owner stops there */
+  high: lang => {
+    const { h, clock: c } = onLine(lang);
+    h.workflow.use(OWNER, 'beachhead-first');
+    finds(h, [[10, 1], [10, 0], [6, 0]]);
+    c.advance(1);
+    h.documents.close(OWNER, { note: 'Nobody needs it badly enough.' });
     return h;
   },
   /* a business from before there were documents: they are all made at once, afterwards */

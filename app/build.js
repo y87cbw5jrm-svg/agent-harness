@@ -37,7 +37,7 @@ const noFeedback = {
 /* What the version for feedback has instead of the title and the description of the app. */
 const FEEDBACK_HEAD = [
   [/<title>.*?<\/title>/, '<title>Agent harness feedback</title>'],
-  [/(<meta name="claude:search" content=").*?(">)/, '$1A version of the Agent harness app for giving feedback at every stage. An example business, a weekly meal planner, walks past 27 screens: from the start page and the plan to a running test, the result, growth and the project documents. On each screen a note says what is good, unclear, should change or doesn’t work, and can point at a part of the screen. Claude reads the notes, changes the app and answers with each note. Businesses of your own work here too.$2'],
+  [/(<meta name="claude:search" content=").*?(">)/, '$1A version of the Agent harness app for giving feedback at every stage. An example business, a weekly meal planner, walks past 30 screens: from the start page and the plan to the first small group to win, a test, its result, growth and the project documents. On each screen a note says what is good, unclear, should change or doesn’t work, and can point at a part of the screen. Claude reads the notes, changes the app and answers with each note. Businesses of your own work here too.$2'],
 ];
 
 /** The commit it is built from, for the notes. A plus means that something was changed since. */

@@ -29,6 +29,7 @@ import { brier, median, mean } from './stats.js';
 import { ENDED } from './experiments.js';
 import { LEVERAGE } from './leverage.js';
 import { PIT_STOP } from './pitstop.js';
+import { BEACH } from './beachhead.js';
 
 export const EVIDENCE_KINDS = { data: 'Data or result', past: 'Past outcome', doc: 'Document', exp: 'Experience only' };
 export const WORK = {
@@ -913,12 +914,14 @@ function legacy(r) {
 
 /** Questions are compared with others of their kind: "will this version win", "will nothing win", "will
     the first test from this analysis find a winner", "will the owner's own test show that this idea helps",
-    "will the owner follow this advice", the kind of work, or anything else. */
+    "will the owner follow this advice", "will the group the team puts first hang lowest", the kind of work,
+    or anything else. */
 export function questionKind(round) {
   if (round.link && round.link.experiment) return round.link.resolvesWhen === 'no_winner' ? 'no_winner' : 'winner';
   if (round.link && round.link.analysis) return 'analysis';
   if (round.work && round.work.kind === 'make' && round.work.subject === LEVERAGE) return 'trial';
   if (round.work && round.work.kind === 'make' && round.work.subject === PIT_STOP) return 'advice';
+  if (round.work && round.work.kind === 'make' && round.work.subject === BEACH) return 'group';
   if (round.work) return round.work.kind === 'experiment' || round.work.kind === 'revision' ? 'winner' : round.work.kind;
   return 'other';
 }

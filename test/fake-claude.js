@@ -27,12 +27,15 @@
    - allBears: ana first says that a business falls over without any of its parts, so the harness refuses it and
      the app asks again.
    - paidBack: n: of the ways to put a business together again, the first n have a test that costs money.
+   - bigGroup: the groups ana finds first are as big as a country, so the harness refuses them and the app asks
+     again.
    - pit: what the team advises at a pit stop: go_on, unless it says change or stop.
    - loose: the plan and the advice of a pit stop as a model writes them when it doesn't look closely: wishes
      without an id or with one twice, "Go on" for go_on, a change without its wrapping, ids with "business:".
    - wordy: names and sentences as long as a real model tends to write them.
    - wait: the days before it is clear whether someone pays, in every test design. */
 import { apart, BOX_PARTS, FACTS, PAGES, REBUILT } from './boxful.js';
+import { HOUSES, NURSES, SQUARE, after, beach, group, others } from './groups.js';
 
 const text = input => (Array.isArray(input) ? input.map(t => t.content).join('\n\n') : String(input));
 
@@ -154,6 +157,11 @@ const PARTS = {
   'The posts, ready to use': 'Monday: “Five dinners you can have on the table in 20 minutes.”\nThursday: “What we cook when practice ends at seven.”',
   'Where and when': 'On Instagram, and in the newsletter of the school. Both at four in the afternoon.',
   'How we see that it works': 'More people who come by themselves next week than this week.',
+  'Why this group first': 'They think about dinner at the same gate every day, and each of them decides for a whole family. When it helps ten of them, the others see it.',
+  'How you ask them, for nothing': 'Stand at the gate on three days between three and half past, and ask one parent at a time. Do the same with the other groups, where somebody lets you in.',
+  'How the team wins the whole group': 'Make the first ten plans by hand, every Sunday. Ask on Thursday what they cooked, and make the next plan better with that.',
+  'Where it goes from there': 'From this school to the others in town, because the children know each other from sports. Then to the towns around it.',
+  'What waits until then': 'An app, advertising, and every other kind of family. The page speaks to these people and to nobody else.',
   'What we expected': 'That a guided first week would get more people to pay.',
   'What the numbers say': 'It did: 12 of every 100 trials paid, against 8.',
   'Where we were wrong': 'We thought the price would matter more. Nobody who left named it.',
@@ -261,7 +269,25 @@ function pieces(t, side, { all = false } = {}) {
   };
 }
 
-function made(t, me, urgent, paid, { pit, loose, loss, all }) {
+/* The groups an agent finds from the place where it starts looking. Who makes do is written down loosely: "about 60",
+   signs in one line or in a list, and the yardstick in a part of its own. After the first group is won everybody
+   looks at who comes after them, and when nobody wanted it, at other people. */
+const line = ({ is, why }) => `${is[0].toUpperCase()}${is.slice(1)}: ${why}`;
+const loosely = ({ signs, size, next, ...g }, i) => ({ ...g, size: `about ${size}`, signs: i ? Object.entries(signs).map(([sign, s]) => ({ sign, ...s })) : Object.fromEntries(Object.entries(signs).map(([k, s]) => [k, line(s)])), next: next.length > 1 ? next : next[0].name });
+const FOUND = {
+  here: ['Start at one school gate', () => beach({ groups: [HOUSES, SQUARE, NURSES].map(name => group(name)) })],
+  makes: ['A warm meal on a late shift', () => ({ measure: { yes: 'Leave an address and pick a day to start.', ask: 'about 10', least: '3 of the 10' }, minutes: '120 minutes', groups: [NURSES, HOUSES].map((name, i) => loosely(group(name), i)) })],
+  place: ['One house, and then the street', () => beach({ groups: [group(HOUSES), group(SQUARE)] })],
+};
+function found(t, big) {
+  const where = /Where you start looking: “([^”]+)”/.exec(t)[1], side = { 'Who comes already': 'here', 'Who makes do': 'makes' }[where] || 'place';
+  if (t.includes('Now find who comes next')) return { title: 'The other schools in town', beach: after() };
+  if (t.includes('and no group hangs low, so find others')) return { title: 'Where people eat late', beach: others() };
+  const [title, groups] = FOUND[side], b = groups();
+  return { title, beach: big ? { ...b, groups: [group(SQUARE, { name: 'Parents who both work', size: 2000000, source: 'The bureau for statistics' }), ...b.groups.slice(1)] } : b };
+}
+
+function made(t, me, urgent, paid, { pit, loose, loss, all, big }) {
   const name = /Task: make your own version of “([^”]+)”/.exec(t)[1];
   if (t.includes('"apart": {')) {
     const { title, about, apart } = pieces(t, /Start on the side of the (\w+)/.exec(t)[1], { all }), names = [...t.matchAll(/\{"name": "([^"]+)", "text": "\.\.\.", "facts"/g)].map(m => m[1]);
@@ -273,6 +299,7 @@ function made(t, me, urgent, paid, { pit, loose, loss, all }) {
   const text = p => (me === 'cas' ? (PARTS[p] || `${p}.`).split(/(?<=[.!?]) /)[0] : PARTS[p] || `${p}: as the owner asked.`);
   const title = { 'Your customers': 'Two busy parents', 'The offer': 'Seven dinners, five minutes', 'The page': 'The week, already planned', 'Marketing and sales funnel': 'From a search to every Sunday', 'Content plan': 'Back to school', 'Look back': 'A finished example works', 'The leverage map': 'The list in the order of the shop', 'Pit stop': stop && stop.title }[name] || name;
   const sheet = t.includes('"sheet": {') ? { sheet: sheetOf(me) } : {};
+  if (t.includes('"beach": {')) return { ...found(t, big), serves: ['P1', 'W1'], parts: parts.map(p => ({ name: p, text: text(p) })) };
   const start = (/"model": \{"start": "(\w+)"/.exec(t) || [])[1];
   return {
     title: start ? MODELS[start].title : me === 'cas' ? `${title}, in short` : title, serves: ['P1'], ...sheet, ...(start ? { model: modelFrom(start, loss, t) } : {}),
@@ -325,7 +352,7 @@ const LONG_NAMES = { trial: 'families who started a free trial', paid: 'families
 const longer = v => (Array.isArray(v) ? v.map(longer) : v && typeof v === 'object'
   ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === 'metricNames' ? LONG_NAMES : typeof x === 'string' ? x + (MORE[k] || '') : longer(x)])) : v);
 
-export function fakeClaude({ lensMissing = false, passAnalysis = 0, urgentCopy = false, uiKit = false, offKit = false, budget = 150, wordy = false, wait = 0, steps = null, urgentStep = false, language = 'English', passMake = 0, paidTest = false, paidIdeas = 0, lossModel = false, web = 'found', allBears = false, paidBack = 0, pit = 'go_on', loose = false } = {}) {
+export function fakeClaude({ lensMissing = false, passAnalysis = 0, urgentCopy = false, uiKit = false, offKit = false, budget = 150, wordy = false, wait = 0, steps = null, urgentStep = false, language = 'English', passMake = 0, paidTest = false, paidIdeas = 0, lossModel = false, bigGroup = false, web = 'found', allBears = false, paidBack = 0, pit = 'go_on', loose = false } = {}) {
   const ui = uiKit ? { off: offKit } : null;
   const words = language === 'Dutch' ? { paid: 'betalende klanten', trial: 'proefperiodes', refunds: 'terugbetalingen' } : { paid: 'paying customers', trial: 'trials', refunds: 'refunds' };
   const draft = { ...DRAFT, ...(loose ? LOOSE : {}), constraints: [{ text: `Advertising costs at most €${budget} a day.`, metric: `daily_spend <= ${budget}`, from: ['owner'] }, ...(uiKit ? [KIT] : [])] };
@@ -357,7 +384,7 @@ export function fakeClaude({ lensMissing = false, passAnalysis = 0, urgentCopy =
       const refusedBefore = t.includes('refused by the harness');
       if (!refusedBefore) makeCalls[me] = (makeCalls[me] || 0) + 1;
       if (makeCalls[me] <= passMake) return { pass: true };
-      return made(t, me, urgentStep && me === 'ana' && !refusedBefore, paidTest && me === 'ana' && !refusedBefore, { pit, loose, loss: lossModel && me === 'ana' && !refusedBefore, all: allBears && me === 'ana' && !refusedBefore });
+      return made(t, me, urgentStep && me === 'ana' && !refusedBefore, paidTest && me === 'ana' && !refusedBefore, { pit, loose, loss: lossModel && me === 'ana' && !refusedBefore, big: bigGroup && me === 'ana' && !refusedBefore, all: allBears && me === 'ana' && !refusedBefore });
     }
     if (t.includes('Wicked Problems analysis')) {
       const refusedBefore = t.includes('refused by the harness');

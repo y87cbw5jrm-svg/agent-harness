@@ -15,6 +15,7 @@ import { docsView, newDocs } from './documents.js';
 import { addOutside, bringBack, called, changeOutside, inMeeting, placeOf, takeOff } from './outside.js';
 import { crew, icon, me, sprite } from './art.js';
 import { plain, planCopy, brief, afterBrief, story, turnOf, whereText, whenText, testView, onDay, localDay, madeList } from './words.js';
+import { decidedBy, leftToAsk, readAsked, readBeach, readCounts, wentText } from './beachhead.js';
 import { alongView, apartView, apartWay, newApart, readSubject, readTaken, seenNow, subjectField, subjectNow, takenField } from './apart.js';
 import { fieldOf, mapView, mapWay, newMap, pickedView, readSheet, readWorth, worthField } from './map.js';
 import { countOf, countView, modelField, readModel } from './model.js';
@@ -22,8 +23,10 @@ import { parseNumber, typeIn, typesIn, keepTyping, saveDay, wouldEnd, oddities, 
 import { Saver, SaveConflict } from './persist.js';
 import { TABS, blocksView, chatView, draftView, editorView, flowStrip, homeList, howView, permission, profitText, profitView, tabBar, waitingCount } from './views.js';
 import { APART, MAX_APART, checkSubject, sameSubject, subjectName, takenText } from '../src/apart.js';
+import { BEACH } from '../src/beachhead.js';
 import { judge } from '../src/leverage.js';
 import { MODEL, SHAPES, WHAT_IFS } from '../src/model.js';
+import { and } from '../src/util.js';
 import { feedback } from './feedback/layer.js';
 
 const $ = id => document.getElementById(id);
@@ -755,7 +758,7 @@ function stepFields(id, { own, make }) {
   const f = k => `s-${id}-${k}`;
   return {
     ...(own ? { name: field(f('name')), task: field(f('task')), parts: field(f('parts')).split('\n').map(p => p.trim()).filter(Boolean), seen: ticked(f('seen')) } : {}),
-    ...(make ? { repeat: field(f('repeat')), ask: ticked(f('ask')) } : {}),
+    ...(make ? { ...($(f('repeat')) ? { repeat: field(f('repeat')) } : {}), ask: ticked(f('ask')) } : {}),
     ...(id === APART ? { of: readSubject(f, { field, ticked }, ui.web, h.workflow.step(id).of) } : {}),
   };
 }
@@ -775,14 +778,15 @@ function writeMade(step, of) {
   const s = h.made.stepOf(step), was = of ? h.made.get(of) : h.made.latest(step), how = { field, ticked, number: parseNumber };
   const title = field(`w-${step}-title`);
   const parts = s.parts.map((name, i) => ({ name, text: field(`w-${step}-${i}`) }));
-  const empty = parts.findIndex(p => !p.text);
+  const empty = s.beach ? -1 : parts.findIndex(p => !p.text), groups = s.beach ? readBeach(step, (was || {}).beach, how) : {};
   if (!title) missing(`w-${step}-title`, 'Give it a title.');
+  else if (groups.at) missing(groups.at, groups.text);
   else if (empty >= 0) missing(`w-${step}-${empty}`, s.parts.length > 1 ? `Fill in “${s.parts[empty]}” too.` : 'Write the text first.');
   else if (act(() => h.made.save(OWNER, step, {
-    title, parts, ...(s.sheet ? { sheet: readSheet(step, how) } : {}), ...(s.model ? { model: readModel(step, (was || {}).model, how) } : {}), ...(s.apart ? { apart: readTaken(step, was, how) } : {}),
+    title, parts, ...(s.sheet ? { sheet: readSheet(step, how) } : {}), ...(s.model ? { model: readModel(step, (was || {}).model, how) } : {}), ...(s.apart ? { apart: readTaken(step, was, how) } : {}), ...(s.beach ? { beach: groups.beach } : {}),
   }), { at: refusal => (s.apart ? takenField(step, refusal, field) : s.model ? modelField(step, refusal, field) : fieldOf(step, refusal)) })) {
     forget(`w-${step}-`);
-    toast(h.made.latest(step).status === 'trying' ? 'Saved. Now try it once.' : 'Saved. The team works from yours now.');
+    toast(h.made.latest(step).status === 'trying' ? (s.beach ? 'Saved. Now ask a few people.' : 'Saved. Now try it once.') : 'Saved. The team works from yours now.');
     return true;
   }
   return false;
@@ -864,6 +868,44 @@ function tried(id, sure) {
   if (!act(() => h.made.tried(OWNER, id, { before, after, minutes, note: field(f('note')) }))) return;
   forget(`try-${id}-`);
   toTop();
+}
+
+/** What people did, of the groups the owner asked. A part of it is saved at once. What decides who comes first is
+    shown before it counts: n is the group the owner picks, or none when the numbers do. */
+function askedPeople(id, n, sure) {
+  const m = h.made.get(id), number = parseNumber;
+  if (sure) {
+    const { counts, best, most } = ui.found;
+    if (!act(() => h.made.asked(OWNER, id, counts, n === 'none' ? {} : { pick: Number(n) }))) return;
+    forget(`ask-${id}-`);
+    const now = h.made.beachNow();
+    toast(best || (most && now && now.id === id) ? `Saved. The team works for “${now.group.name}” first now.` : h.workflow.has(BEACH) ? 'Saved. The team looks for others.' : 'Saved.');
+    toTop();
+    return;
+  }
+  const x = readAsked(m, { field, number });
+  if (x.at) { missing(x.at, x.text); return; }
+  const found = decidedBy(m, x.counts);
+  if (found) {
+    ui.found = found;
+    toast('');
+    ui.asking = `asked:${id}`;
+    render();
+    $('panel').querySelector('.card.you .primary')?.focus();
+    return;
+  }
+  if (!act(() => h.made.asked(OWNER, id, x.counts))) return;
+  forget(`ask-${id}-`);
+  toast(`Saved. Now ask ${and(leftToAsk(h.made.get(id)))}.`);
+}
+
+/** How it goes with the group that is won first, once a week. */
+function countedPeople(id) {
+  const x = readCounts(h.made.get(id), { field, number: parseNumber });
+  if (x.at) { missing(x.at, x.text); return; }
+  if (!act(() => h.made.asked(OWNER, id, { [h.made.get(id).focus.n]: x.row }))) return;
+  forget(`count-${id}-`);
+  toast(wentText(h));
 }
 
 /* ---------- opening and leaving a business ---------- */
@@ -1102,6 +1144,25 @@ const ACTIONS = {
   'add-model': () => { openSteps(); plugIn(MODEL); },
   'write-made': d => { if (writeMade(d.id, d.of) && ui.tab === 'today') toTop(); },
   'copy-made': d => copy(h.made.text(d.id, { you: true })),
+  /* the lowest hanging fruit, and the group that is won first */
+  asked: d => askedPeople(d.id, d.n, d.sure === 'yes'),
+  counted: d => countedPeople(d.id),
+  'copy-say': d => copy(h.made.get(d.id).beach.groups[d.n].say),
+  'pick-group': d => {
+    const n = field(`group-${d.id}`);
+    if (!n) missing(`group-${d.id}`, 'Choose a group.');
+    else if (act(() => h.made.pick(OWNER, d.id, Number(n)))) { delete typed[`group-${d.id}`]; toast(`The team works for “${h.made.beachNow().group.name}” first now.`); }
+  },
+  'other-groups': d => {
+    if (act(() => h.made.back(OWNER, d.id, field(`others-${d.id}`) || 'These people aren’t the ones to win first. Look for others.'))) { delete typed[`others-${d.id}`]; toast('The team looks for others.'); toTop(); }
+  },
+  /* the owner went on without who comes next, or took the step out, and wants them after all */
+  'next-group': d => {
+    if (!h.workflow.has(BEACH) && !plugIn(BEACH)) return;
+    if (act(() => h.made.back(OWNER, d.id, 'Look for who comes next.'))) { toast('The team looks for who comes next.'); toTop(); }
+  },
+  'group-won': d => { if (act(() => h.made.onward(OWNER, d.id))) { toast(wentText(h)); toTop(); } },
+  'add-beach': () => { openSteps(); plugIn(BEACH); },
   /* a pit stop: n is what the owner decides */
   decide: d => {
     const box = i => `pit-${d.id}-${i}`;
@@ -1188,7 +1249,7 @@ const ACTIONS = {
     ui.asking = d.id;
     render();
     const [what, about, how] = d.id.split(':');
-    $({ close: 'close-ask', change: `change-${about}`, write: `w-${about}-title`, file: 'file-from', wish: `wish-${about}-how`, must: `must-${about}-${how}-how`, check: `check-${about}-holds`, outside: how ? `out-${about}-name` : `b-ask-outside:${about}:hand` }[what] || 'b-never-mind')?.focus();
+    $({ close: 'close-ask', change: `change-${about}`, write: `w-${about}-title`, file: 'file-from', wish: `wish-${about}-how`, must: `must-${about}-${how}-how`, check: `check-${about}-holds`, count: `count-${about}-asked`, group: `group-${about}`, others: `others-${about}`, outside: how ? `out-${about}-name` : `b-ask-outside:${about}:hand` }[what] || 'b-never-mind')?.focus();
   },
   'never-mind': () => { ui.asking = ''; ui.odd = []; render(); },
   'send-back': d => {

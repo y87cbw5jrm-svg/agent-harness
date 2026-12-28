@@ -4,6 +4,7 @@ import { LIBRARY } from './workflow.js';
 import { SHAPES } from './model.js';
 import { HOLDS, SHORT, USE, startOf } from './apart.js';
 import { SOURCES } from './leverage.js';
+import { STAGES } from './beachhead.js';
 
 /** The six phases of a project, the way Grit orders them in Projectmanagement. */
 export const PHASES = [
@@ -68,6 +69,10 @@ const STEPS = {
     en: ['The business model', 'Works out how the business makes something people need, gets it to them and has something left of what they pay.', 'A business model with its sums, and with what has to be true for it to work'],
     nl: ['Het bedrijfsmodel', 'Werkt uit hoe het bedrijf iets maakt wat mensen nodig hebben, dat bij hen brengt en iets overhoudt van wat zij betalen.', 'Een bedrijfsmodel met de sommen erbij, en met wat er waar moet zijn om het te laten werken'],
   },
+  beachhead: {
+    en: ['The lowest hanging fruit', 'Finds the small groups of people that are easiest to win. The owner asks a few of each to take a small first step, and what they do decides which group comes first.', 'A few groups next to each other, and the one to win first'],
+    nl: ['Het laaghangende fruit', 'Zoekt de kleine groepen mensen die het makkelijkst te winnen zijn. De opdrachtgever vraagt een paar mensen uit elke groep om een kleine eerste stap te zetten, en wat zij doen bepaalt welke groep het eerst komt.', 'Een paar groepen naast elkaar, en de groep om eerst te winnen'],
+  },
   offer: {
     en: ['The offer', 'Writes down what people get, what it costs and why they would say yes.', 'The offer, the way a customer reads it'],
     nl: ['Het aanbod', 'Schrijft op wat mensen krijgen, wat het kost en waarom ze ja zouden zeggen.', 'Het aanbod, zoals een klant het leest'],
@@ -121,6 +126,7 @@ const PARTS = {
   leverage: ['Wat er nu gebeurt', 'Wat er mogelijk wordt', 'Wie het nodig heeft, en waar die vastloopt', 'Wat het werk al doet, voor niets', 'De eerste test, zonder kosten', 'Wiens toestemming of spullen het nodig heeft', 'Wie zou betalen om het te herhalen, en op welke voorwaarden'],
   customers: ['Wie ze zijn', 'Wat ze gedaan willen krijgen', 'Wat hen tegenhoudt', 'Waar ze te vinden zijn', 'De woorden die ze gebruiken', 'Wat nog een aanname is, en hoe dat uit te zoeken is'],
   model: ['Voor wie het is', 'Wat ze terugkrijgen', 'Hoe het bij hen komt', 'Hoe het contact blijft', 'Waar ze voor betalen, en hoe', 'Waar het op draait', 'Wat er gedaan moet worden', 'Wie er ook een deel van doet', 'Wat het kost om het te laten draaien'],
+  beachhead: ['Waarom deze groep eerst', 'Hoe het gevraagd wordt, zonder kosten', 'Hoe het team de hele groep wint', 'Waar het daarna naartoe gaat', 'Wat er tot dan wacht'],
   offer: ['Wat je krijgt', 'Voor wie het is', 'Wat het kost', 'Waarom dit', 'Als het niets voor je is'],
   funnel: ['Hoe mensen het bedrijf vinden', 'Wat ze als eerste zien', 'De eerste kleine stap', 'Hoe ze beslissen om te kopen', 'Na de aankoop', 'Hoe ze terugkomen en het verder vertellen', 'De zwakste stap, en wat daar te testen is'],
   pages: ['Kop', 'Eerste regels', 'Hoe het werkt', 'Wat het kost', 'Vragen die mensen stellen', 'De knop'],
@@ -159,6 +165,39 @@ export const holdsName = (id, lang) => (!id ? '' : lang === 'nl' ? HOLDS_NL[id] 
 export const useName = (id, lang) => (lang === 'nl' ? USE_NL[id] : USE[id].name);
 export const shortPart = (part, lang) => (lang === 'nl' ? SHORT_NL : SHORT)[part];
 export const sourceName = (id, lang) => (lang === 'nl' ? SOURCES_NL[id] : SOURCES.find(s => s.id === id).name);
+/* What makes a small group of people easy to win (beachhead.js), as anyone can read it and not only the owner. */
+const SIGNS = {
+  need: ['They need it now', 'Ze hebben het nu nodig'], reach: ['They can be reached for nothing', 'Ze zijn te bereiken zonder kosten'], open: ['Nobody serves them well', 'Niemand helpt hen goed'],
+  pay: ['They decide and pay themselves', 'Ze beslissen en betalen zelf'], ready: ['They can be helped this month', 'Ze zijn deze maand te helpen'],
+};
+const MARKS = { yes: ['Yes', 'Ja'], partly: ['Partly', 'Deels'], no: ['No', 'Nee'] };
+/* What became of a group whose people were asked. */
+const ASKED = {
+  won: ['This group is won', 'Deze groep is gewonnen'], now: ['This group comes first', 'Deze groep komt het eerst'], left: ['The owner gave up on this group', 'De opdrachtgever is met deze groep gestopt'],
+  low: ['Enough', 'Genoeg'], high: ['Too few', 'Te weinig'], more: ['Not enough people were asked yet', 'Er zijn nog niet genoeg mensen gevraagd'],
+};
+/* What the numbers of the group to win first say, in Dutch, and then who does what about it, in both languages. */
+const STAGES_NL = {
+  first: 'Nog niemand betaalt', nobody: 'De helft is gevraagd, en niemand betaalt', on: 'In de laatste vier weken kwam er iemand bij die betaalt', costs: 'Het levert nog niet meer op dan het kost', still: 'Er kwam al vier weken niemand bij die betaalt',
+  size: 'Niemand weet hoeveel mensen het er zijn', money: 'Er betalen er genoeg', loss: 'Er betalen er genoeg, maar het levert nog geen geld op', all: 'Iedereen is gevraagd, en er betalen er te weinig', won: 'Deze groep is gewonnen',
+};
+const OTHERS = ['owner', 'Picks another group than #, or lets the team look for one', 'Kiest een andere groep dan #, of laat het team er een zoeken'];
+const STAGE_ASKS = {
+  first: ['owner', 'Wins the first customer in # by hand, and asks what nearly stopped them', 'Haalt de eerste klant uit # zelf binnen, en vraagt wat die bijna tegenhield'], nobody: OTHERS,
+  on: ['team', 'Stays with # until enough of them pay', 'Blijft bij # tot er genoeg betalen'], costs: ['owner', 'Finds out what each customer in # costs, before there are more of them', 'Zoekt uit wat elke klant uit # kost, voordat er meer bij komen'],
+  still: ['owner', 'Asks three people in # who said no what stops them', 'Vraagt drie mensen uit # die nee zeiden wat hen tegenhoudt'], size: ['owner', 'Finds out how many people there are in #', 'Zoekt uit hoeveel mensen er in # zitten'],
+  money: ['owner', 'Fills in what came in and what went out for #', 'Vult in wat er bij # binnenkwam en wat eruit ging'], loss: ['team', 'Works out how # brings in more than it costs, before anybody else is asked', 'Werkt uit hoe # meer oplevert dan het kost, voordat er anderen gevraagd worden'],
+  all: OTHERS, won: ['team', 'Goes on to the people next to #, with what worked there', 'Gaat door naar de mensen naast #, met wat daar werkte'],
+};
+const either = (words, lang) => words[lang === 'nl' ? 1 : 0];
+export const signName = (id, lang) => either(SIGNS[id], lang);
+export const markName = (is, lang) => either(MARKS[is], lang);
+export const askedName = (state, lang) => either(ASKED[state], lang);
+/** What the numbers of the group to win first say. */
+export const stageName = (stage, lang) => (lang === 'nl' ? STAGES_NL[stage] : STAGES[stage][0]);
+/** Who does something about it, the owner or the team, and what. group: what they are called in that sentence. */
+export const stageAsk = (stage, group, lang) => { const [who, en, nl] = STAGE_ASKS[stage]; return { who, what: (lang === 'nl' ? nl : en).replace('#', () => group) }; };
+
 /** What was taken apart, in a few words: a business by its name, and an idea or a model by how it starts. */
 export function subjectWords(of, lang) {
   const nl = lang === 'nl';

@@ -10,7 +10,9 @@
                  against what happened and advises the owner to go on, change the plan or stop (pitstop.js).
                  The business model comes with sums, which the harness does, and with what has to be true for
                  it to work (model.js). Taking a business apart is about whatever the owner names: somebody
-                 else's business, an idea or a model (apart.js).
+                 else's business, an idea or a model (apart.js). The lowest hanging fruit lays small groups of
+                 people side by side; the owner asks a few of each, and what they do decides which group the
+                 team wins first (beachhead.js).
    A step of the last type is text, never code: a name, what to make, and the parts it must have. So an
    owner can make one in a minute and share it, and it can't do more than ask the team for a text.
 
@@ -25,6 +27,7 @@ import { ENDED } from './experiments.js';
 import { LEVERAGE, PARTS } from './leverage.js';
 import { MODEL, MODEL_PARTS } from './model.js';
 import { APART, checkSubject, sameSubject, subjectName } from './apart.js';
+import { BEACH, BEACH_PARTS, isWon } from './beachhead.js';
 import { PIT_STOP, PIT_PARTS } from './pitstop.js';
 
 export const REPEATS = { once: 'once', round: 'again after every test', week: 'every week' };
@@ -63,6 +66,10 @@ export const LIBRARY = [
     'How it all fits together and earns money. The team drafts models that really differ, each with its sums, and you see what has to be true for the best one to work.',
     'Work out the business model: who it is for, what they get back, how it reaches them, what they pay for, what it runs on, what has to be done and what it costs. The nine parts have to fit each other. The plan leads: its price, its promises, its limits and its budget stay as they are. Make a model that differs from the one everybody thinks of first, so that the team can choose from several. Start with what is there already and costs nothing to use, and let customers pay for what comes later. Write each part in two or three concrete sentences. The sums hold the amounts, each with where it comes from, and an amount nobody knows stays open. Then say what has to be true for this model to work, what would sink it first, and how the owner can find that out this week, for nothing.',
     MODEL_PARTS, { ask: true, model: true }),
+  make(BEACH, 28, 'sell', 'Lowest hanging fruit',
+    'Finds the small group of people that is easiest to win now. You ask a few of them, for nothing, and what they do decides which group is your beachhead: the first one you win. Then come the people next to them.',
+    'Find the small group of people that this business can win first. Lay a few groups side by side that really differ: people who exist, are together somewhere, need this now, are hardly served by anybody, and can say yes and pay themselves. Rather too small than too big: a few dozen people who need it badly are worth more than a thin slice of a big market. Agree on one small first step that shows it hangs low, the same for every group, which the owner can ask people for this week without spending any money. Write what the owner says to them. Then say how the team wins the whole group that hangs lowest, who comes after them, and what waits until then. The plan leads: it says where the business goes, and this says who comes first.',
+    BEACH_PARTS, { ask: true, beach: true }),
   make('offer', 30, 'make', 'The offer',
     'What people get, what it costs, and why they would say yes.',
     'Write the offer of this business the way a customer reads it. The price, the promises and the limits in the plan stay as they are.',
@@ -103,13 +110,15 @@ export const LIBRARY = [
 /** Where a step of the owner's own fits: just before the test. */
 const OWN_RANK = 75;
 
-/** Ready-made workflows, to start from or to switch to. */
+/** Ready-made workflows, to start from or to switch to. was: the steps one had before. A business that has those
+    keeps its steps and the name. */
 export const SETS = [
   { id: 'test-and-learn', name: 'Test and learn', what: 'Understand what is going on, test the best idea with real people, learn from it, and go again.', steps: ['understand', 'test', 'growth'] },
   { id: 'zero', name: 'Start at zero cost', what: 'Find a change that runs on what is there already, try it once for nothing, and only then make the offer, find people without ads, and test.', steps: [LEVERAGE, 'offer', 'content', 'test', 'growth'] },
   { id: 'wishes-first', name: 'From wish to proof', what: 'Start from what customers want, prove it with real people, and hold everything against your plan at a pit stop after every test.', steps: ['customers', 'understand', 'offer', 'pages', 'test', PIT_STOP, 'growth'] },
   { id: 'new-business', name: 'New business', what: 'From an idea to a page that real people see: your customers, the offer, the page, and then tests.', steps: ['customers', 'offer', 'pages', 'test', 'growth'] },
-  { id: 'funnel', name: 'Marketing and sales funnel', what: 'Draw the whole way to a sale, test the weakest stage first, and look back after every test.', steps: ['funnel', 'understand', 'test', 'lookback', 'growth'] },
+  { id: 'funnel', name: 'Marketing and sales funnel', what: 'Find the small group that is easiest to win, draw the whole way to a sale for them, test the weakest stage first, and look back after every test.', steps: [BEACH, 'funnel', 'understand', 'test', 'lookback', 'growth'], was: [['funnel', 'understand', 'test', 'lookback', 'growth']] },
+  { id: 'beachhead-first', name: 'One small group first', what: 'Ask a few people in small groups, win the group that hangs lowest with an offer and a page made for them, and go on to the people next to them once the numbers say so.', steps: [BEACH, 'offer', 'pages', 'test', PIT_STOP, 'growth'] },
   { id: 'content', name: 'Found without ads', what: 'Know your customers, make a content plan every week, and put more towards what grows by itself.', steps: ['customers', 'content', 'growth'] },
   { id: 'quick-tests', name: 'Quick tests', what: 'Straight from the plan to a test, and to the next one after that.', steps: ['test', 'growth'] },
   { id: 'take-apart', name: 'Learn from a business', what: 'Take a business apart that works already, see what holds it up, and make your own model of it with what you have. Then the offer, the page and tests, with a pit stop after every test.', steps: [APART, 'customers', MODEL, 'offer', 'pages', 'test', PIT_STOP, 'growth'] },
@@ -117,6 +126,8 @@ export const SETS = [
 ];
 
 const idsOf = steps => steps.map(s => s.id).join(' ');
+/* What the owner does before the team can go on. */
+const TRIES = s => (s.beach ? `asks a few people of each group in ${s.trying}` : `tries ${s.trying} once`);
 const builtIn = id => LIBRARY.find(s => s.id === id) || null;
 /** The settings of a step that differ from how it comes, as the workflow keeps them. */
 const settingsOf = (s, base) => ({
@@ -199,7 +210,7 @@ export class Workflow {
   /** The ready-made workflows, and which one this is. */
   sets() {
     const { set } = this.get();
-    return SETS.map(s => ({ ...s, steps: s.steps.map(builtIn), current: s.id === set }));
+    return SETS.map(({ was: _was, ...s }) => ({ ...s, steps: s.steps.map(builtIn), current: s.id === set }));
   }
 
   /* ---- the workflow now ---- */
@@ -210,9 +221,9 @@ export class Workflow {
     const saved = this.h.store.get('meta', 'workflow');
     let steps = saved ? saved.steps.map(({ id, ...settings }) => { const s = this.known(id); return s && { ...s, ...settings }; }).filter(Boolean) : [];
     if (!steps.some(s => s.type !== 'growth')) steps = SETS[0].steps.map(builtIn);
-    const set = SETS.find(x => x.steps.join(' ') === idsOf(steps));
+    const set = SETS.find(x => x.steps.join(' ') === idsOf(steps)), old = SETS.find(x => (x.was || []).some(y => y.join(' ') === idsOf(steps)));
     return {
-      set: set ? set.id : null, name: set ? set.name : (saved && saved.name) || 'Your own workflow', by: saved ? saved.by : null,
+      set: set ? set.id : null, name: set ? set.name : (saved && saved.name) || (old && old.name) || 'Your own workflow', by: saved ? saved.by : null,
       steps, order: steps.filter(s => s.type !== 'growth'), beside: steps.filter(s => s.type === 'growth'),
     };
   }
@@ -477,12 +488,12 @@ export class Workflow {
     need(i >= 0, `“${s.name}” comes after the tests: it starts once a test has ended.`, 'conflict');
     if (kind === 'make') {
       need(!queue[i].waiting, s.review ? `“${s.name}” waits until the owner decides on ${queue[i].waiting}.` : `“${s.name}” waits for the owner’s yes, on ${queue[i].waiting}.`, 'conflict');
-      need(!queue[i].trying, `“${s.name}” waits for the owner, who tries ${queue[i].trying} once.`, 'conflict');
+      need(!queue[i].trying, `“${s.name}” waits for the owner, who ${TRIES(queue[i])}.`, 'conflict');
       need(!queue[i].early, `“${s.name}” starts once a test has ended.`, 'conflict');
       need(queue[i].due, `“${s.name}” is done: ${queue[i].made || 'nothing more to make'}.${queue[i].next ? ` It is due again on ${queue[i].next}.` : ''}`, 'conflict');
     }
     const first = queue.slice(0, i).find(x => (x.type === 'make' ? x.due || x.waiting || x.trying : kind === 'make' && x.due));
-    need(!first, first && `First comes “${first.name}”${first.waiting ? `: ${first.review ? `the owner decides on ${first.waiting}` : `${first.waiting} waits for the owner’s yes`}` : first.trying ? `: the owner tries ${first.trying} once` : ''}.`, 'conflict');
+    need(!first, first && `First comes “${first.name}”${first.waiting ? `: ${first.review ? `the owner decides on ${first.waiting}` : `${first.waiting} waits for the owner’s yes`}` : first.trying ? `: the owner ${TRIES(first)}` : ''}.`, 'conflict');
   }
 
   /** What the team does next, by the steps: { step, kind, subject, text }, or { step, wait, text } when it
@@ -499,11 +510,12 @@ export class Workflow {
       const yours = id => ({ step: s.id, wait: 'owner', text: s.review ? on(s, `the owner decides on ${id}.`, `decide on ${id}: go on, change the plan or stop.`) : on(s, `${id} waits for the owner’s yes.`, `${id} waits for your yes.`) });
       if (s.type === 'make') {
         if (s.waiting) return yours(s.waiting);
+        if (s.trying && s.beach) return { step: s.id, wait: 'owner', text: on(s, `the owner asks a few people of each group in ${s.trying} and fills in what they did.`, `ask a few people of each group in ${s.trying}, and fill in what they did.`) };
         if (s.trying) return { step: s.id, wait: 'owner', text: on(s, `the owner tries ${s.trying} once and fills in what was measured.`, `try ${s.trying} once, and fill in what you measured.`) };
         if (s.due) {
-          const back = s.why === 'sent_back' ? this.h.made.get(s.made).note : '', failed = s.why === 'failed', old = s.why === 'model', other = s.why === 'subject';
-          return { step: s.id, kind: 'make', subject: s.id, text: on(s, `${s.model ? 'read business_model, and then ' : s.apart ? 'read take_apart, and then ' : ''}draft your version (make_draft, step "${s.id}").${back ? ` The owner sent ${s.made} back: ${back}` : failed ? ` ${s.made} was tried and dropped: find another idea.` : old ? ` ${s.made} goes with an earlier business model: make it fit the one in use now.` : other ? ` It is about ${subjectName(s.of)} now, and ${s.made} isn’t.` : ''}`,
-            back ? `the team makes it again. You sent ${s.made} back: ${back}` : failed ? `the team looks for another idea, because ${s.made} didn’t hold.` : old ? 'the team makes it again, because the business model changed.' : s.apart ? `the team takes ${subjectName(s.of, { you: true })} apart.` : 'the team makes it.') };
+          const back = s.why === 'sent_back' ? this.h.made.get(s.made).note : '', failed = s.why === 'failed', old = s.why === 'model', other = s.why === 'subject', won = s.why === 'won', group = s.why === 'group' ? this.h.made.aimOf(s).name : '';
+          return { step: s.id, kind: 'make', subject: s.id, text: on(s, `${s.model ? 'read business_model, and then ' : s.apart ? 'read take_apart, and then ' : s.beach ? 'read beachhead, and then ' : ''}draft your version (make_draft, step "${s.id}").${back ? ` The owner sent ${s.made} back: ${back}` : failed ? ` ${s.beach ? `No group in ${s.made} hangs low: find others.` : `${s.made} was tried and dropped: find another idea.`}` : won ? ` The group in ${s.made} is won: find who comes next to them.` : old ? ` ${s.made} goes with an earlier business model: make it fit the one in use now.` : group ? ` ${s.made} wasn’t made for “${group}”, the group the team wins first now: make it for them.` : other ? ` It is about ${subjectName(s.of)} now, and ${s.made} isn’t.` : ''}`,
+            back ? `the team makes it again. You sent ${s.made} back: ${back}` : failed ? (s.beach ? 'the team looks for other groups, because none of these hangs low.' : `the team looks for another idea, because ${s.made} didn’t hold.`) : won ? 'the team looks for the people next to the group you won.' : old ? 'the team makes it again, because the business model changed.' : group ? `the team makes it again, for “${group}”.` : s.apart ? `the team takes ${subjectName(s.of, { you: true })} apart.` : s.beach ? 'the team looks for the group that is easiest to win.' : 'the team makes it.') };
         }
       } else if (s.type === 'understand') {
         const w = this.h.understand.work();
@@ -545,11 +557,11 @@ export class Workflow {
     return {
       name: w.name,
       steps: w.steps.map(s => {
-        const last = s.type === 'make' ? this.h.made.latest(s.id) : null;
+        const last = s.type === 'make' ? this.h.made.onFrom(s) : null;
         return {
           step: s.id, name: s.name, state: stateOf(s), what: s.what || s.task,
-          ...(s.type === 'make' ? { parts: s.parts, repeat: REPEATS[s.repeat], waitsForOwner: s.ask, customersReadIt: s.seen } : {}),
-          ...(s.apart ? { takesApart: subjectName(s.of, { you: reader === OWNER }) } : {}), ...(s.note ? { ownerSays: s.note } : {}), ...(last ? { made: { id: last.id, title: last.title, status: last.status, ...(last.review ? { review: last.review.advice } : {}), ...(last.decision ? { decision: { what: last.decision.what, by: last.decision.by } } : {}) } } : {}),
+          ...(s.type === 'make' ? { parts: s.parts, repeat: s.beach ? 'Again once a group is won' : REPEATS[s.repeat], waitsForOwner: s.ask, customersReadIt: s.seen } : {}),
+          ...(s.apart ? { takesApart: subjectName(s.of, { you: reader === OWNER }) } : {}), ...(s.note ? { ownerSays: s.note } : {}), ...(last ? { made: { id: last.id, title: last.title, status: last.status, ...(last.review ? { review: last.review.advice } : {}), ...(last.decision ? { decision: { what: last.decision.what, by: last.decision.by } } : {}), ...(last.focus ? { group: last.beach.groups[last.focus.n].name, won: isWon(last) } : {}) } } : {}),
         };
       }),
       next: next.text,

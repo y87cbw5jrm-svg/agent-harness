@@ -287,7 +287,7 @@ const OPEN = {
 };
 
 /* Where a stage isn't at the top of its page. */
-const BELOW = { growth: () => [...document.querySelectorAll('#panel h2')].find(x => x.textContent === growthViews(app.h)[0]?.title) };
+const BELOW = { growth: () => [...document.querySelectorAll('#panel h2')].find(x => x.textContent === growthViews(app.h)[0]?.title), beach: () => document.querySelector('#panel [id^="count-"]') };
 
 /** Goes to a stage of the example. */
 async function go(id) {

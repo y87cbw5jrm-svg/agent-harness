@@ -1,6 +1,6 @@
 /* The owner's view as one static HTML page. It opens with profit, the gold standard, and the sources it
-   comes from; then organic growth, what waits for you, the workflow with what the team made in its steps,
-   the team and its level, the PvEs next to the numbers and with their gaps, experiments, the team's meetings,
+   comes from; then organic growth, the small group that is won first, what waits for you, the workflow with what
+   the team made in its steps, the team and its level, the PvEs next to the numbers and with their gaps, experiments, the team's meetings,
    findings and recent activity. */
 import { OWNER, TEAM, money, perUnit, plural, and, sentence } from './util.js';
 import { formatMetric, wishesOf } from './pve.js';
@@ -12,6 +12,7 @@ import { EVIDENCE_KINDS, STAGES } from './meeting.js';
 import { VALUE, ruleText, sheetLines } from './leverage.js';
 import { modelLines, reallyText } from './model.js';
 import { apartLines, pagesOf, partsOf, subjectName, withoutText } from './apart.js';
+import { BEACH, STAGES as FAR, beachLines, farText, groupLines, hangText, sizeText, standingOf, yardText } from './beachhead.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const num = (x, d = 3) => (x == null || !Number.isFinite(x) ? '–' : x.toFixed(d));
@@ -32,6 +33,11 @@ const STATE = {
 /* Where a step of the workflow is, and what became of what the team made. */
 const STEP = { done: ['done', 'green'], now: ['now', 'blue'], waiting: ['waits for you', 'amber'], trying: ['you try it once', 'amber'], running: ['running', 'blue'], later: ['later', 'grey'], beside: ['beside the others', 'grey'] };
 const MADE = { waiting: ['waits for you', 'amber'], trying: ['you try it once', 'amber'], in_use: ['in use', 'green'], failed: ['tried, and dropped', 'grey'], sent_back: ['being made again', 'blue'], replaced: ['replaced', 'grey'], dropped: ['put aside', 'grey'] };
+/* With small groups to win there is nothing to try: the owner asks people. */
+const ASKING = { trying: ['you ask a few people', 'amber'], failed: ['no group hangs low', 'grey'], sent_back: ['the team looks for others', 'blue'] };
+const stepOf = s => (s.state === 'waiting' && s.made && s.made.review ? ['you decide', 'amber'] : (s.step === BEACH && ASKING[s.state]) || STEP[s.state]);
+/** What became of what the team made in a step. */
+const madeOf = s => (s.made.decision ? `${s.made.decision.by === OWNER ? 'you' : 'the team'} decided to ${ADVICE_ON[s.made.decision.what]}` : s.made.group ? (s.made.won ? `“${s.made.group}” is won` : `you win “${s.made.group}” first`) : ((s.step === BEACH && ASKING[s.made.status]) || MADE[s.made.status])[0]);
 const HOW = { votes: 'most votes', draw: 'drawn at random', only: 'the only draft' };
 const who = x => (x === TEAM ? 'the team' : x === OWNER ? 'you' : x);
 /** What an agent is called, where it comes from if the owner brought it along, and when it was last here. */
@@ -83,7 +89,7 @@ export function renderReport(h) {
   const experiments = h.store.all('experiment');
   const rounds = h.meeting.all();
   const toScore = h.meeting.toScore();
-  const toTry = h.made.list({ status: 'trying' }), toFind = h.toFindOut();
+  const toTry = h.made.list({ status: 'trying' }), toFind = h.toFindOut(), first = h.made.beachNow(), again = !!first && first.again;
   const findings = h.understand.findings();
   const analyses = h.store.all('analysis');
   const events = h.store.events({ limit: 40 });
@@ -102,7 +108,7 @@ export function renderReport(h) {
   ${stop.on ? `<div class="banner">Stopped since ${when(stop.at)}: ${esc(stop.reason)}. Nothing launches or spends until you run <code>harness resume</code>.</div>` : ''}
   <div class="grid">
     <div class="card stat"><b>${m.measured ? money(m.profit, cur) : 'Unknown'}</b><span class="mut">profit, last ${m.days} days</span></div>
-    <div class="card stat"><b>${approvals.length + toTry.length + (toFind ? 1 : 0) + toScore.length}</b><span class="mut">waiting for you</span></div>
+    <div class="card stat"><b>${approvals.length + toTry.length + (again ? 1 : 0) + (toFind ? 1 : 0) + toScore.length}</b><span class="mut">waiting for you</span></div>
     <div class="card stat"><b>${level.level} · ${esc(level.name)}</b><span class="mut">the team's level</span></div>
     <div class="card stat"><b>${experiments.filter(e => e.status === 'running').length}</b><span class="mut">experiments running</span></div>
     <div class="card stat"><b>${trace.gaps.length}</b><span class="mut">PvE items with gaps</span></div>
@@ -138,6 +144,16 @@ export function renderReport(h) {
     ${channels.map(c => `<tr><td>${esc(c.channel)}</td><td>${c.kind === 'unknown' ? badge('no class yet', 'amber') : esc(c.kind)}${c.setBy === OWNER ? ' <span class="sub">(set by you)</span>' : ''}</td><td class="n">${c.rows.toLocaleString('en-US')}</td></tr>`).join('')}</tbody></table>
     <p class="sub">Only organic channels are watched, and you decide which: <code>harness channel &lt;name&gt; organic|paid</code>. A flag needs research before money moves. Then ${Math.round(h.policy().reinvest * 100)}% of the extra profit goes back into the channel, once it stands out from the usual swing two weeks running, within ${Math.round(h.policy().growthShare * 100)}% of the business budget.</p></div>` : ''}</section>`);
 
+  /* The small group the team wins first, with the ones before it and the one that may come next. */
+  const count = first ? `harness made asked ${first.id} ${first.group.n + 1} --asked <number> --yes <number> --paid <number> --in <amount> --out <amount>` : '';
+  if (first) {
+    const RING = { won: ['won', 'green'], now: ['now', 'blue'], next: ['next', 'grey'] };
+    parts.push(`<section><h2>The group you win first</h2><div class="card"><p>${badge(...(first.won ? RING.won : RING.now))}<b>${esc(first.group.name)}</b> <span class="id">${esc(first.id)}</span></p>
+    <p>${esc(first.group.size === null ? '' : `${sentence(cap(sizeText(first.group.size)))} `)}${esc(sentence(farText(first, cur)))}</p><p><b>${esc(FAR[first.stage][0])}.</b> ${esc(sentence(FAR[first.stage][1]))}</p>
+    <div class="scroll"><table><thead><tr><th></th><th>Group</th><th>People</th><th>Pay</th></tr></thead><tbody>${h.made.rings().map(r => `<tr><td>${badge(...RING[r.state])}</td><td>${esc(r.name)}</td><td class="n">${r.size == null ? '–' : r.size.toLocaleString('en-US')}</td><td class="n">${r.state === 'next' ? '–' : r.paid.toLocaleString('en-US')}</td></tr>`).join('')}</tbody></table></div>
+    <p class="sub">What people do decides who comes first, and when it is time for the next group. Count once a week: <code>${esc(count)}</code>. Another group: <code>harness made pick ${esc(first.id)} &lt;group&gt;</code></p></div></section>`);
+  }
+
   /* What the team made, to read in full. */
   const points = (head, lines) => `<h4>${head}</h4><ul>${lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul>`;
   /* A pit stop: the advice with its changes, what was decided, and the facts it rests on. */
@@ -154,14 +170,21 @@ export function renderReport(h) {
      knows, and the pages where it was found. */
   const takenText = m => `${sheetTable(apartLines(m, { you: true }))}${partsOf(m, { you: true }).map(x => `<h4>${esc(x.name)}</h4><p>${esc(x.text)} <span class="sub">${esc(x.sure)}.</span></p>${x.holds ? `<p class="sub">${esc(withoutText(x))}</p>` : ''}`).join('')}
     ${m.apart.facts.length ? `<h4>Where it was found</h4><ul>${pagesOf(m.apart).map(x => `<li><a href="${esc(x.url)}" rel="noopener noreferrer nofollow">${esc(x.name)}</a>${x.on ? ` <span class="sub">${esc(x.on)}</span>` : ''}</li>`).join('')}</ul>` : ''}`;
-  const madeText = id => `<div class="made">${h.made.get(id).apart ? takenText(h.made.get(id)) : `${h.made.get(id).review ? pitText(h.made.get(id)) : ''}${h.made.get(id).sheet ? sheetTable(sheetLines(h.made.get(id), cur, { you: true })) : ''}${h.made.get(id).model ? modelTable(h.made.get(id)) : ''}${h.made.get(id).parts.map((p, i, all) => `${all.length > 1 ? `<h4>${esc(p.name)}</h4>` : ''}<p>${esc(p.text)}</p>`).join('')}`}</div>`;
+  /* The small groups side by side: what counts, and each group with how it hangs and what there is to know about it. */
+  const groupsText = m => `${sheetTable(beachLines(m, cur, h.now(), { you: true, groups: false }))}${standingOf(m).map(g => `<details><summary><b>${g.n + 1}. ${esc(g.name)}</b>. ${esc(hangText(g, m.beach.measure, { you: true }))}</summary>${sheetTable([...groupLines(g), ['They said', g.counts.note && `“${g.counts.note}”`]])}</details>`).join('')}`;
+  const madeText = id => `<div class="made">${h.made.get(id).apart ? takenText(h.made.get(id)) : `${h.made.get(id).review ? pitText(h.made.get(id)) : ''}${h.made.get(id).sheet ? sheetTable(sheetLines(h.made.get(id), cur, { you: true })) : ''}${h.made.get(id).model ? modelTable(h.made.get(id)) : ''}${h.made.get(id).beach ? groupsText(h.made.get(id)) : ''}${h.made.get(id).parts.map((p, i, all) => `${all.length > 1 ? `<h4>${esc(p.name)}</h4>` : ''}<p>${esc(p.text)}</p>`).join('')}`}</div>`;
   parts.push(`<section><h2>Waiting for you</h2>${approvals.map(a => `<div class="card">
     <p>${badge(a.type.replace('_', ' '), 'amber')}<b>${esc(a.summary)}</b></p>
     <p class="sub">Asked by ${esc(a.requestedBy)}, ${when(a.createdAt)}</p>
     ${a.type === 'made' && h.made.get(a.subject).review ? '' : `<ul>${a.reasons.map(r => `<li>${esc(r)}</li>`).join('')}</ul>`}${a.type === 'made' ? madeText(a.subject) : ''}
     <p class="sub">${a.type === 'made' && h.made.get(a.subject).review ? `<code>harness made decide ${esc(a.subject)} go_on|change|stop</code>, or have the team look again: <code>harness reject ${esc(a.id)} --note "…"</code>`
     : `<code>harness approve ${esc(a.id)}</code> or <code>harness reject ${esc(a.id)} --note "…"</code>`}</p></div>`).join('')}
-    ${toTry.map(m => `<div class="card"><p>${badge('to try once', 'amber')}<b>${esc(m.title)}</b> <span class="id">${esc(m.id)}</span></p>
+    ${toTry.filter(m => m.beach).map(m => `<div class="card"><p>${badge('to ask', 'amber')}<b>${esc(m.title)}</b> <span class="id">${esc(m.id)}</span></p>
+    <p class="sub">${esc(yardText(m.beach.measure, m.beach.groups.length === 1))}.</p>${madeText(m.id)}
+    <p class="sub">When you have asked them: <code>harness made asked ${esc(m.id)} &lt;group&gt; --asked &lt;number&gt; --yes &lt;number&gt; --paid &lt;number&gt;</code>, or start with one of them right away: <code>harness made pick ${esc(m.id)} &lt;group&gt;</code></p></div>`).join('')}
+    ${again ? `<div class="card"><p>${badge('to count', 'amber')}<b>How many of “${esc(first.group.name)}” pay now?</b> <span class="id">${esc(first.id)}</span></p>
+    <p class="sub">It is a week since you filled in the numbers. <code>${esc(count)}</code></p></div>` : ''}
+    ${toTry.filter(m => !m.beach).map(m => `<div class="card"><p>${badge('to try once', 'amber')}<b>${esc(m.title)}</b> <span class="id">${esc(m.id)}</span></p>
     <p class="sub">Measure ${esc(m.sheet.measure.what)}, before and after. It has to go ${esc(ruleText(m.sheet.measure))}, or the team drops the idea and looks further.</p>${madeText(m.id)}
     <p class="sub"><code>harness made tried ${esc(m.id)} --before &lt;number&gt; --after &lt;number&gt;</code>, or go on without the test: <code>harness made skip ${esc(m.id)}</code></p>
     <p class="sub">Ask the people who need it: “${esc(VALUE.ask)}” Then: <code>harness made worth ${esc(m.id)} heard --source "…"</code></p></div>`).join('')}
@@ -171,7 +194,7 @@ export function renderReport(h) {
     ${toScore.map(r => `<div class="card"><p>${badge('to score', 'amber')}<b>${esc(r.question)}</b> <span class="id">${esc(r.id)}</span></p>
     <p class="sub">${r.decision ? `The team went ahead at ${r.decision.chance}%${r.decision.work ? `: ${esc(r.decision.work.kind)} ${esc(r.decision.work.id)}` : ''}. ` : ''}No test answers this forecast, so you score it when you know: it builds the team's record.</p>
     <p class="sub"><code>harness resolve ${esc(r.id)} yes|no</code></p></div>`).join('')}
-    ${approvals.length || toTry.length || toFind || toScore.length ? '' : '<p class="mut">Nothing. The agents are working within what they may do alone.</p>'}</section>`);
+    ${approvals.length || toTry.length || again || toFind || toScore.length ? '' : '<p class="mut">Nothing. The agents are working within what they may do alone.</p>'}</section>`);
 
   const flow = h.workflow.view(OWNER);
   const stay = h.made.inUse().filter(x => !h.workflow.has(x.step));
@@ -180,9 +203,9 @@ export function renderReport(h) {
   parts.push(`<section><h2>The workflow</h2><div class="card"><p><b>${esc(flow.name)}</b></p>
     ${flow.steps.map(s => {
       const how = s.parts ? [s.repeat, s.waitsForOwner ? 'waits for your yes' : null, s.customersReadIt ? 'customers read it' : null].filter(Boolean).join(', ') : '';
-      return `<div class="item"><p>${badge(...(s.state === 'waiting' && s.made && s.made.review ? ['you decide', 'amber'] : STEP[s.state]))}<b>${esc(s.name)}</b> <span class="id">${esc(s.step)}</span></p>
+      return `<div class="item"><p>${badge(...stepOf(s))}<b>${esc(s.name)}</b> <span class="id">${esc(s.step)}</span></p>
       <p class="sub">${esc(s.what)}${how ? ` ${esc(how[0].toUpperCase() + how.slice(1))}.` : ''}</p>${s.takesApart ? `<p class="sub">It takes apart: ${esc(s.takesApart)}</p>` : ''}${s.ownerSays ? `<p class="sub">You told the team: ${esc(s.ownerSays)}</p>` : ''}
-      ${s.made ? `<details><summary class="sub"><span class="id">${esc(s.made.id)}</span>“${esc(s.made.title)}”, ${s.made.decision ? `${s.made.decision.by === OWNER ? 'you' : 'the team'} decided to ${esc(ADVICE_ON[s.made.decision.what])}` : esc(MADE[s.made.status][0])}</summary>${madeText(s.made.id)}</details>${more(s).map(x => `<details><summary class="sub"><span class="id">${esc(x.id)}</span>“${esc(x.title)}”, about ${esc(subjectName(x.apart.of, { you: true }))}, in use too</summary>${madeText(x.id)}</details>`).join('')}` : ''}</div>`;
+      ${s.made ? `<details><summary class="sub"><span class="id">${esc(s.made.id)}</span>“${esc(s.made.title)}”, ${esc(madeOf(s))}</summary>${madeText(s.made.id)}</details>${more(s).map(x => `<details><summary class="sub"><span class="id">${esc(x.id)}</span>“${esc(x.title)}”, about ${esc(subjectName(x.apart.of, { you: true }))}, in use too</summary>${madeText(x.id)}</details>`).join('')}` : ''}</div>`;
     }).join('')}
     <p class="sub" style="margin-top:12px"><b>Next.</b> ${esc(flow.next)}</p>
     ${stay.length ? `<p class="sub">Still in use, from steps that are out of the workflow: ${stay.map(x => `“${esc(x.title)}” (<code>harness made ${esc(x.id)}</code>)`).join(', ')}.</p>` : ''}

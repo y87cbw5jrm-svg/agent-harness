@@ -12,6 +12,7 @@ import { WORK, EVIDENCE_KINDS } from './meeting.js';
 import { WAYS, SOURCES, CHANGES, PROCESSES, PAID, SEARCH, USEFUL_TEST, EXAMPLE, VALUE, EVERY, low, ruleText, savesOf, savesTitle, trialText } from './leverage.js';
 import { AIM, BLOCKS, EACH_EVERY, FOUND, QUESTIONS, SHAPES, SHARE, STARTS, WHAT_IFS, firstGuess, knownText, methodText, modelText, standing } from './model.js';
 import { AIM as TAKING, ANY, APART, HOLDS, KINDS as TAKES, LOOK, REBUILD, USE, apartText, methodText as apartMethod, sameSubject, subjectName } from './apart.js';
+import { AIM as WINNING, ASK, BEACH, BEACH_QUESTIONS, BEACH_SIDES, GROUPS, LEAST, SIGNS, STAGES as FAR, WON, beachMethod, beachText, countsText, farText, groupText, isWon, progressOf, sizeText, standingOf, triedText, verdictOf, verdictText, yardText } from './beachhead.js';
 import { HOW as OUTSIDE, PORT, HOST, PATH, LOCAL } from './outside.js';
 import { KINDS } from './documents.js';
 import { DocumentFolder, asFile, write } from './document-folder.js';
@@ -98,6 +99,21 @@ The leverage map: start from what is there already, at zero cost
                                                what that is worth to them. What you leave out stays as it is
   harness made worth <id> none --source "…"    they have no other use for it, so it saves them nothing yet
 
+The lowest hanging fruit: win one small group first, and only then the next
+  harness beachhead                            how to find it: what makes a group hang low, where to look, and how what
+                                               people do decides. In a workspace also where you stand
+  harness workflow use beachhead-first         a workflow that starts with it; or: harness workflow add beachhead. The
+                                               marketing and sales funnel starts with it too
+  harness made asked <id> <group> --asked 10 --yes 4 [--paid 1] [--in 19] [--out 5] [--size 40] [--note "…"]
+                                               what people did when you asked them, as totals from the start. Once every
+                                               group has its answer, the one that hangs lowest is your beachhead: the
+                                               group you win first. After that, count again once a week how many of them
+                                               pay, and what came in and went out
+  harness made pick <id> <group>               start with that group, whatever the numbers say
+  harness made skip <id>                       start with the group the team put first, without asking anybody
+  harness made back <id> --note "…"            let the team look for another group
+  harness made onward <id>                     this group is won: go on to the people next to them
+
 Take a business apart: see what holds it up, and what you can use of it
   harness apart                                how to do it: the change it makes for people, its nine parts taken out one
                                                at a time, how it earns, and what to do with the pieces
@@ -177,14 +193,19 @@ function statusText(s, h) {
   lines.push(s.growth.open.length ? 'Organic growth:' : 'Organic growth: none flagged');
   for (const g of s.growth.open) lines.push(`  ${g.id}  ${g.channel}, ${g.status}: ${g.next}`);
   if (s.growth.note) lines.push(`  ${s.growth.note}. Without a class: ${s.growth.channelsWithoutAClass.join(', ')}`);
-  lines.push('', `Waiting for you (${s.approvals.length + s.toTry.length}):`);
+  const first = s.beachhead;
+  if (first) lines.push(`The group you win first: “${first.group}”${first.size ? `, ${sizeText(first.size)}` : ''} (${first.made}). ${sentence(first.far)}`, `  ${sentence(first.says)}`);
+  const again = first && first.again ? 1 : 0;
+  lines.push('', `Waiting for you (${s.approvals.length + s.toTry.length + again}):`);
   for (const a of s.approvals) {
     lines.push(`  ${a.id}  ${a.type.padEnd(10)} ${a.summary}  (${a.requestedBy})`);
     for (const r of a.reasons) lines.push(`      · ${r}`);
     if (a.type === 'made') lines.push(...onMade(h, a.subject).map(x => `      · ${x}`));
   }
-  for (const t of s.toTry) lines.push(`  ${t.made}  try once   “${t.title}”`, `      · Measure ${t.measure.what}, before and after. It has to go ${ruleText(t.measure)}.`, `      · ${READ(t.made)}. Then: harness made tried ${t.made} --before <number> --after <number>`, `      · Ask the people who need it: “${t.ask}” Then: harness made worth ${t.made} heard --source "who said it"`);
-  if (!s.approvals.length && !s.toTry.length) lines.push('  nothing');
+  for (const t of s.toTry.filter(x => x.groups)) lines.push(`  ${t.made}  ask them   “${t.title}”`, `      · ${t.ask}`, ...t.groups.map(g => `      · ${g.group}. ${g.name}: ${low(g.so_far)}`), `      · What to say to them: harness made ${t.made}. ${t.next}`);
+  if (again) lines.push(`  ${first.made}  count      How many of “${first.group}” pay now?`, `      · ${first.again}`);
+  for (const t of s.toTry.filter(x => !x.groups)) lines.push(`  ${t.made}  try once   “${t.title}”`, `      · Measure ${t.measure.what}, before and after. It has to go ${ruleText(t.measure)}.`, `      · ${READ(t.made)}. Then: harness made tried ${t.made} --before <number> --after <number>`, `      · Ask the people who need it: “${t.ask}” Then: harness made worth ${t.made} heard --source "who said it"`);
+  if (!s.approvals.length && !s.toTry.length && !again) lines.push('  nothing');
   if (s.toFindOut) lines.push(`Find out first, because the business model ${s.toFindOut.made} rests on it:`, `  ${[`${s.toFindOut.text.replace(/\.$/, '')}.`, s.toFindOut.find].filter(Boolean).join(' ')}`, `      · ${s.toFindOut.next}`);
   const t = s.team;
   lines.push('', `The team: level ${t.level} ${t.name}${t.cappedByOwner ? ` (capped by you; it earned ${t.earned})` : t.cap != null ? ` (cap ${t.cap})` : ''}. ${t.record.resolved} answers scored, skill ${skill(t.record.skill)}. Alone: ${t.limits.dailySpend} ${t.limits.currency} a day${t.limits.launchAlone ? ', launches' : ''}${t.limits.changePvesBelowBusinessAlone ? ', tightens PvEs below the business one' : ''}${!t.limits.dailySpend && !t.limits.launchAlone ? ': everything waits for you' : ''}.`);
@@ -196,7 +217,7 @@ function statusText(s, h) {
     const r = a.record;
     lines.push(`  ${a.agent.padEnd(10)} ${String(a.model).padEnd(10)} ${r.resolved} scored, sealed skill ${skill(r.skill)}${whence(a.outside, a.seenAt)}`);
   }
-  lines.push('', `Workflow: ${s.workflow.name}`, ...s.workflow.steps.map(x => `  ${x.name.padEnd(28)} ${x.state === 'waiting' && x.made && x.made.review ? 'you decide' : STEP_STATE[x.state]}${x.made ? `, ${x.made.id}` : ''}`), `  Next: ${s.workflow.next}`);
+  lines.push('', `Workflow: ${s.workflow.name}`, ...s.workflow.steps.map(x => `  ${x.name.padEnd(28)} ${stepState(x)}${x.made ? `, ${x.made.id}` : ''}`), `  Next: ${s.workflow.next}`);
   lines.push('', `Documents: ${s.documents.made ? `${s.documents.made} made${s.documents.closed ? ', and the project is closed' : ''}. See harness docs` : 'the first is made when there is a PvE'}`);
   for (const d of s.documents.fresh.slice(-5)) lines.push(`  ${d.id.padEnd(8)} ${d.name}, new: “${d.title}”`);
   lines.push('', `PvEs: ${s.pves.map(p => `${p.id} v${p.version}${p.parent ? ` (below ${p.parent})` : ''}`).join(', ') || 'none yet'}`);
@@ -243,17 +264,21 @@ const onMade = (h, id) => { const m = h.made.get(id); return [READ(id), ...(m.re
 const STEP_STATE = { done: 'done', now: 'now', waiting: 'waits for your yes', trying: 'you try it once', running: 'running', later: 'later', beside: 'beside the others' };
 const MADE_STATE = { waiting: 'waits for your yes', trying: 'you try it once', in_use: 'in use', failed: 'tried, and dropped', sent_back: 'being made again', replaced: 'replaced', dropped: 'put aside' };
 
+/* With small groups to win there is nothing to try: the owner asks people. */
+const BEACH_STATE = { trying: 'you ask a few people', failed: 'no group hangs low', sent_back: 'the team looks for others' };
+const stepState = s => (s.state === 'waiting' && s.made && s.made.review ? 'you decide' : (s.step === BEACH && BEACH_STATE[s.state]) || STEP_STATE[s.state]);
+
 /** The steps in the owner's order, with where each is and how it is done. */
 function workflowText(v) {
   let n = 0;
   const lines = [v.name];
   for (const s of v.steps) {
-    lines.push(`  ${(s.state === 'beside' ? '+' : `${++n}.`).padEnd(3)} ${s.step.padEnd(11)} ${s.name}: ${s.state === 'waiting' && s.made && s.made.review ? 'you decide' : STEP_STATE[s.state]}`, `      ${s.what}`);
+    lines.push(`  ${(s.state === 'beside' ? '+' : `${++n}.`).padEnd(3)} ${s.step.padEnd(11)} ${s.name}: ${stepState(s)}`, `      ${s.what}`);
     const how = [s.repeat, s.waitsForOwner ? 'waits for your yes' : null, s.customersReadIt ? 'customers read it' : null].filter(Boolean).join(', ');
     if (s.parts) lines.push(`      ${how[0].toUpperCase()}${how.slice(1)}. Its parts: ${s.parts.join('; ')}`);
     if (s.takesApart) lines.push(`      It takes apart: ${s.takesApart}`);
     if (s.ownerSays) lines.push(`      You told the team: ${s.ownerSays}`);
-    if (s.made) lines.push(`      ${s.made.id} “${s.made.title}”, ${madeState(s.made)}`);
+    if (s.made) lines.push(`      ${s.made.id} “${s.made.title}”, ${madeState(s.made, s.step === BEACH)}`);
   }
   lines.push('', `Next: ${v.next}`);
   return lines.join('\n');
@@ -266,9 +291,31 @@ function libraryText(steps, sets) {
     '', 'harness workflow add <step>, or harness workflow use <workflow>'].join('\n');
 }
 
-const TRY = m => `Try it once: measure ${m.sheet.measure.what}, before and after. It has to go ${ruleText(m.sheet.measure)}. Then: harness made tried ${m.id} --before <number> --after <number>${(savesOf(m) || { known: 'guess' }).known === 'guess' ? `\nAsk the people who need it: “${VALUE.ask}” Then: harness made worth ${m.id} heard --source "who said it"` : ''}`;
+/* Which small group it is about, once there is one: { name, won }. */
+const focusOf = m => (m.beach ? m.focus && { name: m.beach.groups[m.focus.n].name, won: isWon(m) } : m.group && { name: m.group, won: m.won });
+/** Whom to ask, how many of them, and how to fill in what they did. */
+const askText = m => [`${yardText(m.beach.measure, m.beach.groups.length === 1)}.`, ...standingOf(m).map(g => `  ${g.n + 1}. ${g.name}: ${low(groupText(g, m.beach.measure, { you: true }))}`),
+  `What to say to each of them first: harness made ${m.id}`, `Fill in what they did, each time as totals from the start: harness made asked ${m.id} <group> --asked <number> --yes <number> --paid <number>`, `Or start with one of them right away: harness made pick ${m.id} <group>`].join('\n');
+/** How to count the group the team wins first again. */
+const countText = m => `harness made asked ${m.id} ${m.focus.n + 1} --asked <number> --yes <number> --paid <number> --in <amount> --out <amount>`;
+/** What people did and what that means, for the groups of m. landed: it was decided just now. */
+function peopleText(m, h, landed = false) {
+  if (m.status === 'trying') return askText(m);
+  const plugged = h.workflow.has(m.step);
+  if (m.status === 'failed') return `${verdictText(m)} ${plugged ? 'The team looks for others, with what these people did.' : `To have the team look for others: harness workflow add ${m.step}`}`;
+  if (m.status !== 'in_use') return '';
+  const p = progressOf(m, h.now()), { best, close } = verdictOf(m), other = landed && close && [best, close].find(g => g.n !== m.focus.n);
+  return [`${landed ? verdictText(m) : sentence(countsText(p.group.counts))} ${sentence(farText(p, h.policy().currency))}`, `${FAR[p.stage].join('. ')}.`,
+    ...(other ? [`To take “${other.name}” instead: harness made pick ${m.id} ${other.n + 1}`] : []), p.stage === 'won' ? (h.made.seeks(m) ? 'The team looks for the people next to them.' : h.made.without(m) ? `You went on without who comes next, so the team works for everybody. To have it look for them after all: harness made back ${h.made.without(m).id} --note "Look for who comes next."` : `To have the team look for them: harness workflow add ${m.step}`) : `Count again in a week: ${countText(m)}`].join('\n');
+}
+
+const TRY = m => (m.beach ? askText(m) : `Try it once: measure ${m.sheet.measure.what}, before and after. It has to go ${ruleText(m.sheet.measure)}. Then: harness made tried ${m.id} --before <number> --after <number>${(savesOf(m) || { known: 'guess' }).known === 'guess' ? `\nAsk the people who need it: “${VALUE.ask}” Then: harness made worth ${m.id} heard --source "who said it"` : ''}`);
 /** Where something the team made is, and at a pit stop what was decided. */
-const madeState = m => (m.decision ? `${m.decision.by === OWNER ? 'you' : 'the team'} decided to ${ADVICE_ON[m.decision.what]}` : m.status === 'waiting' && m.review ? 'you decide' : MADE_STATE[m.status] || m.status);
+const madeState = (m, beach = !!m.beach) => {
+  const first = m.status === 'in_use' && focusOf(m);
+  return m.decision ? `${m.decision.by === OWNER ? 'you' : 'the team'} decided to ${ADVICE_ON[m.decision.what]}` : m.status === 'waiting' && m.review ? 'you decide'
+    : first ? (first.won ? `“${first.name}” is won` : `you win “${first.name}” first`) : (beach && BEACH_STATE[m.status]) || MADE_STATE[m.status] || m.status;
+};
 const madeLine = m => `${m.id.padEnd(8)} ${m.name}: “${m.title}”${m.apart ? `, about ${subjectName(m.apart.of, { you: true })}` : ''}  ${madeState(m)}${m.by === OWNER ? `, ${m.chosen ? 'chosen' : 'written'} by you` : ''}`;
 /** What the owner had better find out first about a business model the team works with. */
 const FIND = m => {
@@ -276,7 +323,7 @@ const FIND = m => {
   return x ? `\nFind out first: ${[`${x.text.replace(/\.$/, '')}.`, x.find].filter(Boolean).join(' ')}\nThen: harness made learned ${m.id} ${x.n + 1} heard|seen|wrong --source "who said it, or which numbers show it"` : '';
 };
 /** What was made, as text the owner can change in an editor and hand back with made write. */
-const madeMarkdown = m => [`# ${m.title}`, ...m.parts.map(p => `## ${p.name}\n\n${p.text}`), ...(m.sheet ? [`## ${SHEET}\n\n${sheetMarkdown(m.sheet, savesOf(m))}`] : []), ...(m.model ? [`## ${SUMS}\n\n${modelMarkdown(m.model)}`] : []), ...(m.apart ? [`## ${TAKEN}\n\n${apartMarkdown(m.apart)}`] : [])].join('\n\n') + '\n';
+const madeMarkdown = m => [`# ${m.title}`, ...m.parts.map(p => `## ${p.name}\n\n${p.text}`), ...(m.sheet ? [`## ${SHEET}\n\n${sheetMarkdown(m.sheet, savesOf(m))}`] : []), ...(m.model ? [`## ${SUMS}\n\n${modelMarkdown(m.model)}`] : []), ...(m.apart ? [`## ${TAKEN}\n\n${apartMarkdown(m.apart)}`] : []), ...(m.beach ? [`## ${PEOPLE}\n\n${groupsMarkdown(m.beach)}`] : [])].join('\n\n') + '\n';
 
 /* The test sheet of an idea in such a file: a line for each thing. */
 const SHEET = 'Test sheet';
@@ -367,10 +414,36 @@ function readTaken(text) {
   };
 }
 
+/* The small groups in such a file: what counts and how often, and then the lines of every group. A group starts with
+   its name, how many people there are and where that number comes from. */
+const PEOPLE = 'The groups';
+const groupsMarkdown = b => [
+  [`- what counts: ${cell(b.measure.yes)}`, `- you ask: ${b.measure.ask}`, `- it takes: ${b.measure.least}`, `- minutes: ${known(b.minutes)}`],
+  ...b.groups.map(g => [
+    `- group: ${[cell(g.name), known(g.size), g.source && cell(g.source)].filter(Boolean).join(' | ')}`, ...(g.who ? [`- who: ${cell(g.who)}`] : []),
+    ...Object.entries(SIGNS).filter(([k]) => g.signs[k]).map(([k, s]) => `- ${low(s.name)}: ${[g.signs[k].is, g.signs[k].why && cell(g.signs[k].why)].filter(Boolean).join(' | ')}`),
+    ...['better', 'say'].filter(k => g[k]).map(k => `- ${k}: ${cell(g[k])}`), ...g.next.map(x => `- next: ${[cell(x.name), x.why && cell(x.why)].filter(Boolean).join(' | ')}`),
+  ]),
+].map(lines => lines.join('\n')).join('\n\n');
+function readGroups(text) {
+  const lines = linesIn(text), starts = lines.flatMap(([k], i) => (k === 'group' ? [i] : [])), find = (some, k) => (some.find(x => x[0] === k) || [])[1] || '';
+  const top = k => find(lines.slice(0, starts[0]), k);
+  return {
+    yes: top('what counts'), ask: number(top('you ask')), least: number(top('it takes')), minutes: number(top('minutes')),
+    groups: starts.map((from, i) => {
+      const mine = lines.slice(from, starts[i + 1]), get = k => find(mine, k), [name, size, source] = cells(get('group'));
+      return {
+        name, who: get('who'), size: number(size), source, better: get('better'), say: get('say'), next: mine.filter(x => x[0] === 'next').map(([, v]) => cells(v)).map(([name, why]) => ({ name, why })),
+        signs: Object.fromEntries(Object.entries(SIGNS).map(([k, s]) => [k, cells(get(s.name.toLowerCase()))]).filter(([, [is]]) => is).map(([k, [is, why]]) => [k, { is, why }])),
+      };
+    }),
+  };
+}
+
 /** The owner's own version, read back: a title, and a heading for each part. A heading that names no part
     is text. */
 function readMade(text, step) {
-  const names = [...step.parts, ...(step.sheet ? [SHEET] : []), ...(step.model ? [SUMS] : []), ...(step.apart ? [TAKEN] : [])];
+  const names = [...step.parts, ...(step.sheet ? [SHEET] : []), ...(step.model ? [SUMS] : []), ...(step.apart ? [TAKEN] : []), ...(step.beach ? [PEOPLE] : [])];
   const out = { title: '', parts: [] };
   for (const line of text.replace(/^\uFEFF/, '').split(/\r?\n/)) {
     const title = /^#\s+(.+)/.exec(line), part = /^##\s+(.+?)\s*$/.exec(line);
@@ -386,14 +459,28 @@ function readMade(text, step) {
   if (sums >= 0) out.model = readModel(out.parts.splice(sums, 1)[0].text);
   const taken = step.apart ? out.parts.findIndex(p => p.name === TAKEN) : -1;
   if (taken >= 0) out.apart = readTaken(out.parts.splice(taken, 1)[0].text);
+  const people = step.beach ? out.parts.findIndex(p => p.name === PEOPLE) : -1;
+  if (people >= 0) out.beach = readGroups(out.parts.splice(people, 1)[0].text);
   return out;
 }
 
 /** The other drafts of the team's last meeting on a step, in full. */
-const othersText = (step, all, currency) => all.map(({ id, draft, votes }) => [
-  `${id}  “${draft.title}”${votes == null ? '' : `, ${plural(votes, 'vote')}`}`, ...(draft.model ? [`  ${modelText(draft, currency)}`] : draft.apart ? [`  ${apartText(draft)}`] : []),
+const othersText = (step, all, currency, now) => all.map(({ id, draft, votes }) => [
+  `${id}  “${draft.title}”${votes == null ? '' : `, ${plural(votes, 'vote')}`}`, ...(draft.model ? [`  ${modelText(draft, currency)}`] : draft.apart ? [`  ${apartText(draft)}`] : draft.beach ? [`  ${beachText(draft, currency, now)}`] : []),
   ...draft.parts.map(p => `  ${p.name}: ${p.text.replace(/\n/g, '\n  ')}`), `  To use this one: harness made choose ${step} ${id}`,
 ].join('\n')).join('\n\n');
+
+/** How to find the lowest hanging fruit, and in a workspace where the team stands with it. */
+function beachheadText(h) {
+  const how = `${beachMethod()}\n\nTo have the team do it: harness workflow use beachhead-first, or harness workflow add beachhead. The marketing and sales funnel starts with it.\nIt builds on Zero to One, by Peter Thiel with Blake Masters (2014), in our own words. The word beachhead is from Crossing the Chasm, by Geoffrey Moore (1991).`;
+  const rings = h ? h.made.rings() : [], m = h && h.made.beach(), asking = h && h.made.list({ status: 'trying' }).find(x => x.beach);
+  if (!rings.length && !asking) return how;
+  const on = r => [r.name, ...(r.size == null ? [] : [sizeText(r.size)])].join(', '), before = h.made.groupsTried().filter(x => !['won', 'now'].includes(x.state) && !(asking && asking.beach.groups.some(g => g.name === x.name)));
+  return [
+    how, '', 'Where you stand:', ...rings.map(r => `  ${{ won: 'Won', now: 'Now', next: 'Next' }[r.state].padEnd(5)} ${on(r)}${r.state === 'next' ? '' : `: ${r.paid ? `${r.paid} pay` : 'nobody pays yet'}`}`),
+    ...(m ? [peopleText(m, h)] : []), ...(asking ? [`You ask people for ${asking.id}, “${asking.title}”.`, askText(asking)] : []), ...(before.length ? [`Asked too. ${triedText(before)}`] : []),
+  ].join('\n');
+}
 
 /** The leverage map, or one of its three ways. */
 function leverageText(only) {
@@ -644,6 +731,8 @@ function uiText(r) {
   return lines.join('\n');
 }
 
+const HOW_TO_WIN = { question: WINNING, signs: SIGNS, sides: BEACH_SIDES, questions: BEACH_QUESTIONS, groups: GROUPS, ask: ASK, least: LEAST, won: WON };
+
 export async function run(argv) {
   const { values: o, positionals: p } = parseArgs({
     args: argv, allowPositionals: true, strict: false,
@@ -656,6 +745,7 @@ export async function run(argv) {
       before: { type: 'string' }, after: { type: 'string' }, minutes: { type: 'string' },
       gives: { type: 'string' }, amount: { type: 'string' }, every: { type: 'string' }, use: { type: 'string' }, worth: { type: 'string' },
       at: { type: 'string' }, task: { type: 'string' }, parts: { type: 'string' }, repeat: { type: 'string' }, ask: { type: 'string' }, seen: { type: 'string' },
+      asked: { type: 'string' }, yes: { type: 'string' }, paid: { type: 'string' }, in: { type: 'string' }, size: { type: 'string' },
       only: { type: 'string' }, as: { type: 'string' }, site: { type: 'string' }, about: { type: 'string' }, look: { type: 'string' },
       port: { type: 'string' }, host: { type: 'string' }, origin: { type: 'string', multiple: true }, address: { type: 'string' },
       help: { type: 'boolean', short: 'h' },
@@ -698,6 +788,8 @@ export async function run(argv) {
       : `${apartMethod()}\n\nTo have the team do it: harness apart business "<name>", idea "…", model "…" or ours. Or start with it: harness workflow use take-apart`, o.json);
     return 0;
   }
+  /* How to find the lowest hanging fruit needs no workspace either. With one it says where you stand too. */
+  if (cmd === 'beachhead' && !fs.existsSync(file)) { show(o.json ? HOW_TO_WIN : beachheadText(), o.json); return 0; }
   if (!fs.existsSync(file)) throw new HarnessError('not_found', `No workspace at ${file}. Run "harness init" first, or pass --db.`);
   if (cmd === 'mcp') {
     if (!o.agent) throw new HarnessError('invalid', 'Say which agent this server is for: harness mcp --agent <id>');
@@ -828,6 +920,9 @@ export async function run(argv) {
         show(o.json ? w.view(OWNER) : `The team takes this apart: ${now ? subjectName(now, { you: true }) : low(ANY)}${now && now.site ? ` (${now.site})` : ''}. ${looks}\n${done ? `It did that already: harness made ${done.id}. To have it done again: harness made back ${done.id} --note "…"\n` : ''}\n${workflowText(w.view(OWNER))}`, o.json);
         break;
       }
+      case 'beachhead':
+        show(o.json ? { ...HOW_TO_WIN, rings: h.made.rings(), beachhead: h.made.beachNow(), asked: h.made.groupsTried() } : beachheadText(h), o.json);
+        break;
       case 'docs': case 'documents': {
         const D = h.documents, usage = 'harness docs | docs <id|kind> | save <id|kind|all> | folder <dir>|none | on|off <kind> | language en|nl | close';
         const bad = () => { throw new HarnessError('invalid', usage); };
@@ -879,7 +974,7 @@ export async function run(argv) {
         break;
       }
       case 'made': {
-        const one = id => { if (!id) throw new HarnessError('invalid', 'harness made <id> | use <id> | tried <id> --before 40 --after 31 | skip <id> | worth <id> heard|seen|none --source "…" | decide <id> go_on|change|own|stop | back <id> --note "…" | drop <id> | export <id> --out file.md | write <step> <file.md> | others <step> | choose <step> <draft> | learned <id> <n> heard|seen|wrong --source "…"'); return id; };
+        const one = id => { if (!id) throw new HarnessError('invalid', 'harness made <id> | use <id> | tried <id> --before 40 --after 31 | skip <id> | worth <id> heard|seen|none --source "…" | decide <id> go_on|change|own|stop | back <id> --note "…" | drop <id> | export <id> --out file.md | write <step> <file.md> | others <step> | choose <step> <draft> | learned <id> <n> heard|seen|wrong --source "…" | asked <id> <group> --asked 10 --yes 4 --paid 1 | pick <id> <group> | onward <id>'); return id; };
         /* What was measured or told, as numbers: anything else is refused, and so is a missing one. */
         const n = x => { if (o[x] == null) return undefined; if (!String(o[x]).trim() || !Number.isFinite(Number(o[x]))) throw new HarnessError('invalid', `--${x} is a number.`); return Number(o[x]); };
         if (a === 'list' || !a) {
@@ -906,12 +1001,19 @@ export async function run(argv) {
           show(o.json ? m : `${m.id}  ${x.text.replace(/\.$/, '')}. ${sentence(knownText(x, { you: true }))}\n${m.status === 'sent_back' ? 'The team makes another model, one that doesn’t rest on this.' : madeLine(m)}${FIND(m)}`, o.json);
         } else if (a === 'others') {
           const step = /^made-\d+$/.test(one(b)) ? h.made.get(b).step : h.made.stepOf(b).id, all = h.made.others(step);
-          show(o.json ? all : othersText(step, all, h.policy().currency) || 'There is no other draft of it.', o.json);
+          show(o.json ? all : othersText(step, all, h.policy().currency, h.now()) || 'There is no other draft of it.', o.json);
+        } else if (['asked', 'pick', 'onward'].includes(a)) {
+          /* The groups are counted from 1 here, as they are printed. Without a number it is the only one, or the one the team wins now. */
+          const was = h.made.get(one(b)), only = was.focus ? was.focus.n : was.beach && was.beach.groups.length === 1 ? 0 : NaN, group = c == null && a === 'asked' ? only : Number(c) - 1;
+          const did = { ...Object.fromEntries(['asked', 'yes', 'paid', 'in', 'out', 'size'].map(k => [k, n(k)]).filter(([, x]) => x !== undefined)), ...(o.note != null ? { note: o.note } : {}) };
+          if (a === 'asked' && !Object.keys(did).length) throw new HarnessError('invalid', 'harness made asked <id> <group> --asked 10 --yes 4 [--paid 1] [--in 19] [--out 5] [--size 40] [--note "…"]: what people did, as totals from the start.');
+          const m = a === 'asked' ? h.made.asked(OWNER, b, { [group]: did }) : a === 'pick' ? h.made.pick(OWNER, b, group) : h.made.onward(OWNER, b);
+          show(o.json ? m : `${madeLine(m)}\n${peopleText(m, h, was.status === 'trying' && m.status === 'in_use')}`, o.json);
         } else if (['use', 'tried', 'skip', 'back', 'drop', 'write', 'choose'].includes(a)) {
           const m = a === 'use' ? h.made.use(OWNER, one(b)) : a === 'back' ? h.made.back(OWNER, one(b), o.note) : a === 'drop' ? h.made.drop(OWNER, one(b))
             : a === 'tried' ? h.made.tried(OWNER, one(b), { before: n('before'), after: n('after'), minutes: n('minutes'), note: o.note }) : a === 'skip' ? h.made.skip(OWNER, one(b))
               : a === 'choose' ? h.made.choose(OWNER, one(b), one(c)) : h.made.save(OWNER, one(b), readMade(fs.readFileSync(one(c), 'utf8'), h.made.stepOf(b)));
-          show(o.json ? m : `${madeLine(m)}${a === 'tried' ? `\n${trialText(m, { you: true })}` : m.status === 'trying' ? `\n${TRY(m)}` : m.model ? `\n${modelText(m, h.policy().currency)}${FIND(m)}` : m.apart ? `\n${apartText(m)}` : ''}`, o.json);
+          show(o.json ? m : `${madeLine(m)}${a === 'tried' ? `\n${trialText(m, { you: true })}` : m.status === 'trying' ? `\n${TRY(m)}` : m.model ? `\n${modelText(m, h.policy().currency)}${FIND(m)}` : m.apart ? `\n${apartText(m)}` : m.beach && peopleText(m, h) ? `\n${peopleText(m, h)}` : ''}`, o.json);
         } else {
           const m = h.made.get(a === 'show' ? one(b) : a);
           /* A pit stop is about the whole PvE, and comes with the facts it was decided on. */

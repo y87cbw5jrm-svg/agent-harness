@@ -60,7 +60,7 @@ describe('the walk past every stage', { concurrency: 3, skip: noBrowser }, () =>
   it('goes from the start page to the last document, and says at each stage where you are', () => using(undefined, OK, async app => {
     const { page, problems, text, wait, stored } = app;
     await opened(app);
-    assert.match(flat(await text('#fb-home')), /^Say what has to change This version of the app is for your feedback\. .* See every stage All stages 27 stages to look at$/);
+    assert.match(flat(await text('#fb-home')), /^Say what has to change This version of the app is for your feedback\. .* See every stage All stages 30 stages to look at$/);
     await page.click('#b-fb-walk');
     for (const [i, s] of STAGES.entries()) {
       await here(app, s.id);
@@ -82,17 +82,18 @@ describe('the walk past every stage', { concurrency: 3, skip: noBrowser }, () =>
     assert.deepEqual(problems, []);
   }));
 
-  it('shows what is at each stage, and starts growth at what grows', () => using(undefined, OK, async app => {
+  it('shows what is at each stage, and starts at the card that it is about', () => using(undefined, OK, async app => {
     const { page, text, wait } = app;
     await opened(app, 'agree');
     await wait('#b-agree');
-    for (const [id, sel, says] of [['steps', '#editor', /Take a business apart/], ['pieces', '#apart', /Boxful, taken apart/], ['approve', '#panel', /Start “A guided first week”\?/], ['guest', '#panel', /A question for Max/], ['result', '#panel', /Show everyone version B/], ['pitstop', '#panel', /The team advises you to change the plan/], ['growth', '#panel', /More people come straight to you/], ['doc', '#docs', /Weekly meal planner.*Version 2/]]) {
+    for (const [id, sel, says] of [['steps', '#editor', /Take a business apart/], ['pieces', '#apart', /Boxful, taken apart/], ['approve', '#panel', /Start “A guided first week”\?/], ['guest', '#panel', /A question for Max/], ['result', '#panel', /Show everyone version B/], ['groups', '#panel', /Start at one school gate.*Parents on one school square.*I’ll ask them/], ['asking', '#panel', /Ask a few people.*Save what they did/], ['beach', '#panel', /How many of them pay now\?.*Your beachhead.*Parents on one school square.*3 of 10 pay/], ['pitstop', '#panel', /The team advises you to change the plan.*In “Parents on one school square”, 3 people pay/], ['growth', '#panel', /More people come straight to you/], ['doc', '#docs', /Weekly meal planner.*Version 2/]]) {
       await page.goto(`${app.url}#stage-${id}`);
       await here(app, id);
       assert.match(flat(await text(sel)), says, id);
-      if (id !== 'growth') continue;
-      const card = await page.locator('#panel .card', { hasText: 'More people come straight to you' }).boundingBox(), bar = await page.locator('#fb-bar').boundingBox();
-      assert.ok(card.y > 0 && card.y + card.height < bar.y, 'what grows is on the screen');
+      const own = { growth: 'More people come straight to you', beach: 'How many of them pay now?' }[id];
+      if (!own) continue;
+      const card = await page.locator('#panel .card', { hasText: own }).boundingBox(), bar = await page.locator('#fb-bar').boundingBox();
+      assert.ok(card.y > 0 && card.y + card.height < bar.y, `“${own}” is on the screen`);
     }
   }));
 

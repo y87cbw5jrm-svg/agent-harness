@@ -87,6 +87,9 @@ export function plural(n, word, many = word + 's') {
   return `${n.toLocaleString('en-US')} ${n === 1 ? word : many}`;
 }
 
+/** How long something takes: 45 minutes, or 2.5 hours. */
+export const timeText = minutes => (minutes < 90 ? plural(minutes, 'minute') : `${(Math.round(minutes / 30) / 2).toLocaleString('en-US')} hours`);
+
 /** Deterministic random numbers for simulations and tests. */
 export function seeded(seed = 1) {
   let a = seed >>> 0;
