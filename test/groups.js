@@ -11,10 +11,16 @@ export const NEXT = 'Parents of the other schools in town';
 export const ONLY = 'Dinner plans for people who have no time to think about them';
 
 const sign = (is, why) => ({ is, why });
+const side = (what, answer = '') => ({ what, answer });
 const GROUPS = {
   [SQUARE]: {
     who: 'Parents who cook every evening after work and fetch their children themselves at the gate of one primary school.',
     same: 'To know at three o’clock what is for dinner tonight',
+    need: {
+      job: 'Have dinner on the table at six on school days, without thinking about it all afternoon',
+      pains: [side('Four days out of five they stand at the gate and don’t know yet what to cook', 'The whole week is planned on Sunday, in ten minutes'), side('They go back to the shop for one thing they forgot, twice a week', 'One shopping list for the whole week'), side('One of the children doesn’t eat it')],
+      gains: [side('An hour with the children after school', 'Everything is in the house, so cooking takes half an hour'), side('Nobody asks what is for dinner', 'The plan hangs on the fridge')],
+    },
     size: 40, source: 'Counted at the gate on a Tuesday',
     signs: {
       need: sign('yes', 'They think about dinner at the gate, every day at three.'),
@@ -31,6 +37,11 @@ const GROUPS = {
   [NURSES]: {
     who: 'Nurses who work three late shifts a week and eat at the hospital.',
     same: 'A warm meal during a late shift',
+    need: {
+      job: 'Eat something warm in the half hour they have on a late shift',
+      pains: [side('The kitchen is closed by then, so they eat sandwiches three evenings a week', 'Meals that keep well and are warm in four minutes'), side('They cook at midnight for the next day', 'They cook twice a week, for all three shifts')],
+      gains: [side('Not to come home hungry at midnight', 'A late shift counts as a normal day in the plan')],
+    },
     size: 60, source: 'What one nurse says about the ward',
     signs: {
       need: sign('yes', 'The kitchen is closed when they get their break.'),
@@ -47,6 +58,11 @@ const GROUPS = {
   [HOUSES]: {
     who: 'Houses with four to eight people who eat together a few times a week.',
     same: 'To know who shops today, and for what',
+    need: {
+      job: 'Eat together a few times a week, without a meeting about it',
+      pains: [side('Two of them come home with milk, or nobody does, every week', 'One list, with a name on every day')],
+      gains: [side('Nobody has the feeling that they do more than the others', 'Everybody sees whose turn it was'), side('Everybody pays the same in the end')],
+    },
     size: 25, source: 'A guess: the adverts for rooms of last month',
     signs: {
       need: sign('partly', 'They quarrel about who shops, and it blows over.'),
@@ -66,14 +82,20 @@ export const group = (name, more = {}) => ({ name, ...structuredClone(GROUPS[nam
 /** Who the team finds once the first group is captured, and when nobody in the first groups wanted it. */
 export const BAKERS = 'Bakers who start at four', CLUB = 'Players of one football club', BOATS = 'Families who live on boats in one harbour';
 const bakers = () => group(NURSES, {
-  name: BAKERS, who: 'Bakers in town who start at four and eat while their family sleeps.', same: 'A warm meal when they come home at noon', size: 30, source: 'The list of shops in town',
+  name: BAKERS, who: 'Bakers in town who start at four and eat while their family sleeps.', same: 'A warm meal when they come home at noon', size: 30,
+  need: { job: 'Eat well at noon, when the rest of the house is at work or at school', pains: [side('After eight hours on their feet they are too tired to cook', 'Meals they only have to warm up')], gains: [side('To sleep well in the afternoon', 'Light meals in the week')] },
+  source: 'The list of shops in town',
   say: 'What do you eat when you come home at noon? I make a plan with meals that keep well. Shall I make one for your next week? Then I need an address, and the day you want to start.',
   next: [{ name: 'Cleaners who start before six', why: 'They wait for the same bus.' }],
 });
 export const after = () => beach({ groups: [bakers(), group(SQUARE, { name: NEXT, size: 200, source: 'Five schools, with about forty parents at each gate', next: [{ name: 'Parents in the next town', why: 'Their clubs play each other.' }] })] });
 export const others = () => beach({ groups: [
-  group(HOUSES, { name: BOATS, who: 'Families who live on a boat all year and shop once a week.', same: 'One time shopping that is enough for the whole week', size: 20, source: 'The boats with lights on in January' }),
-  group(SQUARE, { name: CLUB, who: 'Players who eat late on three evenings a week, after practice.', same: 'Something good to eat at ten in the evening', size: 90, source: 'The teams on the website of the club', next: [{ name: 'Players of the clubs they play against', why: 'They meet every Saturday.' }] }),
+  group(HOUSES, { name: BOATS, who: 'Families who live on a boat all year and shop once a week.', same: 'One time shopping that is enough for the whole week', size: 20,
+    need: { job: 'Shop once a week, and eat well until the next time', pains: [side('On Thursday something is finished, and the shop is an hour away', 'A plan that uses everything up in the right order')], gains: [side('To throw nothing away', 'What keeps longest is cooked last')] },
+    source: 'The boats with lights on in January' }),
+  group(SQUARE, { name: CLUB, who: 'Players who eat late on three evenings a week, after practice.', same: 'Something good to eat at ten in the evening', size: 90,
+    need: { job: 'Eat a real meal after practice, three evenings a week', pains: [side('Everything is closed by then, so they eat chips', 'A meal that only has to be warmed up')], gains: [side('To be fit again at the next practice')] },
+    source: 'The teams on the website of the club', next: [{ name: 'Players of the clubs they play against', why: 'They meet every Saturday.' }] }),
 ] });
 
 /** What a step finds: three groups, and one small first step that is the same for all of them. */

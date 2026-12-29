@@ -259,6 +259,14 @@ export const CASES = {
     const id = finds(h, [[10, 4, 1], [10, 3], [10, 1]]);
     h.made.asked(OWNER, id, { 0: { asked: 20, yes: 9, paid: 6, in: 36, out: 11, seen: { same: 'yes', back: 'yes', come: 'some' } } });
   }),
+  /* these people said what they need, and part of it is something else than the team thought */
+  heard: lang => builds(lang, null, h => {
+    h.workflow.use(OWNER, 'beachhead-first');
+    const id = finds(h, [[10, 4, 1], [10, 3], [10, 1]]);
+    h.made.needs(OWNER, id, 0, 'job', { known: 'heard', said: 'At six, or nobody eats' });
+    h.made.needs(OWNER, id, 0, 'pain-1', { known: 'wrong', text: 'They walk to the shop twice, with two children', said: 'It’s the second trip that I hate' });
+    h.made.needs(OWNER, id, 0, 'gain-1', { known: 'seen', said: 'Six of the ten stayed at the playground' });
+  }),
   /* the first group is captured completely and the team is on to the next, which costs more than it brings in */
   rings: lang => builds(lang, null, h => {
     h.workflow.use(OWNER, 'beachhead-first');
@@ -286,13 +294,14 @@ export const CASES = {
     return h;
   },
   /* the owner knows a group and nothing much about it yet, next to a text for customers */
-  hunches: lang => {
+  hunches: (lang, job) => {
     const { h, clock: c } = onLine(lang);
     h.workflow.use(OWNER, 'content');
     h.workflow.plug(OWNER, 'beachhead');
     makes(h, 'customers');
     const m = h.made.save(OWNER, 'beachhead', { title: 'The street', parts: [], beach: { yes: 'Pay for a week', groups: [{ name: 'Neighbours in our street' }] } });
     h.made.pick(OWNER, m.id, 0);
+    if (job) h.made.needs(OWNER, m.id, 0, 'job', { known: 'heard', text: job, said: 'Eating alone, that is the worst' });
     makes(h, 'content');
     const a = h.approvals.list({ status: 'pending' })[0];
     if (a) h.approvals.decide(OWNER, a.id, 'approve');
@@ -300,6 +309,8 @@ export const CASES = {
     h.tick();
     return h;
   },
+  /* the same, with one thing these people told the owner */
+  oneside: lang => CASES.hunches(lang, 'Eat with somebody else twice a week'),
   /* no group hangs low, and the owner stops there */
   high: lang => {
     const { h, clock: c } = onLine(lang);

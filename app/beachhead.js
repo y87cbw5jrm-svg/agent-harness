@@ -9,6 +9,7 @@ import { ASK, BEACH, COURSE, GROUPS, HANGS, MARKS, SEEN, SEGMENT, SIGNS, STRETCH
 import { sentence, timeText } from '../src/util.js';
 import { icon } from './art.js';
 import { area, button, choice, fold, html, line, list, pill, raw, row, taps } from './html.js';
+import { needFold, needView } from './needs.js';
 import { bare, cap } from './words.js';
 
 const num = x => x.toLocaleString('en-US');
@@ -49,7 +50,7 @@ const TONE = { yes: 'good', partly: '', no: 'bad' };
 const sayBlock = (m, g) => (g.say ? html`<h4>What you say to them first</h4><blockquote><p>${g.say}</p></blockquote>${row(button('copy-say', 'Copy it', { id: m.id, n: g.n, pic: 'copy', says: `Copy what you say to ${quoted(g.name)}` }))}` : '');
 
 /** Everything about one group: who they are, why they hang low, and who comes after them. */
-const groupBody = (m, g) => html`${g.who ? html`<p>${g.who}</p>` : ''}${g.same ? html`<p><b>They all need this:</b> ${low(g.same)}.</p>` : ''}${g.was ? html`<p class="mut">They are a part of ${quoted(g.was[g.was.length - 1])}.</p>` : ''}${g.size === null ? '' : html`<p>${cap(sizeText(g.size))}.${g.source ? html` <span class="mut">${sentence(g.source)}</span>` : ''}</p>`}
+const groupBody = (m, g) => html`${g.who ? html`<p>${g.who}</p>` : ''}${g.same ? html`<p><b>They all need this:</b> ${low(g.same)}.</p>` : ''}${needView(g.need)}${g.was ? html`<p class="mut">They are a part of ${quoted(g.was[g.was.length - 1])}.</p>` : ''}${g.size === null ? '' : html`<p>${cap(sizeText(g.size))}.${g.source ? html` <span class="mut">${sentence(g.source)}</span>` : ''}</p>`}
   ${g.counts.asked ? html`<p><b>${countsText(g.counts)}.</b>${g.counts.note ? ` They said: “${bare(g.counts.note)}”` : ''}</p>` : ''}
   ${Object.keys(g.signs).length ? html`<h4>Why they may hang low</h4><ul class="items">${Object.entries(SIGNS).filter(([k]) => g.signs[k]).map(([k, s]) => html`<li><b>${s.name}</b>${pill(MARKS[g.signs[k].is].name, TONE[g.signs[k].is])}${g.signs[k].why ? html`<span>${g.signs[k].why}</span>` : ''}</li>`)}</ul>` : ''}
   ${g.better ? html`<h4>What makes it clearly better for them</h4><p>${g.better}</p>` : ''}${sayBlock(m, g)}
@@ -62,7 +63,7 @@ export function groupsView(h, ui, m) {
   return html`<div class="sheet groups"><div class="paper"><h3>${m.title}</h3>${branch(x)}
       <p class="small mut">${SEGMENT}. Every fruit is one, and the lowest is the easiest to capture now.</p>
       <h4>The small step you ask them all to take</h4><p class="big">${sentence(measure.yes)}</p>
-      <p>${sentence(`You ask ${num(measure.ask)} people${all.length > 1 ? ' in each group' : ''}, for nothing${minutes ? `. That takes about ${timeText(minutes)} of your time` : ''}`)} What they do counts, and not what they say about it.</p>
+      <p>${sentence(`You ask ${num(measure.ask)} people${all.length > 1 ? ' in each group' : ''}, for nothing${minutes ? `. That takes about ${timeText(minutes)} of your time` : ''}`)} What they do counts, and not what they say they would do.</p>
       <div class="folds">${all.map(g => fold(ui, `group-${m.id}-${g.n}`, html`<span class="whose">${fruit(g)}<b>${g.name}</b></span>${stateOf(g)}`, groupBody(x, g), { open: g.here }))}</div>
       ${x.beach.only ? html`<h4>Where it goes</h4><p>${roadText(x.beach, { you: true })}.</p>` : ''}
       ${m.parts.map(p => html`<h4>${p.name}</h4><p>${p.text}</p>`)}</div></div>`;
@@ -80,7 +81,7 @@ const HOW = ['Start with people you know, then the people they know, and then so
 export function askGroups(ui, m) {
   return html`${list(HOW)}<div class="asks">${standingOf(m).map(g => {
     const f = k => `ask-${m.id}-${g.n}-${k}`, { asked, yes, paid, note } = g.counts, was = x => (asked ? x : '');
-    return html`<section role="group" aria-label="${g.name}"><div class="head">${fruit(g)}<div><h3>${g.name}</h3>${g.signs.reach && g.signs.reach.why ? html`<p>${g.signs.reach.why}</p>` : ''}</div>${stateOf(g)}</div>${sayBlock(m, g)}
+    return html`<section role="group" aria-label="${g.name}"><div class="head">${fruit(g)}<div><h3>${g.name}</h3>${g.signs.reach && g.signs.reach.why ? html`<p>${g.signs.reach.why}</p>` : ''}</div>${stateOf(g)}</div>${needFold(ui, m, g)}${sayBlock(m, g)}
       <div class="counts">${box(f('asked'), 'You asked', was(asked))}${box(f('yes'), 'Did it', was(yes))}${box(f('paid'), 'Paid', was(paid || ''))}</div>
       ${fold(ui, `note-${m.id}-${g.n}`, 'What did they need it for, and what stopped the others?', area(f('note'), 'In their own words, without names', note || '', { rows: 2, place: 'They want it on Friday' }), { open: !!note })}</section>`;
   })}</div>`;
@@ -191,7 +192,7 @@ export function readCounts(m, { field, number }) {
 }
 
 /** The group made smaller: who is still in it, what they all need, and how many there are. */
-const smallerForm = (m, g) => html`<div class="write">${line(`small-${m.id}-name`, 'Who is still in it?', g.name)}${area(`small-${m.id}-same`, 'What do they all need?', g.same || '', { rows: 2, place: 'In their own words' })}${line(`small-${m.id}-size`, 'How many of them are there, about?', '', '', 'numeric')}</div>
+const smallerForm = (m, g) => html`<p>Is it one group, or are they two? They are two when they want to get something else done, when something else bothers them, or when you have to reach them or earn from them in another way.</p><div class="write">${line(`small-${m.id}-name`, 'Who is still in it?', g.name)}${area(`small-${m.id}-same`, 'What do they all need?', g.same || '', { rows: 2, place: 'In their own words' })}${line(`small-${m.id}-size`, 'How many of them are there, about?', '', '', 'numeric')}</div>
     <p class="small mut">Keep the ones who want it most, and for the same thing. The totals stay, so change them when some of those people aren’t in it any more. What the team made for ${quoted(g.name)}, it makes again for them.</p>${row(button('narrow-group', 'Save it', { id: m.id, kind: 'primary', pic: 'check' }), button('never-mind', 'Never mind'))}`;
 /** What was filled in there: { change } for made.narrow, or { at, text } as in readAsked. */
 export function readSmaller(m, { field, number }) {

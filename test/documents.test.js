@@ -233,14 +233,24 @@ describe('the project plan', () => {
     h.workflow.plug(OWNER, 'pitstop');
     assert.equal(h.documents.list({ kind: 'plan' }).length, 2, 'another step');
     clock.advance(1);
+    /* The harness says better what one of its own steps has to do. That isn't another plan, and what the owner asks of it is. */
+    const was = h.store.get('document', read(h, 'plan').id);
+    for (const x of Object.values(was.basis.steps).flat()) Object.assign(x, { task: 'What it had to do in an earlier version.', what: 'What it was for in an earlier version.' });
+    h.store.put('document', was.id, was, h.now());
+    h.tick();
+    assert.equal(h.documents.list({ kind: 'plan' }).length, 2, 'the same steps');
+    h.workflow.set(OWNER, 'understand', { note: 'Ask the parents first.' });
+    assert.match(full(read(h, 'plan')), /This is different:\nA step is done differently\n/);
+    assert.equal(h.documents.list({ kind: 'plan' }).length, 3);
+    clock.advance(1);
     h.documents.set(OWNER, { lang: 'nl' });
     const nl = read(h, 'plan');
-    assert.deepEqual([nl.version, nl.lang, nl.name], [3, 'nl', 'Plan van aanpak']);
-    assert.match(full(nl), /Dit is het plan van 5 januari 2027 in het Nederlands\. Alleen de taal is anders\./);
+    assert.deepEqual([nl.version, nl.lang, nl.name], [4, 'nl', 'Plan van aanpak']);
+    assert.match(full(nl), /Dit is het plan van 6 januari 2027 in het Nederlands\. Alleen de taal is anders\./);
     assert.equal(read(h, 'proposal').lang, 'en', 'what was made before stays in its own language');
     clock.advance(1);
     h.documents.set(OWNER, { lang: 'nl' });
-    assert.equal(h.documents.list({ kind: 'plan' }).length, 3, 'choosing it twice changes nothing');
+    assert.equal(h.documents.list({ kind: 'plan' }).length, 4, 'choosing it twice changes nothing');
   });
 });
 

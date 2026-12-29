@@ -12,7 +12,8 @@ import { STRENGTH } from './understand.js';
 import { WAYS, SOURCES, EVERY, MAX_MINUTES, low, mapText } from './leverage.js';
 import { BLOCKS, EACH_EVERY, MAX_ROWS, MODEL_GROUPS, MUSTS, SHAPES, SHARE, STARTS, knownText, methodText, modelLines, reallyText } from './model.js';
 import { APART, APART_MUSTS, HOLDS, KINDS as TAKES, LOOK_FOR, MAX_BEARS, MAX_FACTS, MAX_USE, USE, apartText, foundText, lessons, methodText as apartMethod, subjectName, subjectText } from './apart.js';
-import { ASK, BEACH_SIDES, GROUPS, MARKS, MAX_NEXT, MAX_SIZE, SIGNS, aimText, beachMethod, isWon, progressOf, saysOf, triedText } from './beachhead.js';
+import { ASK, BEACH_SIDES, GROUPS, MARKS, MAX_NEXT, MAX_SIZE, SIGNS, aimText, beachMethod, isWon, needsText, progressOf, saysOf, triedText } from './beachhead.js';
+import { MAX_EACH, NEED } from './needs.js';
 import { SECTIONS, WISHES, FIELDS, IMPORTANCE, KNOWN } from './pve.js';
 import { ADVICE_ON, MAX_CHANGES } from './pitstop.js';
 import { toMarkdown } from './document-files.js';
@@ -190,6 +191,11 @@ const smallGroups = z.object({
     name: z.string().describe('What you call them, in a few words, like "Parents on one school square"'),
     who: z.string().describe('Who exactly they are, so that the owner could point one of them out'),
     same: z.string().describe('The one thing that everybody in the group needs, the way they would say it. When it takes two, they are two groups: take the smaller one in which everybody needs the same'),
+    need: z.object({
+      job: z.string().describe(`${NEED.job.name}: ${NEED.job.what}`),
+      pains: z.array(z.object({ what: z.string(), answer: z.string().optional().describe(`${NEED.pains.gives}. The first one always has it. Leave it out when this business leaves it alone`) })).min(1).max(MAX_EACH).describe(`${NEED.pains.name}: ${NEED.pains.what}`),
+      gains: z.array(z.object({ what: z.string(), answer: z.string().optional().describe(`${NEED.gains.gives}. Leave it out when this business leaves it alone`) })).min(1).max(MAX_EACH).describe(`${NEED.gains.name}: ${NEED.gains.what}`),
+    }).describe('That need from every side, with their eyes, and next to it what this business gives. All of it is a guess until these people say so'),
     size: z.number().int().min(1).max(MAX_SIZE).describe('About how many there are. Rather a few dozen than a few thousand'),
     source: z.string().describe('Where that number comes from: counted, the owner’s own numbers, a public source by its name, or how you guessed it'),
     signs: z.object(Object.fromEntries(Object.entries(SIGNS).map(([id, s]) => [id, z.object({ is: z.enum(Object.keys(MARKS)), why: z.string() }).describe(`${s.name}. ${s.ask} why: how you know, or why you think so`)]))),
@@ -285,13 +291,14 @@ function apartNow(h, me) {
     team captures now, and what people did in every group that was asked. */
 function beachheadNow(h, me) {
   const side = BEACH_SIDES[h.made.lookFrom(me)], m = h.made.beach(), tried = h.made.groupsTried(), { currency } = h.policy(), now = h.now();
-  const grows = h.growth.list({ open: true }).map(g => h.understand.finding(g.finding).summary);
+  const grows = h.growth.list({ open: true }).map(g => h.understand.finding(g.finding).summary), here = m && h.made.aimed() ? m.beach.groups[m.focus.n].name : '', said = h.made.needsFound().filter(x => x.name !== here);
   return [
     beachMethod(),
     `Where you start this time: ${low(side.name)}. ${side.what}`,
     m && m.alone ? `The team captured “${m.beach.groups[m.focus.n].name}” (${m.id}). The owner says that nobody is left: this business is the only one.` : m && !h.made.aimed() ? `The team captured “${m.beach.groups[m.focus.n].name}” (${m.id}), and works for everybody now.`
-      : m ? `The team captures one small group now (${m.id}). ${aimText(m, currency, now)}${isWon(m) ? ` ${saysOf(progressOf(m, now)).join('. ')}.` : ''}` : 'There is no group yet that the team captures.',
+      : m ? `The team captures one small group now (${m.id}). ${aimText(m, currency, now, { whole: true })}${isWon(m) ? ` ${saysOf(progressOf(m, now)).join('. ')}.` : ''}` : 'There is no group yet that the team captures.',
     tried.length ? `What people did when the owner asked them, group by group: ${triedText(tried)}` : 'Nobody was asked yet.',
+    said.length ? `What people in other groups said about what they need, and what the owner saw: ${needsText(said, Infinity)}` : '',
     grows.length ? `People who come by themselves already: ${grows.join(' ')}` : '',
   ].filter(Boolean).join('\n\n');
 }
@@ -326,7 +333,7 @@ export function createServer(h, agentId) {
   tool('take_apart', 'Take a business apart',
     'How to take apart a business that exists, an idea or a business model, to learn from it: what it really changes for people, what does the work, its nine parts and what happens when each is taken out, how it earns, what it rests on, and what to do with the pieces. Then on which side you start, what the owner wants taken apart and how to find out about it, and what the team learns from now. Read it before you draft the step that takes a business apart, and whenever you want to know how another business does something.', {}, () => apartNow(h, me), read);
   tool('beachhead', 'The lowest hanging fruit',
-    'How to find the minimum viable segment that this business can capture first, now and with what is there already: the smallest group of people who all need the same thing. What makes a group hang low, where to look, what to ask of a group, and how it is decided: the owner asks a few people of every group, and what they do counts, not what anybody thinks. Then where you start in this meeting, because groups from the same place look alike; whom the team captures now, what happens there already and what comes first; and what people did in every group that was asked. Read it before you draft the step that finds the lowest hanging fruit, and whenever you make something for customers: it is for that group alone until the group is captured completely.', {}, () => beachheadNow(h, me), read);
+    'How to find the minimum viable segment that this business can capture first, now and with what is there already: the smallest group of people who all need the same thing. What makes a group hang low, how to look at what they need with their eyes, where to look, what to ask of a group, and how it is decided: the owner asks a few people of every group, and what they do counts, not what anybody thinks. Then where you start in this meeting, because groups from the same place look alike; whom the team captures now, what they need and how anybody knows that, what happens there already and what comes first; and what people did in every group that was asked. Read it before you draft the step that finds the lowest hanging fruit, and whenever you make something for customers: it is for that group alone until the group is captured completely.', {}, () => beachheadNow(h, me), read);
   tool('make_draft', 'Draft what a step makes',
     'Draft your version of what a step of the workflow asks for: every part of it, in full and ready to use. Your draft is sealed in the team’s meeting on that step, where every agent drafts its own; the team picks one and forecasts whether the owner would use it as it is. The team works from its pick at once, or after the owner’s yes when the step waits for it. If the owner sends it back, the step is due again, with what the owner wants different. The leverage step also takes a sheet. It says what opportunity cost the idea saves, because that is the value it creates: what people get back, and the best other thing they would do with it. The owner tries its test once, for free, and what is measured decides whether the team builds on the idea. There the forecast is the chance that the test shows it helps. The business model step also takes a model: its sums, and what has to be true for it to work. The step that takes a business apart also takes apart: what is left of it when everything loose is gone, with the page of everything you found, because what has no page counts as a guess. The step that finds the lowest hanging fruit also takes beach: the groups, and the one first step that counts in all of them. There the forecast is the chance that the group you put first hangs lowest. A pit stop also takes your advice and, with the advice change, the changes to the business PvE: start from pve_check. There the forecast is the chance that the owner follows the advice.',
     {

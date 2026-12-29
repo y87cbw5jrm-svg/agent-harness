@@ -23,7 +23,7 @@ It combines seven methods:
 | **Wicked Problems** | Understand before acting. An analysis needs a three-level cause map, all nine lenses, at least two competing explanations that each predict something the others don't, and a test order. The explanations, in that order, become the next experiments. One of the lenses is the minority rule: a few who won't bend can decide for everyone else, as when one strict eater picks the restaurant for the table. The report and the app show the owner what the team found through it. |
 | **Meeting** | How the team decides every piece of work. Each agent drafts its own version in private, or passes. The drafts open together without names and everyone votes; the draft with the most votes and one drawn at random go on the agenda. Each agent seals the chance that each works, they talk about the gap, seal again, and the team goes ahead with the one it gives the better chance. Every forecast gets a Brier score when reality answers it. See [Meetings](#meetings). |
 | ***Projectmanagement*** and ***Rapportagetechniek*** | A project goes through six phases, and at every milestone the harness makes the document that belongs there, from the project proposal to the final report. Which ones follows the book by Roel Grit. How they are written, for readers with little time, follows the one by Rien Elling and others. See [Project documents](#project-documents). |
-| ***Business Model Generation*** | How it all fits together and earns money, after the book by Alexander Osterwalder, Yves Pigneur and others, as an extra step. Every agent drafts another model, the harness does the sums, and you find out what has to be true for it to work. See [The business model](#the-business-model). |
+| ***Business Model Generation*** and ***Value Proposition Design*** | How it all fits together and earns money, after the first book by Alexander Osterwalder, Yves Pigneur and others, as an extra step. Every agent drafts another model, the harness does the sums, and you find out what has to be true for it to work. See [The business model](#the-business-model). What people need follows both books: what they want to get done, what bothers them and what they hope for, with what the business gives for it next to it. See [What they need](#what-they-need). |
 | **Startup Secrets**, **Startup School** and ***Zero to One*** | Start small, and end as the only one, after Michael Skok's course at the Harvard i-lab, Y Combinator's lessons and the book by Peter Thiel with Blake Masters. It is the first step of the marketing and sales funnel. The team looks for the lowest hanging fruit, the smallest group in which everybody needs the same, and what people do when you ask them decides who that is. Then the team captures that group completely: it fits them, new ones come by themselves, and one brings the next. Then the group next to it, over and over. See [The lowest hanging fruit](#the-lowest-hanging-fruit). |
 
 Around these sit the parts a business needs:
@@ -154,6 +154,8 @@ yours, blue the team's, pink real people, green a good result and red a problem.
    - Find out what has to be true for your business model to work, and fill in what you heard or saw.
    - Ask a few people of each small group the team found to take one small step, and fill in how many did. The one
      that hangs lowest comes first. After that, fill in once a week what you see them do.
+   - Ask these people how it goes now, and fill in what they need. When that is something else than the team thought,
+     the team makes again what it made on that guess.
    - Ask customers what they want, and fill in what they told you. Look now and then at what no number shows,
      and say whether it holds.
    - Decide at a pit stop. You read how the plan stands next to your numbers and what the team advises, and go
@@ -173,7 +175,7 @@ yours, blue the team's, pink real people, green a good result and red a problem.
 
 | Tab | |
 | --- | --- |
-| Today | The flow, what waits for you, the most urgent first, what happens in the group you capture now, new documents, and what happened |
+| Today | The flow, what waits for you, the most urgent first, what happens in the group you capture now and what they need, new documents, and what happened |
 | Tests | The running test and the ones that ended: the versions, how far each is, the result |
 | Numbers | A day to fill in, files, and the profit per week |
 | Team | Who is on the team, the agents you brought along, the steps they take, what they made, their meetings, what the team may do alone, and the full log |
@@ -197,7 +199,7 @@ The browser test needs Playwright, and is skipped without it.
 
 ### The version for feedback
 
-An extra version of the app is there to say at every stage what has to change. An example business walks past all 33
+An extra version of the app is there to say at every stage what has to change. An example business walks past all 34
 screens, from the start page to the last project document. On each one, and in a business of your own, you say what is
 good, unclear, should change or doesn't work, and point at the part you mean. Claude reads your notes in the chat
 where the app is made, changes the app, and answers with each note. The app itself has nothing of it.
@@ -631,21 +633,21 @@ is Paul Graham's. *Zero to One* is by Peter Thiel with Blake Masters (Crown Busi
 
 1. **Every agent lays two to four small groups side by side**, and each agent starts somewhere else: whom you know
    already, who comes already, who makes do with something clumsy, who is together, who has a date, who is left out,
-   and what nobody says. Each group says who they are, what they all need, how many there are and where that number
-   comes from, what makes it clearly better for them, what you say to them first, and who comes after them. The team
-   picks one draft in a [meeting](#meetings).
+   and what nobody says. Each group says who they are, what they all need, [from every side](#what-they-need), how
+   many there are and where that number comes from, what makes it clearly better for them, what you say to them first,
+   and who comes after them. The team picks one draft in a [meeting](#meetings).
 2. **Six signs say how low a group hangs:** they need it now, you can reach them for nothing, nobody serves them
    well, they decide and pay themselves, you can help them this month, and they tell each other. That is a guess, and
    it says so.
-3. **You say yes, and ask a few people of each group**, for nothing. All of them get the same small step, like
-   leaving an address and picking a day to start. How many you ask, and how many have to do it, is settled before you
-   ask anybody.
+3. **You say yes, and ask a few people of each group**, for nothing: first how it goes now, and then for one small
+   step, the same for all of them, like leaving an address and picking a day to start. How many you ask, and how many
+   have to do it, is settled before you ask anybody.
 4. **What they did decides.** Who paid counts most, and then who took the step. The group where that is the largest
-   part is your beachhead. What people say about it counts for nothing. When two groups are so close that it can be
-   chance, you hear that and choose. When no group hangs low, the team looks for others, and knows what these people
-   did.
-5. **What comes after it is made for that group alone**: the offer, the funnel, the page, the content plan, the ads,
-   customer service and the tests.
+   part is your beachhead. What people say about it doesn't count here: that tells the team what to make for them. When
+   two groups are so close that it can be chance, you hear that and choose. When no group hangs low, the team looks for
+   others, and knows what these people did.
+5. **What comes after it is made for that group alone**, and for what they need most: the offer, the funnel, the page,
+   the content plan, the ads, customer service and the tests.
 6. **Once a week you fill in what you see them do.** Five questions, each with yes, some do or not yet, and how many
    pay, what came in and what went out. Then you know what comes first now.
 7. **When the group is yours, the next one comes.** The team finds out who is next to them, you ask a few of those,
@@ -707,8 +709,64 @@ with the groups before it and after it. A business without the step can plug it 
 funnel of before keeps its steps as they are, and a group that was won by the rule of before, a quarter of them
 paying, stays won.
 
-This is in the harness's own words, with nothing copied from the books, the lessons or the essay, and it has no ties
-with their makers.
+### What they need
+
+Everybody in a minimum viable segment needs the same, so that need is worth a good look, from every side. A need is a
+change people want: away from what bothers them, and towards what they hope for. That change is what the harness calls
+[value](#the-leverage-map).
+
+| Theirs: you can only find it out | Yours: you choose it |
+| --- | --- |
+| **What they want to get done**, the way they say it, and how they want to feel or be seen while they do | |
+| **What bothers them** before, during or after it: what goes wrong, what holds them back, what they fear | **What takes it away** |
+| **What they hope for**: what they can't do without, what they count on, what would surprise them | **What brings it** |
+
+It works where the two meet.
+
+- **What counts most stands first.** At most three things that bother them and three they hope for, the heaviest first.
+  The business takes away the first one far better than anything they have now. It may leave others alone, and then says
+  so: an answer to something nobody minds is worth nothing.
+- **All of it is a guess, until these people say it or you see it.** You ask how it goes now, before you tell them what
+  you have: what they did the last time, what the worst part of it was, and when they say that it went well. Never
+  whether they would use something, because that only gets you a kind answer. The page says which question comes first.
+- **You fill in what you found out.** They said so, you saw it, it is something else, or it isn't so. You can add what
+  nobody had thought of, and say that it matters most to them.
+- **When it is something else, the team makes it again.** That goes for what they want to get done, what bothers them
+  most and what they hope for most. What the team made on that guess is made again, on what you know now. What you wrote
+  yourself stays as it is.
+- **What they say tells the team what to make. What they do says who comes first.** The groups next to them, later on,
+  start from what the ones before them said.
+- **Somebody who wants to get something else done is in another group.** Make yours smaller. And whoever pays or
+  decides isn't always the one who uses it: then look at both.
+
+It comes from two books, in the harness's words. The numbers are the chapters where the second one has it:
+
+| What they teach | The harness |
+| --- | --- |
+| People with another need are another group (*Business Model Generation*, on customer segments) | One need to a group. You can make the group smaller at any time |
+| Look with their eyes, and not at your own product: what do they try to get done, and what goes badly or well with it (*1.1*, and *Business Model Generation*, on customer insights) | Three sides, written as if one of them says it, in the order that matters to them |
+| What you give is worth something when it answers what weighs most for them, and nobody answers everything (*1.2, 1.3*) | What the business gives stands next to what it answers, and so does what it leaves alone |
+| Talk with them about what really happened, and only later about what you have (*2.3*) | Three questions about the last time, before the small step you ask them to take |
+| Find out whether you see these people right, then whether what you give helps them, and then whether you earn from it (*3.1*) | First their side, one question at a time. The offer, the tests and the [business model](#the-business-model) come after it |
+| Trust what people do more than what they say (*3.3*) | What they do decides who comes first, and which version wins a test |
+
+*Value Proposition Design* is by Alexander Osterwalder, Yves Pigneur, Greg Bernarda and Alan Smith, designed by Trish
+Papadakos (Wiley, 2014, ISBN 978-1-118-96805-5). The drawing it is known for isn't in the harness: this has a layout and
+words of its own.
+
+```sh
+harness made needs made-1 1                   # what these people need, how anybody knows it, and what to ask first
+harness made needs made-1 1 job heard --said "At six, or nobody eats"
+harness made needs made-1 1 pain-1 wrong --what "They walk to the shop twice" --said "I hate the second trip"
+harness made needs made-1 1 gain heard --what "Everybody eats what is on the table" --first     # new, and it matters most
+```
+
+In the app it is a card on *Today*, with a red line from what they need to what answers it. A dashed side is still a
+guess. While you ask people in several groups, each group has its own. A business from before goes on as it was: its
+sides are empty until somebody knows them.
+
+This chapter is in the harness's own words, with nothing copied from the books, the lessons or the essay, and it has no
+ties with their makers.
 
 ## Project documents
 
@@ -1009,7 +1067,7 @@ workflow, the team's level and what the team may do alone. Its tools:
 | Area | Tools |
 | --- | --- |
 | Start | `status` |
-| The workflow | `workflow` (the owner's steps, read only), `make_draft` (what a step makes), `made_get` (what the team works from), `leverage_map` (where to look for an idea), `business_model` (how to make one, and the one in use), `take_apart` (what to take apart, how that is done, and what the team learned), `beachhead` (how to find the lowest hanging fruit, where to start looking, and whom the team captures now) |
+| The workflow | `workflow` (the owner's steps, read only), `make_draft` (what a step makes), `made_get` (what the team works from), `leverage_map` (where to look for an idea), `business_model` (how to make one, and the one in use), `take_apart` (what to take apart, how that is done, and what the team learned), `beachhead` (how to find the lowest hanging fruit, where to start looking, whom the team captures now and what they need) |
 | The PvE | `pve_list`, `pve_get`, `pve_trace` (gaps, and what is thin), `pve_check` (next to the owner's numbers), `pve_propose` |
 | Work | `task_create`, `task_complete` (drafts the report), `tasks` |
 | Understanding | `understand_guide`, `understand_save`, `understand_get`, `findings`, `finding_add` |
@@ -1095,6 +1153,7 @@ harness made learned <id> <n> heard|seen|wrong --source "…"   whether what a b
 harness apart [business|idea|model|ours|any]   take a business apart: see Taking a business apart
 harness beachhead                       how to find the lowest hanging fruit: see The lowest hanging fruit
 harness made asked <id> <group> --asked 10 --yes 4   what people did when you asked them; or: made narrow|pick|onward|only <id>
+harness made needs <id> <group> [<side> heard|seen|wrong|guess --said "…"]   what they need, and what you found out about it
 harness made others <step>              the drafts the team didn't pick; and: made choose <step> <draft>
 harness made decide <id> go_on|change|own|stop   at a pit stop; with change, --only 1,3 takes over some of the changes
 harness docs [<id>|<kind>]              the project documents: see Project documents; and: docs save|folder|on|off|language
@@ -1227,6 +1286,9 @@ model is involved, so the numbers measure the harness's rules. In short, from
   so when two groups are close, and it can't know who said yes to be nice. That is why people have to do something.
   What you see them do after that, and how many pay, is what you fill in: nothing holds it against the payments in
   your sources. Whether a group is yours, and whether you are the only one, is as true as how well you looked.
+- **What a group needs is what a few people told you.** They can be kind, or wrong about themselves, and you can hear
+  what you hoped to hear. The harness only keeps apart what is a guess, what was said and what was seen. So a need says
+  what to make, and what people do decides the rest.
 - **What customers want is as true as its source.** The harness can't tell whether someone really said it, or
   whether you asked the people who will buy. It keeps a guess apart from what was heard or seen, and says who
   told it. That an agent finds a wish likely never makes it more than a guess.
@@ -1303,6 +1365,7 @@ src/leverage.js       the leverage map, the test sheet of an idea, the opportuni
 src/model.js          the business model: its nine parts, how it earns, its sums and what has to be true
 src/apart.js          taking a business apart: what holds it up, how anyone knows, and what to do with the pieces
 src/beachhead.js      the lowest hanging fruit: small groups, what people did, who comes first and what happens there
+src/needs.js          what a small group needs, what the business gives for it, and how anybody knows
 src/documents.js      the project documents: which one is due at which milestone, versions, what is new
 src/document-*.js     what each says and in which words, as a Word file, a page or Markdown, and in a folder
 src/paper.js          how a report is put together: its parts, its numbers and its references
@@ -1335,6 +1398,7 @@ app/map.js            the app: the leverage map, the ideas on it, an idea's test
 app/model.js          the app: the business model, its sums, and what to find out
 app/apart.js          the app: taking a business apart, with its parts pulled away from each other
 app/beachhead.js      the app: the groups on their branch, asking people, and the way from the first group to the only one
+app/needs.js          the app: what people need next to what the business gives them, and what the owner found out
 app/html.js           the app: templates that escape what they show, and the parts all views share
 app/main.js           the app: what happens when the owner taps something
 app/persist.js        the app: saving businesses in the artifact's database, in chunks

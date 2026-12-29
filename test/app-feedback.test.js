@@ -60,7 +60,7 @@ describe('the walk past every stage', { concurrency: 3, skip: noBrowser }, () =>
   it('goes from the start page to the last document, and says at each stage where you are', () => using(undefined, OK, async app => {
     const { page, problems, text, wait, stored } = app;
     await opened(app);
-    assert.match(flat(await text('#fb-home')), /^Say what has to change This version of the app is for your feedback\. .* See every stage All stages 33 stages to look at$/);
+    assert.match(flat(await text('#fb-home')), /^Say what has to change This version of the app is for your feedback\. .* See every stage All stages 34 stages to look at$/);
     await page.click('#b-fb-walk');
     for (const [i, s] of STAGES.entries()) {
       await here(app, s.id);
@@ -346,7 +346,7 @@ describe('a note', { concurrency: 3, skip: noBrowser }, () => {
 
 describe('a business of your own in the version for feedback', { concurrency: 3, skip: noBrowser }, () => {
   it('has the button on every screen, and a note says which screen it was', () => using(undefined, OK, async app => {
-    const { page, problems, stored } = app;
+    const { page, problems, stored, wait } = app;
     await agreedBusiness(page, app.url);
     await speed(page, 5000); /* the team stays at work */
     assert.equal(await page.locator('#fb-strip').isHidden(), true);
@@ -360,6 +360,7 @@ describe('a business of your own in the version for feedback', { concurrency: 3,
     await say(app, 'change', 'Fewer of them.');
     await page.click('#docs .ed-top button.primary');
     await page.click('#back');
+    await wait('#start-form');
     await say(app, 'good');
     const all = notesIn(stored);
     assert.deepEqual(all.map(n => [n.stage, n.where.window, n.where.tab, n.where.example]), [['working', '', 'today', false], ['team', '', 'team', false], ['docs', 'docs', 'plan', false], ['start', '', '', false]]);

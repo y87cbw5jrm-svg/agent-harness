@@ -13,6 +13,8 @@ import { growthViews, localDay, todoView } from '../app/words.js';
 import { profitText } from '../app/views.js';
 import { todo } from '../app/agents.js';
 import { Harness } from '../src/harness.js';
+import { standingOf } from '../src/beachhead.js';
+import { needRows } from '../src/needs.js';
 
 const DAY = 86400000;
 const newUi = more => ({ tab: 'today', busy: null, map: { view: 'map' }, apart: { view: 'form' }, docs: { id: '' }, ...more });
@@ -106,6 +108,16 @@ describe('the example', () => {
     /* Each week as many people or more, and never more than there are. */
     const { group } = (await at('won')).beachNow();
     assert.ok(group.counts.asked <= group.size && group.counts.paid <= group.counts.yes);
+  });
+
+  it('shows what people need as a guess, and then what they said about it', async () => {
+    const story = new Example({ ask: answers() });
+    const known = async id => { const { made } = await opened(story, stageBy(id)), m = made.latest('beachhead'); return needRows(standingOf(m)[0].need).map(x => [x.side, x.known]); };
+    const all = ['job', 'pain-1', 'pain-2', 'pain-3', 'gain-1', 'gain-2'];
+    assert.deepEqual(await known('groups'), all.map(side => [side, 'guess']));
+    const said = [['job', 'heard'], ['pain-1', 'heard'], ['pain-2', 'guess'], ['pain-3', 'guess'], ['gain-1', 'guess'], ['gain-2', 'wrong']];
+    assert.deepEqual(await known('needs'), said);
+    assert.deepEqual(await known('beach'), said, 'and it stays that way');
   });
 
   it('gives a business of its own every time, so that trying something out changes nothing at the next stage', async () => {

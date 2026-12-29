@@ -37,7 +37,7 @@ test('the owner’s command line: how to find them, whom to ask, what they did, 
     assert.match(how, /^Which minimum viable segment can this business capture first, now and with what is there already, and which one comes next\?\n/);
     assert.match(how, /\nA minimum viable segment is the smallest group of people who all need the same thing: [^\n]+\n\nThe lowest hanging fruit is the one that is easiest to capture now\. Beachheading is capturing one such group completely, and then the one next to it, over and over, until you are the only one: a monopoly\. /);
     for (const s of Object.values(SIGNS)) assert.ok(how.includes(`, ${s.name.toLowerCase()}: ${s.ask}\n`), s.name);
-    assert.match(how, /harness workflow use beachhead-first[^]*three sources, in our own words: Zero to One, by Peter Thiel with Blake Masters \(2014\); the minimum viable segment, from Startup Secrets by Michael Skok; and Startup School by Y Combinator\. The word beachhead is from Crossing the Chasm, by Geoffrey Moore \(1991\)\.\n$/);
+    assert.match(how, /harness workflow use beachhead-first[^]*these sources, in our own words: Zero to One, by Peter Thiel with Blake Masters \(2014\); the minimum viable segment, from Startup Secrets by Michael Skok; and Startup School by Y Combinator\. What people need, and what you give for it, comes from Value Proposition Design \(2014\) and Business Model Generation \(2010\), by Alexander Osterwalder, Yves Pigneur and others\. The word beachhead is from Crossing the Chasm, by Geoffrey Moore \(1991\)\.\n$/);
     const json = JSON.parse(run('beachhead', '--json').out);
     assert.deepEqual([Object.keys(json.signs), Object.keys(json.course)], [Object.keys(SIGNS), Object.keys(COURSE)]);
 
@@ -54,7 +54,7 @@ test('the owner’s command line: how to find them, whom to ask, what they did, 
     assert.match(run('status').out, /Ask a few people of each of 3 groups, for nothing: “The school square first” \(Lowest hanging fruit\) {2}\(team\)\n {6}· 3 groups, the lowest first: “Parents on one school square” \(hangs low\)[^\n]*\n {6}· You ask them yourself, one by one: about 3 hours of your time, and no money\. What they do decides which group the team captures first\./);
     const read = run('made', 'made-1').out;
     assert.ok(read.includes(`\nWhere it goes: ${ROAD.slice(0, -1)}\n`), read.slice(0, 600));
-    assert.match(read, /\nGroup 1: Parents on one school square\. Hangs low, the team thinks\. Ask 10 of them\n {2}Who exactly: [^\n]+\n {2}What they all need: To know at three o’clock what is for dinner tonight\n {2}How many there are: About 40\. Counted at the gate on a Tuesday\n {2}They need it now: Yes\. /);
+    assert.match(read, /\nGroup 1: Parents on one school square\. Hangs low, the team thinks\. Ask 10 of them\n {2}Who exactly: [^\n]+\n {2}What they all need: To know at three o’clock what is for dinner tonight\n {2}What they want to get done: [^\n]+ \(still a guess\)\n {2}What bothers them most: [^\n]+\. What takes it away: the whole week is planned on Sunday, in ten minutes\n(?: {2}What (?:bothers them|they hope for) [^\n]+\n)+ {2}How many there are: About 40\. Counted at the gate on a Tuesday\n {2}They need it now: Yes\. /);
     assert.match(read, /\n {2}Who comes after them: Parents of the other schools in town: they know each other from sports; Grandparents who cook once a week\nGroup 2: /);
     assert.match(run('made', 'use', 'made-1').out, /^made-1 +Lowest hanging fruit: “The school square first” {2}you ask a few people\nAsk 10 of each group\. A group hangs low when at least 3 of them do this: leave an address and pick a day to start\.\n {2}1\. Parents on one school square: ask 10 of them\n/);
 
@@ -70,7 +70,7 @@ test('the owner’s command line: how to find them, whom to ask, what they did, 
     const landed = run('made', 'asked', 'made-1', '3', '--asked', '10', '--yes', '1').out;
     assert.match(landed, /^made-1 +Lowest hanging fruit: “The school square first” {2}you capture “Parents on one school square” first\nThe beachhead is “Parents on one school square”: 5 of 10 did it\. Nobody pays yet\.\nStill to come: they all need the same; /);
     assert.match(landed, /\nNobody looked yet whether they all need the same\. Ask each of them what they need it for\./);
-    assert.ok(landed.includes(`\n${ROAD}\nFill it in again in a week: what you see them do, and the numbers as totals from the start.\n  --same   Do they all need it for the same thing?\n`), landed);
+    assert.ok(landed.includes(`\n${ROAD}\nWhat to ask them first about what they need: “What did you do the last time this came up?” More about that: harness made needs made-1 1\nFill it in again in a week: what you see them do, and the numbers as totals from the start.\n  --same   Do they all need it for the same thing?\n`), landed);
     assert.match(run('workflow').out, /\n {6}made-1 “The school square first”, you capture “Parents on one school square” first\n {2}2\. +offer +The offer: now\n/);
     assert.match(run('status').out, /\nYour beachhead: “Parents on one school square”, about 40 people \(made-1\)\. Nobody pays yet\.\n {2}Still to come: they all need the same; /);
 

@@ -17,6 +17,7 @@
      number. Max Kolysh: the people you know are the lowest hanging fruit. And Paul Graham: win the first ones by
      hand.
    - "Crossing the Chasm" by Geoffrey Moore (1991), for the word beachhead.
+   What the one thing is that such a group needs, looked at from every side, is in needs.js.
 
    The rest is this harness's own. The team only guesses which group hangs lowest. The owner asks a few people
    of each group to take the same small first step, for nothing, and fills in what they did. That decides who the
@@ -28,6 +29,7 @@
 import { need, clean, list, money, and, plural, sentence, timeText } from './util.js';
 import { MAX_MINUTES, amountsIn, low } from './leverage.js';
 import { sameWords } from './model.js';
+import { NEED, TALK, askFirst, carriedNeed, checkNeed, keptText, needLines, needMethod, needOf, needShort, needText } from './needs.js';
 import { checkCopy } from './rules.js';
 import { twoProportion } from './stats.js';
 
@@ -74,6 +76,7 @@ export const BEACH_SIDES = {
 /** What to ask of a group, before the owner asks the people in it. */
 export const BEACH_QUESTIONS = [
   'Does everybody in it need the same thing, so that one first version helps them all? If not, make the group smaller until they do.',
+  'Does it matter to them, do they mind it now, does nothing they have solve it, and is it worth something to them?',
   'Do these people really exist together, or are they a few labels on top of each other?',
   'Can the owner name one of them, and talk to that one this week?',
   'Is it clearly better for them than what they use now, in the one thing they care about most?',
@@ -149,13 +152,13 @@ function checkSigns(raw, name, owner) {
     the same for all groups and is settled before anybody is asked. minutes: the owner's time for all of it. only:
     where it goes, group by group: what this business is the only one in, in the end.
 
-    Each group is { name, who, same, size, source, signs, better, say, next }: who exactly, the one thing they all
-    need, how many there are and where that number comes from, the signs with why, what makes it clearly better for
-    them, what the owner says to them first, and who is next to them. An agent's groups are put in the order in which
+    Each group is { name, who, same, need, size, source, signs, better, say, next }: who exactly, the one thing they
+    all need, that need from every side as in needs.js, how many there are and where that number comes from, the signs
+    with why, what makes it clearly better for them, what the owner says to them first, and who is next to them. An agent's groups are put in the order in which
     they hang by their signs, the lowest first. before: what became of the groups that people were asked in already,
     from triedOf. */
 export function checkBeach(raw, parts = [], { owner = false, before = [] } = {}) {
-  need(raw && typeof raw === 'object' && !Array.isArray(raw), 'The lowest hanging fruit comes with its groups: beach: { yes, ask, least, minutes, only, groups: [{ name, who, same, size, source, signs, better, say, next }] }.');
+  need(raw && typeof raw === 'object' && !Array.isArray(raw), 'The lowest hanging fruit comes with its groups: beach: { yes, ask, least, minutes, only, groups: [{ name, who, same, need, size, source, signs, better, say, next }] }.');
   const m = raw.measure && typeof raw.measure === 'object' ? raw.measure : raw;
   const yes = bare(clean(m.yes, 160)), ask = empty(m.ask) ? ASK.usual : numeric(m.ask), least = empty(m.least) ? Math.ceil(0.3 * ask) : numeric(m.least), minutes = empty(raw.minutes) && owner ? null : numeric(raw.minutes);
   need(yes, 'yes says what counts: one small step that people can take for nothing, like “leave an address and pick a day to start”.');
@@ -171,6 +174,7 @@ export function checkBeach(raw, parts = [], { owner = false, before = [] } = {})
     const name = bare(clean(g.name, 60)), who = clean(g.who, 300), same = bare(clean(g.same, 200)), size = empty(g.size) ? null : numeric(g.size), source = clean(g.source, 200), better = clean(g.better, 300), say = clean(g.say, 600);
     need(owner || who, `Say of “${name}” who exactly they are: who.`);
     need(owner || same, `Say of “${name}” the one thing that everybody in it needs, the way they would say it: same. When it takes two, they are two groups: take the smaller one in which everybody needs the same.`);
+    const sides = checkNeed(g.need, name, { owner });
     need(owner || size !== null, `Say how many people there are in “${name}”: size, about, with where that number comes from in source.`);
     need(size === null || (Number.isInteger(size) && size >= 1), `How many people there are in “${name}” is a whole number.`);
     need(size === null || size >= ask, size !== null && `“${name}” has ${plural(size, 'person', 'people')}, and you ask ${ask}. Take a group with more people, or ask fewer.`);
@@ -186,7 +190,7 @@ export function checkBeach(raw, parts = [], { owner = false, before = [] } = {})
     need(next.length <= MAX_NEXT, `At most ${MAX_NEXT} groups next to “${name}”: only the nearest.`);
     const paid = owner ? [] : amountsIn((signs.reach || {}).why || '');
     need(!paid.length, `The owner reaches “${name}” for nothing, and signs.reach.why says “${paid[0]}”. Find a place where they are together already.`);
-    return { name, who, ...(same ? { same } : {}), size, source, signs, better, say, next };
+    return { name, who, ...(same ? { same } : {}), ...(sides ? { need: sides } : {}), size, source, signs, better, say, next };
   });
   need(groups.length >= (owner ? 1 : GROUPS.min) && groups.length <= GROUPS.max, owner ? `Take one to ${GROUPS.max} groups, each with a name.` : `Lay ${GROUPS.min} to ${GROUPS.max} groups side by side, so that what people do can choose: groups: [{ name, … }].`);
   groups.forEach((g, i) => need(groups.findIndex(x => sameWords(x.name, g.name)) === i, `“${g.name}” is there twice. Take groups that differ.`));
@@ -264,11 +268,11 @@ export function judgeGroup({ ask, least }, { asked, yes } = NOBODY) {
 }
 
 /** Every group of a sheet as it stands now: { n, ...group, counts, state, more, guess, here, had }. here: it is the
-    beachhead. had: it was, before another group of the sheet: won, or left when the owner gave up on it. size is what
-    the owner found out, once that is known. */
+    beachhead. had: it was, before another group of the sheet: won, or left when the owner gave up on it. size and
+    need are what the owner found out, once that is known. */
 export const standingOf = m => m.beach.groups.map((g, n) => {
   const counts = (m.counts || {})[n] || NOBODY, size = counts.size ?? g.size, had = (m.had || []).find(x => x.n === n);
-  return { n, ...g, size: size === null ? null : Math.max(size, counts.asked), counts, ...judgeGroup(m.beach.measure, counts), guess: guessOf(g), here: !!m.focus && m.focus.n === n, had: had ? had.what : '' };
+  return { n, ...g, need: needOf(g.need, (m.needs || {})[n]), size: size === null ? null : Math.max(size, counts.asked), counts, ...judgeGroup(m.beach.measure, counts), guess: guessOf(g), here: !!m.focus && m.focus.n === n, had: had ? had.what : '' };
 });
 
 const share = (g, k) => (g.counts.asked ? g.counts[k] / g.counts.asked : 0);
@@ -335,6 +339,12 @@ export const countAgain = (m, now) => !!m.focus && !isWon(m) && Date.parse(now) 
 /** How the owner does that on the command line: the numbers, and what these people do. */
 export const fillIn = (id, n) => `harness made asked ${id} ${n + 1} --asked <number> --yes <number> --paid <number> --in <amount> --out <amount> ${Object.keys(COURSE).filter(k => COURSE[k].ask).map(k => `--${k} yes|some|no`).join(' ')}`;
 
+/** What to ask the people in a group first about what they need, and how to fill that in there. */
+export const needNext = (id, { n, need: now }) => {
+  const x = askFirst(now);
+  return x ? `“${x.ask}” ${x.dig} When you know: harness made needs ${id} ${n + 1} ${x.side} heard --said "what they said"${x.what ? '' : ' --what "what it is"'}` : 'What counts most to them comes from them already.';
+};
+
 /** What became of every group that people were asked in, over all sheets, the newest word on each: [{ name, was, state,
     counts, yes }]. was: the bigger group it is a part of. yes: what counted. state: now (the beachhead), won, left (the
     owner gave up on it), or low, high and more as in judgeGroup. */
@@ -354,6 +364,22 @@ export function triedOf(sheets) {
 /** What of the numbers so far goes for a new sheet: the same group, asked for the same step. */
 export const carriedCounts = (beach, tried) => Object.fromEntries(beach.groups.map((g, n) => [n, tried.find(x => sameWords(x.name, g.name) && sameWords(x.yes, beach.measure.yes))])
   .filter(([, x]) => x && x.counts.asked).map(([n, x]) => [n, x.counts]));
+
+/** What the owner found out about what people need, group by group over all sheets, the newest word on each: [{ name,
+    need }]. */
+export function needsFound(sheets) {
+  const out = [];
+  for (const m of sheets.filter(x => x.beach && x.needs)) {
+    for (const [n, found] of Object.entries(m.needs)) {
+      const { name } = m.beach.groups[n], at = out.findIndex(x => sameWords(x.name, name));
+      out.splice(at < 0 ? out.length : at, at < 0 ? 0 : 1, { name, need: found });
+    }
+  }
+  return out;
+}
+
+/** What of that goes for a new sheet: what is known about the groups that are on it again. */
+export const carriedNeeds = (beach, found) => Object.fromEntries(beach.groups.map((g, n) => [n, carriedNeed(g.need, (found.find(x => sameWords(x.name, g.name)) || {}).need)]).filter(([, x]) => x));
 
 /** The groups that were captured, one after the other, the one the team captures now and who may come next: [{ name, size,
     paid, state, id }], with state won, now or next. */
@@ -453,7 +479,7 @@ const DONE = ['won', 'only'];
 /** How many groups were captured before the one that kept holds. */
 export const wonBefore = ({ won, stage }) => won - (DONE.includes(stage) ? 1 : 0);
 /** How the beachhead stood when the facts of a pit stop were kept: who they are, what they did and how far it is. */
-export const holdText = ({ id, name, same, size, counts, course, ...far }, currency) => `The team captures one small group first: “${name}”${size === null ? '' : `, ${sizeText(size)}`} (${id}). ${same ? `They all need this: ${sentence(low(same))} ` : ''}${sentence(countsText(counts))} ${sentence(farText(far, currency))}${course ? ` ${sentence(courseText(course))}` : ''}${wonBefore(far) > 0 ? ` Captured before that: ${plural(wonBefore(far), 'group')}.` : ''}`;
+export const holdText = ({ id, name, same, sides, size, counts, course, ...far }, currency) => `The team captures one small group first: “${name}”${size === null ? '' : `, ${sizeText(size)}`} (${id}). ${same ? `They all need this: ${sentence(low(same))} ` : ''}${sides ? `${keptText(sides)} ` : ''}${sentence(countsText(counts))} ${sentence(farText(far, currency))}${course ? ` ${sentence(courseText(course))}` : ''}${wonBefore(far) > 0 ? ` Captured before that: ${plural(wonBefore(far), 'group')}.` : ''}`;
 
 /** Where it goes, for a sheet's groups or the beachhead as it stands: "Group by group, until this business is the only
     one in weekly dinner plans for families". '' when nobody said it, or when it got there. */
@@ -467,18 +493,20 @@ export function beachText(m, currency, now) {
   return `The beachhead is “${p.group.name}”${p.group.was ? `, part of “${p.group.was[p.group.was.length - 1]}”` : ''}${p.group.size === null ? '' : `, ${sizeText(p.group.size)}`}. ${p.group.who ? `${sentence(p.group.who)} ` : ''}The first step they were asked to take: ${sentence(low(measure.yes))} ${sentence(countsText(p.group.counts))} ${sentence(p.won ? `This group is captured completely: ${low(farText(p, currency))}` : `${farText(p, currency)}. ${courseText(p.course)}`)}${p.stage === 'only' ? ` ${sentence(saysOf(p)[0])}` : goes}`;
 }
 
-/** The beachhead for whoever makes something for them: who they are, the one thing they all need, what they use now,
-    what makes it clearly better, what they said themselves, and what comes first now. */
-export function aimText(m, currency, now) {
+/** The beachhead for whoever makes something for them: who they are, the one thing they all need and that need from every
+    side, what they use now, what makes it clearly better, what they said themselves, and what comes first now. whole:
+    with everything they said about what they need. */
+export function aimText(m, currency, now, { whole = false } = {}) {
   const p = progressOf(m, now), { group: g } = p, why = k => (g.signs[k] && g.signs[k].why ? bare(g.signs[k].why) : '');
-  return [beachText(m, currency, now), ...[['They all need this', g.same], ['They need it now', why('need')], ['What they have now', why('open')], ['What makes it clearly better for them', g.better && bare(g.better)], ['Where to reach them', why('reach')], ['They said', g.counts.note && `“${bare(g.counts.note)}”`]]
-    .filter(([, text]) => text).map(([what, text]) => `${what}: ${low(text)}.`), ...(p.won ? [] : [`What comes first now: ${low(saysOf(p).join('. '))}.`])].join(' ');
+  return [beachText(m, currency, now), ...(g.same ? [`They all need this: ${low(g.same)}.`] : []), whole ? needText(g.need) : needShort(g.need), ...[['They need it now', why('need')], ['What they have now', why('open')], ['What makes it clearly better for them', g.better && bare(g.better)], ['Where to reach them', why('reach')], ['They said', g.counts.note && `“${bare(g.counts.note)}”`]]
+    .filter(([, text]) => text).map(([what, text]) => `${what}: ${low(text)}.`), ...(p.won ? [] : [`What comes first now: ${low(saysOf(p).join('. '))}.`])].filter(Boolean).join(' ');
 }
 
-/** One group in lines: [what, text]. */
-export const groupLines = g => [
+/** One group in lines: [what, text]. you: the owner reads it. */
+export const groupLines = (g, { you = false } = {}) => [
   ...(g.who ? [['Who exactly', g.who]] : []),
   ...(g.same ? [['What they all need', g.same]] : []),
+  ...needLines(needOf(g.need), { you }),
   ...(g.size == null ? [] : [['How many there are', `About ${count(g.size)}${g.source ? `. ${bare(g.source)}` : ''}`]]),
   ...Object.entries(SIGNS).filter(([k]) => g.signs[k]).map(([k, s]) => [s.name, `${MARKS[g.signs[k].is].name}${g.signs[k].why ? `. ${bare(g.signs[k].why)}` : ''}`]),
   ...(g.better ? [['What makes it clearly better for them', g.better]] : []),
@@ -502,13 +530,16 @@ export function beachLines(m, currency, now, { you = false, draft = false, group
     ['What asking them costs', `${sayMoney(0, currency)}${minutes ? `, and about ${timeText(minutes)} of ${you ? 'your' : 'the owner’s'} time` : ''}`],
     ...(groups ? standingOf(m) : []).flatMap(g => [
       [`Group ${g.n + 1}`, `${g.name}. ${hangText(g, measure, { you, draft })}${g.counts.note ? `. They said: “${bare(g.counts.note)}”` : ''}`],
-      ...groupLines(g).map(([what, text]) => [`  ${what}`, text]),
+      ...groupLines(g, { you }).map(([what, text]) => [`  ${what}`, text]),
     ]),
   ];
 }
 
 /** What people did in the groups that were asked before, a sentence for each. '' when nobody was asked. */
 export const triedText = tried => tried.map(x => `“${x.name}”${x.was ? `, part of “${x.was}”` : ''}: ${low(countsText(x.counts))} (${low(x.yes)})${{ won: ', and that group is captured', now: ', and that is the beachhead now', left: ', and the owner gave up on them', high: ', which is too few', low: ', which is enough', more: ', and not enough of them were asked yet' }[x.state]}${x.counts.note ? `. They said: “${bare(x.counts.note)}”` : ''}.`).join(' ');
+
+/** What people said about what they need, a sentence for each thing, group by group. '' when nobody found that out. */
+export const needsText = (found, words = 120) => found.map(x => `“${x.name}”: ${needText(x.need, { sure: true, words })}`).join(' ');
 
 /** How to find the lowest hanging fruit, as text for an agent or the command line. */
 export function beachMethod() {
@@ -518,9 +549,11 @@ export function beachMethod() {
     '', `The lowest hanging fruit is the one that is easiest to capture now. ${BEACHHEADING}. The only one because it is far better for them, and never because they can’t leave.`,
     '', 'What makes a group hang low. Say yes, partly or no of each, and why:', ...Object.entries(SIGNS).map(([id, s]) => `- ${id}, ${low(s.name)}: ${s.ask}`),
     '', 'Where to look. Groups from the same place look alike, so start somewhere else than the others:', ...Object.entries(BEACH_SIDES).map(([id, s]) => `- ${id}, ${low(s.name)}: ${s.what}`),
+    '', ...needMethod(),
     '', 'To judge a group:', ...BEACH_QUESTIONS.map(x => `- ${x}`),
     '', 'How it is decided:',
     '- All groups get the same yardstick, before anybody is asked: one small step that people can take for nothing, and how many of the people asked have to take it. What they say about it counts for nothing.',
+    `- The owner first asks how it goes now, and only then for that step. ${Object.values(NEED).map(x => `“${x.ask}”`).join(' ')} ${TALK[0]}`,
     '- The owner asks them one by one, where that is allowed: first the people the owner knows, then the people those know, and then people nobody here knows, because what those do says most. No bulk mail, no bought lists, no accounts under another name, and a no is a no.',
     '- Who paid counts most, and then who took the first step. The group where that is the largest part is the beachhead. When no group hangs low, the team looks for others.',
     `- The team captures that one group completely before it goes on. No number says when that is. What these people do says it, in this order: ${Object.values(COURSE).map(x => low(x.name)).join('; ')}. The first of those that isn’t there yet is what the team works on.`,

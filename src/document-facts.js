@@ -12,7 +12,7 @@ import { low, savesOf } from './leverage.js';
 import { MODEL, standing, sumsOf } from './model.js';
 import { APART, hostOf } from './apart.js';
 import { BEACH, wonBefore } from './beachhead.js';
-import { KINDS, PHASES, askedName, courseWords, oftenWord, shapeName, shortPart, stageAsk, stageName, stepWords, subjectWords, whenMade } from './document-words.js';
+import { KINDS, PHASES, askedName, courseWords, needName, needSure, oftenWord, shapeName, shortPart, stageAsk, stageName, stepWords, subjectWords, whenMade } from './document-words.js';
 import { cap, addDays, localDay } from './plain.js';
 import { OWNER } from './util.js';
 
@@ -133,9 +133,16 @@ export class Facts {
   /** What has happened in that group already, on the way to all of it, as words to put between commas. */
   there(b) { return this.s.and((b.course || []).filter(x => x.is === 'yes').map(x => low(courseWords(x.id, this.s.lang)).replace(/, (?:and|en) .*$/, ''))); }
 
-  /** The group to capture first, as a row of facts: who they are and what they all need, what they did when they were
-      asked, how many pay, what it earned, what has happened there and what comes first now, and where it goes. b: as
-      firstAt gives it, or as a pit stop kept it. */
+  /** What they need from every side, as a row of facts: what everything made for them rests on, and how anybody knows
+      it. Nothing when nobody wrote it down. */
+  needOf({ sides }) {
+    const { lang } = this.s;
+    return sides ? [[this.t('Their need, from every side', 'Hun behoefte, van alle kanten'), ['job', 'pain', 'gain'].filter(k => sides[k]).map(k => `${needName(k, lang)}: ${quoted(sides[k].what)} (${needSure(sides[k].known, lang)})`).join('\n')]] : [];
+  }
+
+  /** The group to capture first, as rows of facts: who they are and what they all need, what they did when they were
+      asked, how many pay, what it earned, what has happened there and what comes first now, and where it goes. And what
+      they need from every side. b: as firstAt gives it, or as a pit stop kept it. */
   firstGroup(b) {
     if (!b) return [];
     const { t, s } = this, { asked, yes } = b.counts, before = wonBefore(b), { profit } = b, there = CAPTURED.includes(b.stage) ? '' : this.there(b);
@@ -152,7 +159,7 @@ export class Facts {
       before ? s.some(before, 'One group was captured before this one|# groups were captured before this one', 'Eén groep is hiervoor al veroverd|# groepen zijn hiervoor al veroverd') : '',
       !b.only ? '' : b.stage === 'only' ? t(`Nobody is left: this business is the only one in ${quoted(b.only)}`, `Er is niemand meer over: dit bedrijf is het enige in ${quoted(b.only)}`)
         : t(`Where it goes: group by group, until this business is the only one in ${quoted(b.only)}`, `Waar het naartoe gaat: groep voor groep, tot dit bedrijf het enige is in ${quoted(b.only)}`),
-    ].filter(Boolean).join('\n')]];
+    ].filter(Boolean).join('\n')], ...this.needOf(b)];
   }
 
   /** Whether it goes the right way with that group: it is captured, or it fits them and now it has to grow. */
@@ -171,6 +178,12 @@ export class Facts {
   firstAsk(b, when) {
     const { who, what } = stageAsk(b.stage, quoted(b.name), this.s.lang);
     return [this[who], what, when];
+  }
+
+  /** What to ask these people about what they need, as a recommendation, while that is still a guess. */
+  needAsk({ name, stage, sides }, when) {
+    const { t } = this;
+    return sides && !CAPTURED.includes(stage) && Object.values(sides).some(x => x.known === 'guess') ? [this.owner, t(`Asks the people in ${quoted(name)} what they did the last time it came up, and what was the worst part of it`, `Vraagt de mensen in ${quoted(name)} wat ze de laatste keer deden, en wat daar het vervelendst aan was`), when] : null;
   }
 
   /** Every group whose people were asked, with what they did, as a table and the sentence that leads to it, or null. */

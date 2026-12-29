@@ -26,6 +26,9 @@ const NEED = 'They all need this: to know at three o’clock what is for dinner 
 /* The way to all of it, as the card shows it: what is so by now, and what isn't yet. */
 const course = (same, pay, back, come, tell, whole) => `Product market fit They all need the same ${same} They pay, and something is left ${pay} They come back by themselves ${back} Organic growth New ones come by themselves ${come} Viral growth One brings the next ${tell} Captured completely Everybody who needs this comes to you ${whole}`;
 const OPEN = 'Nobody looked yet';
+/* What they need from every side, as the page shows it while nobody asked them. */
+const SIDES = 'What they want to get done Have dinner on the table at six on school days, without thinking about it all afternoon What bothers them most Four days out of five they stand at the gate and don’t know yet what to cook What takes it away The whole week is planned on Sunday, in ten minutes What they hope for most An hour with the children after school What brings it Everything is in the house, so cooking takes half an hour '
+  + 'What bothers them too They go back to the shop for one thing they forgot, twice a week What takes it away: one shopping list for the whole week\\. One of the children doesn’t eat it The business leaves this one alone for now\\. What they hope for too Nobody asks what is for dinner What brings it: the plan hangs on the fridge\\. Nobody asked them yet, so this is what the team thinks\\.';
 
 /** A business whose team found three small groups that may hang low, waiting for the owner's yes. */
 async function found(now = clock()) {
@@ -75,17 +78,17 @@ describe('the lowest hanging fruit on the app page', { concurrency: 3, skip: noB
     const card = flat(await text('#panel .card.you'));
     assert.match(card, /^Which small group comes first\? The agents found 3 small groups that may be easy to capture, and in each everybody needs the same\. If you say yes, you ask a few people in each, for nothing\. What they do then decides who comes first\./);
     assert.match(card, new RegExp(`Where it goes ${ROAD} Why this group first `));
-    assert.match(card, /Nobody was asked yet, so this is a guess\. In the yellow part at least 3 of the 10 people you ask do it\. A minimum viable segment is the smallest group of people who all need the same thing\. Every fruit is one, and the lowest is the easiest to capture now\. The small step you ask them all to take Leave an address and pick a day to start\. You ask 10 people in each group, for nothing\. That takes about 3 hours of your time\. What they do counts, and not what they say about it\./);
+    assert.match(card, /Nobody was asked yet, so this is a guess\. In the yellow part at least 3 of the 10 people you ask do it\. A minimum viable segment is the smallest group of people who all need the same thing\. Every fruit is one, and the lowest is the easiest to capture now\. The small step you ask them all to take Leave an address and pick a day to start\. You ask 10 people in each group, for nothing\. That takes about 3 hours of your time\. What they do counts, and not what they say they would do\./);
     assert.match(card, new RegExp(`The team gives it a chance of \\d+ in 100 that “${SQUARE}” turns out to hang lowest\\.`));
     await page.click('#group-made-1-0 > summary');
-    assert.match(flat(await text('#group-made-1-0')), /They all need this: to know at three o’clock what is for dinner tonight\. About 40 people\. Counted at the gate on a Tuesday\. Why they may hang low They need it now Yes They think about dinner at the gate, every day at three\. .*Nobody serves them well Partly .*They tell each other Yes .*What makes it clearly better for them .*What you say to them first What are you having tonight\? .*Who comes after them Parents of the other schools in town They know each other from sports\. Grandparents who cook once a week$/);
+    assert.match(flat(await text('#group-made-1-0')), new RegExp(`${NEED} ${SIDES} About 40 people\\. Counted at the gate on a Tuesday\\. Why they may hang low They need it now Yes They think about dinner at the gate, every day at three\\. .*Nobody serves them well Partly .*They tell each other Yes .*What makes it clearly better for them .*What you say to them first What are you having tonight\\? .*Who comes after them Parents of the other schools in town They know each other from sports\\. Grandparents who cook once a week$`));
     await plainWords(page, 'groups to decide on');
     await shoot('beachhead');
 
     /* The owner asks people. What isn't right is said where it is, and nothing that was typed gets lost. */
     await page.click('#b-use-made-made-1');
     await wait('#panel .card.you h2', 'Ask a few people');
-    assert.match(flat(await text('#panel .card.you')), new RegExp(`^Ask a few people Ask 10 people in every group for the same small step, and write down how many did it\\..* Who does this\\? Leave an address and pick a day to start\\. Start with people you know, then the people they know, and then some whom you don’t know at all\\. What those do says most\\. Ask them one by one, where that is allowed, and never push\\..* Whoever keeps putting it off is a no for now\\. 1 ${SQUARE} They stand together at the gate, and they have a group chat\\. Not asked yet What you say to them first`));
+    assert.match(flat(await text('#panel .card.you')), new RegExp(`^Ask a few people Ask 10 people in every group for the same small step, and write down how many did it\\..* First: how does it go now\\? “What did you do the last time this came up\\?” “What was the worst part of it\\?” “When do you say: that went well\\?” Ask about the last time, and never whether they would use something\\. .* Then: who does this\\? Leave an address and pick a day to start\\. Start with people you know, then the people they know, and then some whom you don’t know at all\\. What those do says most\\. Ask them one by one, where that is allowed, and never push\\..* Whoever keeps putting it off is a no for now\\. 1 ${SQUARE} They stand together at the gate, and they have a group chat\\. Not asked yet What do they need\\? Still a guess What you say to them first`));
     await page.click(at('b-copy-say-made-1-1'));
     await wait('#toast', 'Copied.');
     assert.match(await page.evaluate(() => window.__copied), /^What do you eat on a late shift\? I make a plan with meals that keep well\./);
@@ -410,7 +413,7 @@ describe('the lowest hanging fruit on the app page', { concurrency: 3, skip: noB
     await fill(page, 'w-beachhead', { '1-name': 'Our own street', '1-same': '', '1-size': '', '1-say': 'Shall I cook for you on Friday?', '2-name': '', '2-same': '', '2-size': '', '2-say': '' });
     await page.click('#b-write-made-beachhead');
     await wait('#toast', 'Saved. Now ask a few people.');
-    assert.match(flat(await text('.asks')), new RegExp(`^1 ${SQUARE} They stand together at the gate, and they have a group chat\\. Not asked yet .* 2 Our own street Not asked yet What you say to them first Shall I cook for you on Friday\\? Copy it`), 'a group that keeps its name keeps what the team wrote about it');
+    assert.match(flat(await text('.asks')), new RegExp(`^1 ${SQUARE} They stand together at the gate, and they have a group chat\\. Not asked yet .* 2 Our own street Not asked yet What do they need\\? Nobody wrote it down yet What you say to them first Shall I cook for you on Friday\\? Copy it`), 'a group that keeps its name keeps what the team wrote about it');
     await page.click('#sheet-made-2 > summary');
     assert.match(flat(await text('.branch')), new RegExp(`1 ${SQUARE} Hangs low, the team thinks 2 Our own street Nobody knows yet$`));
     await plainWords(page, 'groups of their own');

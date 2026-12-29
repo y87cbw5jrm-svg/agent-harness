@@ -104,10 +104,15 @@ const many = i => 16 + wave(i);
 const first = (h, kind) => todo(h).find(x => x.kind === kind);
 const yes = (h, kind) => { const x = first(h, kind); h.approvals.decide(OWNER, kind === 'approval' ? x.id : h.approvals.list({ status: 'pending' }).find(a => a.subject === x.id).id, 'approve'); };
 
-/** What people did when the owner asked them, group by group. */
-const theyDid = h => h.made.asked(OWNER, first(h, 'ask').id, {
-  0: { asked: 10, yes: 5, note: 'They want to see one week before they pay.' }, 1: { asked: 10, yes: 3, note: 'I had to ask at the desk first.' }, 2: { asked: 10, yes: 1 },
-});
+/** What people did when the owner asked them, group by group. Before that the owner asked the first ones how it goes now,
+    and one of the things the team thought turned out not to be so. */
+function theyDid(h) {
+  const { id } = first(h, 'ask');
+  h.made.needs(OWNER, id, 0, 'job', { known: 'heard', said: 'It has to be on the table at six, or nobody eats before practice.' });
+  h.made.needs(OWNER, id, 0, 'pain-1', { known: 'heard', said: 'Every day at three I stand here, and I have no idea.' });
+  h.made.needs(OWNER, id, 0, 'gain-2', { known: 'wrong', said: 'They like it when somebody asks.' });
+  h.made.asked(OWNER, id, { 0: { asked: 10, yes: 5, note: 'They want to see one week before they pay.' }, 1: { asked: 10, yes: 3, note: 'I had to ask at the desk first.' }, 2: { asked: 10, yes: 1 } });
+}
 /* The first group of forty people, week after week: how many the owner asked, how many did it and how many pay. They
    try it for two weeks, and then they pay every four. */
 const COUNTS = [[10, 5, 0], [14, 7, 0], [16, 8, 2], [18, 9, 3], [20, 10, 5], [22, 12, 7], [24, 14, 9], [27, 17, 12], [30, 21, 15], [34, 25, 20], [38, 30, 27]], MONTH = 4, PRICE = 6;
@@ -181,6 +186,8 @@ const STORY = {
   },
   /* A week after the owner decided how to go on, the first group is to be counted again: beside the story too. */
   counting: { from: 'after', then: async ({ h, wait }) => { wait(7); } },
+  /* The first group is known, and the team doesn't work on it yet. */
+  landed: { from: 'asking', then: async ({ h, wait }) => { wait(3); theyDid(h); } },
   /* An agent from outside joins, and its question waits: beside the story, not in it. */
   guest: { from: 'asking', then: async ({ h, ask, wait }) => { wait(3); theyDid(h); addOutside(h, { name: 'Max', how: 'hand', app: 'ChatGPT' }); await run(h, ask); } },
 };

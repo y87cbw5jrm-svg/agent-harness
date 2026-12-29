@@ -12,7 +12,7 @@
    No agent writes a document and no AI is asked, so they cost nothing and say nothing that isn't in the
    record. A document that can't be made never stops the work: the harness tries again at the next change. */
 import { Writer } from './document-write.js';
-import { KINDS, PHASES, holdsName, markName, oftenWord, partName, shapeName, signName, sourceName, subjectWords, useName, whenMade } from './document-words.js';
+import { KINDS, PHASES, givesName, holdsName, markName, needName, oftenWord, partName, sameSteps, shapeName, signName, sourceName, subjectWords, useName, whenMade } from './document-words.js';
 import { asks, wishesOf, SECTIONS } from './pve.js';
 import { ENDED } from './experiments.js';
 import { PIT_STOP } from './pitstop.js';
@@ -187,7 +187,7 @@ export class Documents {
     /* The plan, when it asks for something else or the steps are different. A plan that changes again within
        the hour is written again, not added to. */
     const plans = docs.filter(d => d.kind === 'plan'), last = plans[plans.length - 1], basis = { version: root.version, lang, steps };
-    if (!last || !same(last.basis.steps, steps) || last.basis.lang !== lang || asks(h.pve.at(root.id, last.basis.version)) !== asks(root)) {
+    if (!last || !sameSteps(last.basis.steps, steps) || last.basis.lang !== lang || asks(h.pve.at(root.id, last.basis.version)) !== asks(root)) {
       const again = this.recent(last) ? last : null, before = again ? plans[plans.length - 2] : last;
       add('plan', `plan:${again ? `${again.version}:again` : plans.length + 1}`, 'project', last ? now : root.updatedAt, {
         doc: root, steps, at: last ? now : root.updatedAt, ...(before ? { before: { doc: h.pve.at(root.id, before.basis.version), steps: before.basis.steps, at: before.milestone, lang: before.lang } } : {}),
@@ -397,6 +397,7 @@ export class Documents {
       ...groups.flatMap(g => part(g.name,
         say(g.who, g.size === null ? '' : `${s.some(g.size, 'There is one of them|There are about # of them', 'Er is er één|Het zijn er ongeveer #')}${g.source ? ` (${bare(g.source)})` : ''}`),
         g.same && `${t('What they all need', 'Wat ze allemaal nodig hebben')}: ${g.same}`,
+        g.need && [g.need.job && `${needName('job', s.lang)}: ${g.need.job}`, ...['pains', 'gains'].map(k => g.need[k].length && `${needName(k, s.lang)}: ${g.need[k].map(x => (x.answer ? `${x.what} (${givesName(k, s.lang)}: ${x.answer})` : x.what)).join('; ')}`)].filter(Boolean).join('\n'),
         Object.entries(g.signs).map(([id, x]) => `${signName(id, s.lang)}: ${markName(x.is, s.lang).toLowerCase()}${x.why ? `. ${bare(x.why)}` : ''}`).join('\n'),
         g.better && `${t('What makes it clearly better for them', 'Wat het duidelijk beter voor hen maakt')}: ${g.better}`,
         g.say && `${t('What the owner says to them', 'Wat de opdrachtgever tegen hen zegt')}: “${bare(g.say)}”`,

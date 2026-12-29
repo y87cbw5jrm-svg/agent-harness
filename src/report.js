@@ -13,6 +13,7 @@ import { VALUE, low, ruleText, sheetLines } from './leverage.js';
 import { modelLines, reallyText } from './model.js';
 import { apartLines, pagesOf, partsOf, subjectName, withoutText } from './apart.js';
 import { BEACH, COURSE, STRETCHES, beachLines, courseName, farText, fillIn, groupLines, hangText, isText, roadText, saysOf, sizeText, standingOf, yardText } from './beachhead.js';
+import { NEED_KNOWN, askFirst, needRows } from './needs.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const num = (x, d = 3) => (x == null || !Number.isFinite(x) ? '–' : x.toFixed(d));
@@ -147,12 +148,19 @@ export function renderReport(h) {
   /* The small group the team captures now: what happens there and what is still to come, the ones before it, the one
      that may come next, and where it goes in the end. */
   const count = first ? fillIn(first.id, first.group.n) : '';
+  /* What they need, next to what the business gives them, and what to ask them first, until they are captured. */
+  const needTable = ({ id, won, group: g }) => {
+    const rows = needRows(g.need), ask = won ? null : askFirst(g.need);
+    return `${rows.length ? `<div class="scroll"><table><thead><tr><th>What they need</th><th></th><th>What you give them</th><th>How you know it</th></tr></thead><tbody>${rows.map(x => `<tr><td>${esc(x.name)}</td><td>${esc(x.what)}</td><td>${x.kind === 'job' || x.known === 'wrong' ? '–' : esc(x.answer || (x.open ? 'Nothing yet: it has to come from what the team makes next' : 'Left alone for now'))}</td><td>${badge(NEED_KNOWN[x.known], { guess: 'grey', wrong: 'red' }[x.known] || 'green')}${x.said ? `<div class="sub">“${esc(x.said)}”</div>` : ''}</td></tr>`).join('')}</tbody></table></div>` : ''}
+    ${ask ? `<p class="sub">Ask them this first about what they need: “${esc(ask.ask)}” ${esc(ask.dig)} Then: <code>harness made needs ${esc(id)} ${g.n + 1} ${ask.side} heard --said "…"${ask.what ? '' : ' --what "…"'}</code></p>` : ''}`;
+  };
   const looks = `<ul>${Object.entries(COURSE).filter(([, c]) => c.ask).map(([k, c]) => `<li><code>--${k}</code> ${esc(c.ask)}</li>`).join('')}</ul>`;
   if (first) {
     const RING = { won: ['captured', 'green'], now: ['now', 'blue'], next: ['next', 'grey'] }, [says, todo] = saysOf(first, { you: true });
     const IS = { yes: 'green', some: 'amber', no: 'grey', '': 'grey' };
     parts.push(`<section><h2>Your beachhead</h2><div class="card"><p>${badge(...(first.won ? RING.won : RING.now))}<b>${esc(first.group.name)}</b> <span class="id">${esc(first.id)}</span></p>
     <p>${esc(first.group.size === null ? '' : `${sentence(cap(sizeText(first.group.size)))} `)}${first.group.same ? `${esc(sentence(`They all need this: ${low(first.group.same)}`))} ` : ''}${esc(sentence(farText(first, cur)))}</p><p><b>${esc(says)}.</b> ${esc(sentence(todo))}</p>
+    ${needTable(first)}
     ${first.won ? '' : `<div class="scroll"><table><thead><tr><th>On the way to all of it</th><th>What happens there</th><th></th></tr></thead><tbody>${first.course.map(x => `<tr><td>${esc(STRETCHES[x.of])}</td><td>${esc(courseName(x, true))}</td><td>${badge(isText(x, first.profit), IS[x.is])}</td></tr>`).join('')}</tbody></table></div>`}
     <div class="scroll"><table><thead><tr><th></th><th>Group</th><th>People</th><th>Pay</th></tr></thead><tbody>${h.made.rings().map(r => `<tr><td>${badge(...RING[r.state])}</td><td>${esc(r.name)}</td><td class="n">${r.size == null ? '–' : r.size.toLocaleString('en-US')}</td><td class="n">${r.state === 'next' ? '–' : r.paid.toLocaleString('en-US')}</td></tr>`).join('')}</tbody></table></div>
     ${roadText(first) ? `<p>${esc(sentence(roadText(first, { you: true })))}</p>` : ''}
@@ -176,7 +184,7 @@ export function renderReport(h) {
   const takenText = m => `${sheetTable(apartLines(m, { you: true }))}${partsOf(m, { you: true }).map(x => `<h4>${esc(x.name)}</h4><p>${esc(x.text)} <span class="sub">${esc(x.sure)}.</span></p>${x.holds ? `<p class="sub">${esc(withoutText(x))}</p>` : ''}`).join('')}
     ${m.apart.facts.length ? `<h4>Where it was found</h4><ul>${pagesOf(m.apart).map(x => `<li><a href="${esc(x.url)}" rel="noopener noreferrer nofollow">${esc(x.name)}</a>${x.on ? ` <span class="sub">${esc(x.on)}</span>` : ''}</li>`).join('')}</ul>` : ''}`;
   /* The small groups side by side: what counts, and each group with how it hangs and what there is to know about it. */
-  const groupsText = m => `${sheetTable(beachLines(m, cur, h.now(), { you: true, groups: false }))}${standingOf(m).map(g => `<details><summary><b>${g.n + 1}. ${esc(g.name)}</b>. ${esc(hangText(g, m.beach.measure, { you: true }))}</summary>${sheetTable([...groupLines(g), ['They said', g.counts.note && `“${g.counts.note}”`]])}</details>`).join('')}`;
+  const groupsText = m => `${sheetTable(beachLines(m, cur, h.now(), { you: true, groups: false }))}${standingOf(m).map(g => `<details><summary><b>${g.n + 1}. ${esc(g.name)}</b>. ${esc(hangText(g, m.beach.measure, { you: true }))}</summary>${sheetTable([...groupLines(g, { you: true }), ['They said', g.counts.note && `“${g.counts.note}”`]])}</details>`).join('')}`;
   const madeText = id => `<div class="made">${h.made.get(id).apart ? takenText(h.made.get(id)) : `${h.made.get(id).review ? pitText(h.made.get(id)) : ''}${h.made.get(id).sheet ? sheetTable(sheetLines(h.made.get(id), cur, { you: true })) : ''}${h.made.get(id).model ? modelTable(h.made.get(id)) : ''}${h.made.get(id).beach ? groupsText(h.made.get(id)) : ''}${h.made.get(id).parts.map((p, i, all) => `${all.length > 1 ? `<h4>${esc(p.name)}</h4>` : ''}<p>${esc(p.text)}</p>`).join('')}`}</div>`;
   parts.push(`<section><h2>Waiting for you</h2>${approvals.map(a => `<div class="card">
     <p>${badge(a.type.replace('_', ' '), 'amber')}<b>${esc(a.summary)}</b></p>
@@ -186,6 +194,7 @@ export function renderReport(h) {
     : `<code>harness approve ${esc(a.id)}</code> or <code>harness reject ${esc(a.id)} --note "…"</code>`}</p></div>`).join('')}
     ${toTry.filter(m => m.beach).map(m => `<div class="card"><p>${badge('to ask', 'amber')}<b>${esc(m.title)}</b> <span class="id">${esc(m.id)}</span></p>
     <p class="sub">${esc(yardText(m.beach.measure, m.beach.groups.length === 1))}.</p>${madeText(m.id)}
+    <p class="sub">First ask each of them how it goes now, and only then for that step. What to ask, and where to fill in what they said: <code>harness made needs ${esc(m.id)} &lt;group&gt;</code></p>
     <p class="sub">When you have asked them: <code>harness made asked ${esc(m.id)} &lt;group&gt; --asked &lt;number&gt; --yes &lt;number&gt; --paid &lt;number&gt;</code>, or start with one of them right away: <code>harness made pick ${esc(m.id)} &lt;group&gt;</code></p></div>`).join('')}
     ${again ? `<div class="card"><p>${badge('to fill in', 'amber')}<b>What do you see “${esc(first.group.name)}” do now?</b> <span class="id">${esc(first.id)}</span></p>
     <p class="sub">It is a week since you filled this in. Each of these is yes, some or no, and the numbers are totals from the start:</p>${looks}<p class="sub"><code>${esc(count)}</code></p></div>` : ''}

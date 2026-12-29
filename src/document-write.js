@@ -13,7 +13,7 @@
    “you”, so that it can be passed on. */
 import { paper, part, section, p, quote, ul, facts, table, actions, sign, record, chapter, tableNo, say, quoted } from './paper.js';
 import { Facts, lower } from './document-facts.js';
-import { holdsName, partName, subjectWords, useName } from './document-words.js';
+import { holdsName, partName, sameSteps, subjectWords, useName } from './document-words.js';
 import { USE, partsOf } from './apart.js';
 import { wishesOf, boundariesOf, risksOf, SECTIONS } from './pve.js';
 import { ENDED } from './experiments.js';
@@ -204,7 +204,7 @@ export class Writer extends Facts {
     if (!same(boundariesOf(before.doc), boundariesOf(now.doc))) out.push(t('What is not part of the project has changed', 'Wat niet bij het project hoort is veranderd'));
     const line = x => x.steps.map(y => this.step(y).name);
     if (!same(line(before.steps), line(now.steps))) out.push(t(`The steps are now: ${s.and(line(now.steps).map(lower))}`, `De stappen zijn nu: ${s.and(line(now.steps).map(lower))}`));
-    else if (!same(before.steps.steps, now.steps.steps)) out.push(t('A step is done differently', 'Een stap wordt anders gedaan'));
+    else if (!sameSteps({ steps: before.steps.steps }, { steps: now.steps.steps })) out.push(t('A step is done differently', 'Een stap wordt anders gedaan'));
     const all = out.filter(Boolean), more = all.length - 8;
     return more > 0 ? [...all.slice(0, 8), s.some(more, 'And one smaller change|And # smaller changes', 'En nog één kleinere wijziging|En nog # kleinere wijzigingen')] : all;
   }
@@ -591,6 +591,7 @@ export class Writer extends Facts {
             guesses.length ? [this.owner, s.some(guesses.length, 'Asks a few customers whether the wish that is still a guess is true|Asks a few customers whether the # wishes that are still a guess are true', 'Vraagt een paar klanten of de wens klopt die nog een aanname is|Vraagt een paar klanten of de # wensen kloppen die nog een aanname zijn'), t('Before the next pit stop', 'Voor de volgende pitstop')] : null,
             rests.length ? [this.owner, t('Finds out whether what the business model rests on is true', 'Zoekt uit of klopt waar het bedrijfsmodel op rust'), t('Before the next pit stop', 'Voor de volgende pitstop')] : null,
             first ? this.firstAsk(first, t('Before the next pit stop', 'Voor de volgende pitstop')) : null,
+            first ? this.needAsk(first, t('Before the next pit stop', 'Voor de volgende pitstop')) : null,
             [this.team, t('Goes on with what the owner decides', 'Gaat verder met wat de opdrachtgever beslist'), t('Right after that', 'Meteen daarna')],
           ]),
           record('decision', { on: 'evaluation', id: stop.id })),

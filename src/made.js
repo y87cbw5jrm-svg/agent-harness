@@ -26,7 +26,8 @@
    fills in what happens there, and makes the group smaller while not everybody in it needs the same. Once it is
    captured completely the team looks for the people next to them, over and over, until the owner says that nobody
    is left. When a group hangs too high, or the owner gives up on it, the team looks for another with what was
-   learned.
+   learned. What these people need is a guess as well, side by side (needs.js), until they say it or the owner sees
+   it. When it turns out to be something else, the team makes again what it made on that guess.
 
    A pit stop (pitstop.js) comes with advice: go on, change the PvE, or stop. The owner doesn't use it but
    decides on it, and what the owner decides is carried out at once: the changes the owner takes over make
@@ -36,7 +37,8 @@ import { checkCopy } from './rules.js';
 import { VALUE, checkSheet, checkSaves, judge, savesOf, savesText, sheetLines, trialText } from './leverage.js';
 import { FOUND, MODEL, QUESTIONS, carried, checkModel, foundOut, modelLines, modelText, sameWords, startFor } from './model.js';
 import { APART, MAX_APART, SIDES, apartText, checkApart, checkSubject, lessons, questionOf, sameSubject, subjectName, subjectText, takenText } from './apart.js';
-import { BEACH, aimText, beachLines, beachText, carriedCounts, checkBeach, checkCounts, checkSeen, countAgain, isWon, narrowed, progressOf, ringsOf, sideFor, standingOf, triedOf, triedText, verdictOf, verdictText } from './beachhead.js';
+import { BEACH, aimText, beachLines, beachText, carriedCounts, carriedNeeds, checkBeach, checkCounts, checkSeen, countAgain, isWon, narrowed, needsFound, needsText, progressOf, ringsOf, sideFor, standingOf, triedOf, triedText, verdictOf, verdictText } from './beachhead.js';
+import { hasNeed, learnNeed, needKept, needOf, restsOn, sideIn, turned } from './needs.js';
 import { ADVICE_ON } from './pitstop.js';
 import { SECTIONS } from './pve.js';
 
@@ -131,12 +133,12 @@ export class Made {
     return m ? { id: m.id, title: m.title, ...progressOf(m, now), again: countAgain(m, now) } : null;
   }
 
-  /** The same as a pit stop or a document keeps it: { id, title, name, same, size, counts, paid, profit, course, stage,
-      unseen, only, won }. same: the one thing they all need. only: where it goes in the end. won: how many groups were
-      captured so far, this one too. */
+  /** The same as a pit stop or a document keeps it: { id, title, name, same, sides, size, counts, paid, profit, course,
+      stage, unseen, only, won }. same: the one thing they all need. sides: what everything rests on in it, and
+      how anybody knows that. only: where it goes in the end. won: how many groups were captured so far, this one too. */
   beachKept() {
-    const x = this.beachNow();
-    return x && { id: x.id, title: x.title, name: x.group.name, ...(x.group.same ? { same: x.group.same } : {}), size: x.group.size, counts: x.group.counts, paid: x.paid, profit: x.profit, course: x.course, stage: x.stage, ...(x.unseen ? { unseen: true } : {}), ...(x.only ? { only: x.only } : {}), won: this.rings().filter(r => r.state === 'won').length };
+    const x = this.beachNow(), sides = x && needKept(x.group.need);
+    return x && { id: x.id, title: x.title, name: x.group.name, ...(x.group.same ? { same: x.group.same } : {}), ...(sides ? { sides } : {}), size: x.group.size, counts: x.group.counts, paid: x.paid, profit: x.profit, course: x.course, stage: x.stage, ...(x.unseen ? { unseen: true } : {}), ...(x.only ? { only: x.only } : {}), won: this.rings().filter(r => r.state === 'won').length };
   }
 
   /** What became of every group that people were asked in, whatever sheet it was on. */
@@ -144,16 +146,23 @@ export class Made {
     return triedOf(this.list({ step: BEACH }));
   }
 
+  /** What the owner found out about what the people in each of those groups need. */
+  needsFound() {
+    return needsFound(this.list({ step: BEACH }));
+  }
+
   /** The groups that were captured, the one the team captures now, and who may come next. */
   rings() {
     return ringsOf(this.list({ step: BEACH }));
   }
 
-  /** The group a step works for, { id, name }: the beachhead, in every step after it that makes something for
-      customers. null: it works for everybody. */
+  /** The group a step works for, { id, name, need }: the beachhead, in every step after it that makes something for
+      customers. need: what everything made for them rests on, as in restsOn. null: it works for everybody. */
   aimOf(s) {
     const m = follows(s) ? this.aimed() : null, order = m ? this.h.workflow.get().order.map(x => x.id) : [];
-    return m && order.indexOf(s.id) >= order.indexOf(BEACH) ? { id: m.id, name: m.beach.groups[m.focus.n].name } : null;
+    if (!m || order.indexOf(s.id) < order.indexOf(BEACH)) return null;
+    const { name, need: raw } = m.beach.groups[m.focus.n], sides = restsOn(needOf(raw, (m.needs || {})[m.focus.n]));
+    return { id: m.id, name, ...(sides ? { need: sides } : {}) };
   }
 
   /** What was looked up on the web about a business, once for all agents, as long as it is fresh; or null. */
@@ -190,9 +199,10 @@ export class Made {
     return !!this.passed(m);
   }
 
-  /** Why something the team made has had its time: the business model it goes with was given up since ('model'), or
-      the team captures another group first than the one it was made for ('group'), in a step after that. '' while it
-      fits. What the owner wrote, and what the owner put right in a model, the owner looks after. */
+  /** Why something the team made has had its time: the business model it goes with was given up since ('model'), the
+      team captures another group first than the one it was made for ('group'), or these people turned out to need
+      something else than the team thought when it made this ('need'), in a step after that. '' while it fits. What the
+      owner wrote, and what the owner put right in a model, the owner looks after. */
   passed(m) {
     if (m.by !== TEAM) return '';
     if (m.status === 'replaced') return this.latest(m.step).id === m.id ? m.gone || (m.goesWith ? 'model' : '') : ''; /* letGo took it back */
@@ -203,17 +213,22 @@ export class Made {
         && models.slice(models.findIndex(x => x.id === m.goesWith)).some((x, i) => x.status === 'sent_back' || (i > 0 && (x.by === TEAM || x.chosen) && !!x.usedAt))) return 'model';
     }
     const s = this.h.workflow.step(m.step), aim = s && this.aimOf(s);
-    return aim && !(m.aims && sameWords(m.aims.name, aim.name)) ? 'group' : '';
+    return !aim ? '' : !(m.aims && sameWords(m.aims.name, aim.name)) ? 'group' : turned(m.aims.need, aim.need) ? 'need' : '';
   }
 
-  /** What still waits for a yes when the business model or the group it was made for is given up isn't worth the
-      owner's time any more: the team makes it again for the next one. Nobody can tell whether the owner would have
-      used it. */
+  /** What the team makes again because these people need something else than it thought when it made this. */
+  remakes() {
+    return this.list().filter(m => this.passed(m) === 'need');
+  }
+
+  /** What still waits for a yes when the business model or the group it was made for is given up, or when these people
+      need something else, isn't worth the owner's time any more: the team makes it again. Nobody can tell whether the
+      owner would have used it. */
   letGo() {
     for (const m of this.list({ status: 'waiting' })) {
       const why = this.passed(m);
       if (!why) continue;
-      const note = why === 'model' ? 'The business model it goes with was given up.' : 'The team captures another group first now.';
+      const note = { model: 'The business model it goes with was given up.', group: 'The team captures another group first now.', need: 'The owner found out that these people need something else.' }[why];
       for (const r of this.h.meeting.linkedTo('made', m.id)) this.h.meeting.void(SYSTEM, r.id, note, { replaced: true });
       this.update(this.settle(m, false, note, 'replaced'), { gone: why });
     }
@@ -364,10 +379,16 @@ export class Made {
   insert(d, s, by, more = {}) {
     const root = this.h.pve.root(), model = follows(s) ? this.model() : null, aims = this.aimOf(s);
     const id = `made-${this.h.store.next('made')}`;
-    const m = { id, step: s.id, name: s.name, ...d, ...(d.model ? { learned: carried(d.model, this.found()) } : {}), ...(d.apart ? { apart: this.whole(d.apart) } : {}), ...(d.beach ? { counts: carriedCounts(d.beach, this.groupsTried()) } : {}), ...(model ? { goesWith: model.id } : {}), ...(aims ? { aims } : {}), by, ...more, status: 'made', round: this.h.workflow.rounds(), pveVersion: root ? root.version : null, createdAt: this.h.now(), ...(s.review ? { facts: this.h.pitstop.facts() } : {}) };
+    const m = { id, step: s.id, name: s.name, ...d, ...(d.model ? { learned: carried(d.model, this.found()) } : {}), ...(d.apart ? { apart: this.whole(d.apart) } : {}), ...(d.beach ? { counts: carriedCounts(d.beach, this.groupsTried()), ...this.carriedNeeds(d.beach) } : {}), ...(model ? { goesWith: model.id } : {}), ...(aims ? { aims } : {}), by, ...more, status: 'made', round: this.h.workflow.rounds(), pveVersion: root ? root.version : null, createdAt: this.h.now(), ...(s.review ? { facts: this.h.pitstop.facts() } : {}) };
     this.h.store.insert('made', id, m, m.createdAt);
     this.h.log(by, 'made.saved', id, { step: s.id, name: s.name, title: d.title, ...more });
     return m;
+  }
+
+  /** What the owner found out before about what the people in the groups of a new sheet need: { needs }, or nothing. */
+  carriedNeeds(beach) {
+    const needs = carriedNeeds(beach, this.needsFound());
+    return Object.keys(needs).length ? { needs } : {};
   }
 
   update(m, change) {
@@ -438,11 +459,12 @@ export class Made {
           : s.sheet ? `The last idea is ${last.id}, “${last.title}”. Find another change, or a better way to make that one.`
             : why === 'model' ? `The last one is ${last.id}, which goes with an earlier business model: keep what still fits, and change what doesn’t.`
             : why === 'group' ? `The last one is ${last.id}, which wasn’t made for “${group.name}”: keep what fits them, and change what doesn’t.`
+            : why === 'need' ? `The last one is ${last.id}. The owner found out since that “${group.name}” need something else than the team thought then: keep what still helps them, and change what doesn’t.`
               : last.decision ? `At the last one, ${last.id}, the owner decided to ${ADVICE_ON[last.decision.what]}. Look at what has happened since.`
               : `The last one is ${last.id}: make it better with what is known now.`;
     const facts = s.review || (s.apart && s.of && s.of.kind === 'ours') ? this.h.pitstop.lines() : null;
     /* Who comes by themselves already is the first place to look for people who are easy to capture. */
-    const grows = s.beach ? this.h.growth.list({ open: true }).map(g => this.h.understand.finding(g.finding).summary) : [], tried = s.beach ? this.groupsTried() : [];
+    const grows = s.beach ? this.h.growth.list({ open: true }).map(g => this.h.understand.finding(g.finding).summary) : [], tried = s.beach ? this.groupsTried() : [], said = s.beach ? needsText(this.needsFound()) : '';
     /* A step that works for customers starts from what the change is worth to them. */
     const idea = s.sheet || s.review || s.apart ? null : this.idea();
     /* What a step makes goes with the business model, when there is one. */
@@ -458,10 +480,11 @@ export class Made {
         learnt.length ? 'Learn from how it works, and copy no name, text or picture of it. The plan leads.' : '',
         idea ? `The team builds on ${idea.id}, the change “${idea.sheet.before} → ${idea.sheet.after}”. ${sentence(`${VALUE.name}: ${this.saves(idea)}`)} ${s.beach ? 'The fruit hangs lowest where this saves each of them the most.' : 'Say what people get back from it. A price leaves them clearly better off: it takes a share of what the change is worth to them, and never all of it. A number that is still a guess is no promise, so customers don’t read it.'}` : '',
         model ? `The team works from the business model ${model.id}, “${model.title}”. ${modelText(model, currency)} ${s.beach ? 'Look for a small part of the people it is for, who all need the same and pay the way it earns.' : 'What this step makes goes with it: the same people, the same way to earn. What is still a guess is no promise.'}` : '',
-        aim ? `The team captures one small group first, and makes this for them alone (${beach.id}). ${aimText(beach, currency, now)} Speak to these people and to nobody else, about the one thing they all need. ${this.fitting(beach)} Everybody else waits until this group is captured completely.` : '',
+        aim ? `The team captures one small group first, and makes this for them alone (${beach.id}). ${aimText(beach, currency, now)} Speak to these people and to nobody else, about the one thing they all need. ${hasNeed(standingOf(beach)[beach.focus.n].need) ? 'Start with what bothers them most, and let everything in it take away something that bothers them or bring something they hope for. A guess is no promise. ' : ''}${this.fitting(beach)} Everybody else waits until this group is captured completely.` : '',
         beach && s.model ? `The team captures one small group first (${beach.id}). ${aimText(beach, currency, now)} The model works for them first, and what they do counts for more than a guess.` : '',
-        beach && s.review ? `Hold the beachhead against the facts too: is “${group.name}” still the group to capture first, do they all need the same, and what is still missing there?` : '',
+        beach && s.review ? `Hold the beachhead against the facts too: is “${group.name}” still the group to capture first, do they all need the same, what about that is still a guess, and what is still missing there?` : '',
         tried.length ? `What people did when the owner asked them, group by group: ${triedText(tried)}` : '',
+        said ? `What people said about what they need, and what the owner saw: ${said}` : '',
         grows.length ? `People who come by themselves already: ${grows.join(' ')}` : '',
         s.beach ? 'Nobody asked these people yet when you write it, so how low a group hangs is a guess. The owner asks them all for the same first step, and what they do decides.' : '',
         told(false) ? `The owner found out that this is true: ${told(false)}.` : '',
@@ -648,6 +671,29 @@ export class Made {
     });
   }
 
+  /** What the owner found out about what the people in a group need. n: which group, from 0. side: which side of the
+      need, as in sideIn: job, pain 1, gain 2, or pain or gain for something nobody wrote down yet. known: heard (they
+      said so), seen (the owner saw it), wrong (it isn't so) or guess (nobody knows it after all). text: what it is
+      instead. said: their own words, or what the owner saw. first: it matters most to them. When what everything rests
+      on turns out to be something else, the team makes again what it made for them. */
+  needs(actor, id, n, side, found = {}) {
+    this.h.requireOwner(actor, 'Only the owner says what people need: they told the owner, or the owner saw it.');
+    return this.h.store.tx(() => {
+      const m = this.get(id);
+      need(m.beach, `${id} has no groups of people in it.`, 'conflict');
+      need(['waiting', 'trying', 'in_use'].includes(m.status), `The team doesn’t work with ${id} any more.`, 'conflict');
+      const g = this.groupOf(m, n), was = needOf(g.need, (m.needs || {})[n]), now = learnNeed(was, side, found);
+      const { kind, at } = sideIn(side), old = kind === 'job' ? was.job : was[kind][at] || { what: '' }, text = clean(found.text, 200), other = !!old.what && !!text && !sameWords(old.what, text);
+      this.update(m, { needs: { ...m.needs, [n]: now } });
+      this.h.log(OWNER, 'made.needs', id, { step: m.step, name: m.name, group: g.name, side: kind, what: text || old.what, known: found.known === 'wrong' && text ? 'heard' : found.known, ...(other ? { was: old.what } : {}), ...(found.said ? { said: clean(found.said, 400) } : {}), ...(found.first ? { first: true } : {}) });
+      if (m.status === 'in_use' && m.focus.n === n && turned(restsOn(was), restsOn(now))) {
+        this.letGo();
+        this.restart(`The owner found out that “${g.name}” need something else, so the team starts this again.`);
+      }
+      return this.get(id);
+    });
+  }
+
   groupOf(m, n) {
     const g = Number.isInteger(n) ? m.beach.groups[n] : null, many = m.beach.groups.length;
     need(g, many === 1 ? `${m.id} has one group: pick that one.` : `${m.id} has ${many} groups: pick from 1 to ${many}.`);
@@ -691,6 +737,7 @@ export class Made {
       this.update(rest, { focus: { n, at, by: OWNER, asked: all[n].counts.asked, seen: {} }, had: [...(m.had || []).filter(x => x.n !== n), ...(what ? [{ n: m.focus.n, what, at }] : [])] });
       this.h.log(OWNER, 'made.landed', id, { step: m.step, name: m.name, group: g.name, by: OWNER });
       this.letGo();
+      this.restart(`The team captures “${g.name}” first now, so it starts this again.`);
       return this.get(id);
     });
   }
@@ -711,6 +758,7 @@ export class Made {
       });
       this.h.log(OWNER, 'made.narrowed', id, { step: m.step, name: m.name, group: g.name, was: was.name, same: g.same || '' });
       this.letGo();
+      if (!sameWords(g.name, was.name)) this.restart(`The group is smaller now, “${g.name}”, so the team starts this again.`);
       return this.get(id);
     });
   }
@@ -741,6 +789,12 @@ export class Made {
       this.h.log(OWNER, on ? 'made.alone' : 'made.next', id, { step: m.step, name: m.name, ...(m.beach.only ? { only: m.beach.only } : {}) });
       return this.update(on ? m : rest, on ? { alone: { at: this.h.now() } } : {});
     });
+  }
+
+  /** Meetings on what the team makes for the beachhead start again, because it is for others now, or because these
+      people need something else: what was drafted there was for the group as it was. */
+  restart(note) {
+    for (const s of this.h.workflow.get().steps) if (s.type === 'make' && this.aimOf(s)) this.stay(s.id, note);
   }
 
   /** A meeting about the next group stops, because the team stays with the one it has. */

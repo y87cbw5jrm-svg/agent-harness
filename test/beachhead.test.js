@@ -40,6 +40,10 @@ function landed(more, options) {
   h.made.asked(OWNER, id, { 0: did(10, 4, 1), 1: did(10, 3), 2: did(10, 1) });
   return { h, clock, id };
 }
+/** What everything made for a group rests on in what they need, and how a pit stop keeps it while nobody asked them. */
+const rests = name => { const { job, pains, gains } = group(name === NEXT ? SQUARE : name).need; return { job, pain: pains[0].what, gain: gains[0].what }; };
+const kept = name => Object.fromEntries(Object.entries(rests(name)).map(([k, what]) => [k, { what, known: 'guess' }]));
+const KEPT = 'What they want to get done: have dinner on the table at six on school days, without thinking about it all afternoon (still a guess). What bothers them most: four days out of five they stand at the gate and don’t know yet what to cook (still a guess). What they hope for most: an hour with the children after school (still a guess).';
 /** A sheet as it is kept, for the rules on their own. */
 const sheetWith = (counts, more = {}) => ({ id: 'made-1', status: 'in_use', beach: checkBeach(beach()), counts, ...more });
 const context = (h, step) => h.made.forMeeting(step).context;
@@ -81,7 +85,7 @@ test('the method is whole, and short enough to read before every draft', () => {
   for (const [id, x] of Object.entries(SIGNS)) assert.ok(text.includes(`${id}, ${low(x.name)}: ${x.ask}`), id);
   for (const [id, x] of Object.entries(BEACH_SIDES)) assert.ok(text.includes(`${id}, ${low(x.name)}: ${x.what}`), id);
   for (const x of BEACH_QUESTIONS) assert.ok(text.includes(x), x);
-  assert.ok(text.length < 5400, String(text.length));
+  assert.ok(text.length < 7600, String(text.length));
   /* Beachheading in three sentences: the smallest group with one need, all of it, and then the next, until the end. */
   for (const x of [SEGMENT, BEACHHEADING]) assert.ok(text.includes(x), x);
   assert.match(SEGMENT, /minimum viable segment is the smallest group of people who all need the same thing/);
@@ -347,10 +351,10 @@ test('what comes after it is made for that group alone', () => {
   const { h, clock, id } = landed();
   const said = context(h, 'offer');
   assert.match(said, new RegExp(`captures one small group first, and makes this for them alone \\(made-1\\). The beachhead is “${SQUARE}”, about 40 people`));
-  assert.match(said, /They all need this: to know at three o’clock what is for dinner tonight\. They need it now: they think about dinner at the gate/);
+  assert.match(said, /They all need this: to know at three o’clock what is for dinner tonight\. What they want to get done: [^]*\. They need it now: they think about dinner at the gate/);
   assert.match(said, /about the one thing they all need\. [^]*Everybody else waits until this group is captured completely/);
   const offer = makes(h, 'offer');
-  assert.deepEqual(offer.aims, { id, name: SQUARE });
+  assert.deepEqual(offer.aims, { id, name: SQUARE, need: rests(SQUARE) });
   h.made.use(OWNER, offer.id);
   for (const text of [h.experiments.forMeeting().context, h.understand.forMeeting('').context]) assert.match(text, new RegExp(`captures one small group first \\(made-1\\). The beachhead is “${SQUARE}”`));
   assert.match(h.experiments.forMeeting().context, /There are only about 40 of them/);
@@ -416,7 +420,7 @@ test('the group is captured when it fits, new ones come and bring each other, an
   assert.equal(h.made.passed(h.made.get(offer.id)), 'group');
   assert.match(h.workflow.next('ana').text, new RegExp(`made-2 wasn’t made for “${NEXT}”, the group the team captures now`));
   assert.match(context(h, 'offer'), new RegExp(`The last one is made-2, which wasn’t made for “${NEXT}”`));
-  assert.deepEqual(makes(h, 'offer').aims, { id: second.id, name: NEXT });
+  assert.deepEqual(makes(h, 'offer').aims, { id: second.id, name: NEXT, need: rests(NEXT) });
 });
 
 test('the owner makes the group smaller until everybody in it needs the same, and what they did stays', () => {
@@ -610,10 +614,10 @@ test('a pit stop keeps how the beachhead stood', () => {
   const { h, id } = landed();
   h.made.asked(OWNER, id, { 0: did(12, 5, 2, { in: 12, out: 3, seen: { same: 'yes', back: 'some' } }) });
   const f = h.pitstop.facts();
-  assert.deepEqual(f.beach, { id, title: 'The beachhead', name: SQUARE, same: group(SQUARE).same, size: 40, counts: did(12, 5, 2, { in: 12, out: 3 }), paid: 2, profit: 9, course: courseOf({ same: 'yes', back: 'some' }, 2, 9), stage: 'back', only: ONLY, won: 0 });
-  assert.ok(h.pitstop.lines(f).innovation.includes(`The team captures one small group first: “${SQUARE}”, about 40 people (made-1). They all need this: to know at three o’clock what is for dinner tonight. 5 of 12 did it, and 2 paid. 2 people pay. It earned €9 so far. There by now: they all need the same; they pay, and something is left. Still to come: they come back by themselves (some do); new ones come by themselves; one brings the next; everybody who needs this comes to this business. ${STAGES.back[0]}. ${STAGES.back[1]}.`));
+  assert.deepEqual(f.beach, { id, title: 'The beachhead', name: SQUARE, same: group(SQUARE).same, sides: kept(SQUARE), size: 40, counts: did(12, 5, 2, { in: 12, out: 3 }), paid: 2, profit: 9, course: courseOf({ same: 'yes', back: 'some' }, 2, 9), stage: 'back', only: ONLY, won: 0 });
+  assert.ok(h.pitstop.lines(f).innovation.includes(`The team captures one small group first: “${SQUARE}”, about 40 people (made-1). They all need this: to know at three o’clock what is for dinner tonight. ${KEPT} 5 of 12 did it, and 2 paid. 2 people pay. It earned €9 so far. There by now: they all need the same; they pay, and something is left. Still to come: they come back by themselves (some do); new ones come by themselves; one brings the next; everybody who needs this comes to this business. ${STAGES.back[0]}. ${STAGES.back[1]}.`));
   /* What was kept before December 2026 still reads as it did then. */
-  const { course: _course, only: _only, same: _same, ...old } = { ...f.beach, need: 10, stage: 'on' };
+  const { course: _course, only: _only, same: _same, sides: _sides, ...old } = { ...f.beach, need: 10, stage: 'on' };
   assert.ok(h.pitstop.lines({ ...f, beach: old }).innovation.some(x => /2 people pay, and it takes 10 to win this group\. It earned €9 so far\. Somebody new paid in the last four weeks\. Stay with this group/.test(x)));
 });
 

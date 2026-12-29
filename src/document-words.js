@@ -121,6 +121,12 @@ export function stepWords(step, lang) {
   return { name: step.name, what: step.what || step.task || '', gives: (step.parts || []).length > 1 ? step.parts.join(', ') : step.name };
 }
 
+/* Of a step that comes with the harness only what the owner chose about it, and all of one the owner made. */
+const chosen = steps => (steps || []).map(x => (x.own ? x : { id: x.id, repeat: x.repeat, ask: x.ask, note: x.note || '' }));
+/** Whether two plans take the same steps, in the same way. When the harness says better what one of its own steps has to
+    do, that gives nobody another plan. */
+export const sameSteps = (a, b) => ['steps', 'order', 'beside'].every(k => JSON.stringify(chosen(a[k])) === JSON.stringify(chosen(b[k])));
+
 /* The parts of what the team makes have English names in the record. */
 const PARTS = {
   leverage: ['Wat er nu gebeurt', 'Wat er mogelijk wordt', 'Wie het nodig heeft, en waar die vastloopt', 'Wat het werk al doet, voor niets', 'De eerste test, zonder kosten', 'Wiens toestemming of spullen het nodig heeft', 'Wie zou betalen om het te herhalen, en op welke voorwaarden'],
@@ -170,6 +176,13 @@ const SIGNS = {
   need: ['They need it now', 'Ze hebben het nu nodig'], reach: ['They can be reached for nothing', 'Ze zijn te bereiken zonder kosten'], open: ['Nobody serves them well', 'Niemand helpt hen goed'],
   pay: ['They decide and pay themselves', 'Ze beslissen en betalen zelf'], ready: ['They can be helped this month', 'Ze zijn deze maand te helpen'], tell: ['They tell each other', 'Ze vertellen het elkaar'],
 };
+/* What people need, from every side (needs.js), and how anybody knows it. pain and gain: the one that counts most. */
+const NEEDS = {
+  job: ['What they want to get done', 'Wat ze gedaan willen krijgen'], pains: ['What bothers them', 'Waar ze last van hebben'], gains: ['What they hope for', 'Waar ze op hopen'],
+  pain: ['What bothers them most', 'Waar ze het meest last van hebben'], gain: ['What they hope for most', 'Waar ze het meest op hopen'],
+};
+const GIVES = { pains: ['what takes it away', 'wat dat wegneemt'], gains: ['what brings it', 'wat daarvoor zorgt'] };
+const NEED_SURE = { guess: ['still a guess', 'nog een aanname'], heard: ['they said so', 'dat zeiden ze zelf'], seen: ['the owner saw it', 'dat zag de opdrachtgever'] };
 const MARKS = { yes: ['Yes', 'Ja'], partly: ['Partly', 'Deels'], no: ['No', 'Nee'] };
 /* What became of a group whose people were asked. */
 const ASKED = {
@@ -205,6 +218,9 @@ const STAGE_ASKS = {
 };
 const either = (words, lang) => words[lang === 'nl' ? 1 : 0];
 export const signName = (id, lang) => either(SIGNS[id], lang);
+export const needName = (side, lang) => either(NEEDS[side], lang);
+export const givesName = (side, lang) => either(GIVES[side], lang);
+export const needSure = (known, lang) => either(NEED_SURE[known], lang);
 export const markName = (is, lang) => either(MARKS[is], lang);
 export const askedName = (state, lang) => either(ASKED[state], lang);
 /** What comes first now in the group the team captures. unseen: nobody looked at that yet. */

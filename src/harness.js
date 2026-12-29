@@ -21,7 +21,8 @@ import { checkLaunch } from './rules.js';
 import { ADVICE, catalog, formatKit } from './ui.js';
 import { firstGuess, modelText } from './model.js';
 import { apartText } from './apart.js';
-import { beachText, countsText, courseText, farText, fillIn, groupText, roadText, saysOf, standingOf, yardText } from './beachhead.js';
+import { askFirst } from './needs.js';
+import { beachText, countsText, courseText, farText, fillIn, groupText, needNext, roadText, saysOf, standingOf, yardText } from './beachhead.js';
 import { HOW, checkOutside, newKey, hashOf, looksLikeKey } from './outside.js';
 
 export { HarnessError, OWNER, SYSTEM, TEAM, DEFAULT_POLICY, ALWAYS_OWNER, SOURCE_KINDS, FRESH_DAYS, GROWTH, HOW, checkLaunch };
@@ -505,7 +506,7 @@ export class Harness {
       sources: this.data.sources().map(s => ({ id: s.id, kind: s.kind, status: s.status, provides: s.provides, lastImport: s.lastImport, fresh: s.fresh })),
       workflow: { name: flow.name, steps: flow.steps.map(({ step, name, state, made }) => ({ step, name, state, ...(made ? { made } : {}) })), next: flow.next },
       pves: this.pve.list(),
-      ...(beach ? { beachhead: { made: beach.id, group: beach.group.name, ...(beach.group.size === null ? {} : { size: beach.group.size }), did: countsText(beach.group.counts), far: farText(beach, m.currency), ...(beach.won ? {} : { course: courseText(beach.course, { you: actor === OWNER }) }), says: saysOf(beach, { you: actor === OWNER }).join('. '), ...(roadText(beach) ? { goes: roadText(beach, { you: actor === OWNER }) } : {}), ...(actor === OWNER && beach.again ? { again: `It is a week since you filled this in: ${fillIn(beach.id, beach.group.n)}` } : {}) } } : {}),
+      ...(beach ? { beachhead: { made: beach.id, group: beach.group.name, ...(beach.group.size === null ? {} : { size: beach.group.size }), did: countsText(beach.group.counts), far: farText(beach, m.currency), ...(beach.won ? {} : { course: courseText(beach.course, { you: actor === OWNER }) }), says: saysOf(beach, { you: actor === OWNER }).join('. '), ...(roadText(beach) ? { goes: roadText(beach, { you: actor === OWNER }) } : {}), ...(actor === OWNER && !beach.won && askFirst(beach.group.need) ? { ask_first: needNext(beach.id, beach.group) } : {}), ...(actor === OWNER && beach.again ? { again: `It is a week since you filled this in: ${fillIn(beach.id, beach.group.n)}` } : {}) } } : {}),
       ui: this.uiSummary(),
       seats: this.teamSeats(),
       gaps: trace.summary,
@@ -525,7 +526,7 @@ export class Harness {
         })),
         meetings,
         documents: { made: this.documents.all().length, fresh: this.documents.news().map(d => ({ id: d.id, name: d.name, title: d.title, day: d.day })), closed: !!this.documents.closed() },
-        toTry: this.made.list({ status: 'trying' }).map(m => (m.beach ? { made: m.id, title: m.title, ask: `${yardText(m.beach.measure, m.beach.groups.length === 1)}.`, groups: standingOf(m).map(g => ({ group: g.n + 1, name: g.name, say: g.say, so_far: groupText(g, m.beach.measure) })), next: `When you have asked them: harness made asked ${m.id} <group> --asked <number> --yes <number> --paid <number>` } : { made: m.id, title: m.title, measure: m.sheet.measure, ask: VALUE.ask, next: `When you have tried it: harness made tried ${m.id} --before <number> --after <number>`, worth: `When the people who need it told you: harness made worth ${m.id} heard --source "who said it"` })),
+        toTry: this.made.list({ status: 'trying' }).map(m => (m.beach ? { made: m.id, title: m.title, ask: `${yardText(m.beach.measure, m.beach.groups.length === 1)}.`, groups: standingOf(m).map(g => ({ group: g.n + 1, name: g.name, ask_first: needNext(m.id, g), say: g.say, so_far: groupText(g, m.beach.measure) })), next: `When you have asked them: harness made asked ${m.id} <group> --asked <number> --yes <number> --paid <number>` } : { made: m.id, title: m.title, measure: m.sheet.measure, ask: VALUE.ask, next: `When you have tried it: harness made tried ${m.id} --before <number> --after <number>`, worth: `When the people who need it told you: harness made worth ${m.id} heard --source "who said it"` })),
         ...(find ? { toFindOut: find } : {}),
         toScore: this.meeting.toScore()
           .map(r => ({ meeting: r.id, question: r.question, next: `When you know the answer: harness resolve ${r.id} yes|no` })),

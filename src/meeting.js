@@ -179,7 +179,7 @@ export class Meeting {
     need(invited.length, 'There are no active agents to hold a meeting.', 'conflict');
     const id = `round-${this.h.store.next('round')}`;
     const round = {
-      v: VERSION, id, question, context: clean(context, 4000), openedAt: this.h.now(), stageAt: this.h.now(), invited, state,
+      v: VERSION, id, question, context: clean(context, 6000), openedAt: this.h.now(), stageAt: this.h.now(), invited, state,
       work: work || null, drafts: [], votes: null, items: items || [], remarks: [],
       link: link || null, answer: null, decision: null, outcome: null,
     };

@@ -19,6 +19,7 @@ import { decidedBy, leftToAsk, readAsked, readBeach, readCounts, readSmaller, we
 import { alongView, apartView, apartWay, newApart, readSubject, readTaken, seenNow, subjectField, subjectNow, takenField } from './apart.js';
 import { fieldOf, mapView, mapWay, newMap, pickedView, readSheet, readWorth, worthField } from './map.js';
 import { countOf, countView, modelField, readModel } from './model.js';
+import { readFound } from './needs.js';
 import { parseNumber, typeIn, typesIn, keepTyping, saveDay, wouldEnd, oddities, savedText, importFile, expectFile, exampleFile, openDays } from './numbers.js';
 import { Saver, SaveConflict } from './persist.js';
 import { TABS, blocksView, chatView, draftView, editorView, flowStrip, homeList, howView, permission, profitText, profitView, tabBar, waitingCount } from './views.js';
@@ -1170,6 +1171,15 @@ const ACTIONS = {
     if (x.at) missing(x.at, x.text);
     else if (act(() => h.made.narrow(OWNER, d.id, x.change))) { forget(`small-${d.id}-`); toast(`The team works for “${h.made.beachNow().group.name}” now.`); }
   },
+  /* what the people in a group need, now that the owner knows more about it */
+  'found-need': d => {
+    const [id, n, side] = d.id.split(':'), x = readFound(h.made.get(id), Number(n), side, { field, ticked }), due = h.made.remakes().length;
+    if (x.at) missing($(x.at) ? x.at : tapOf(x.at), x.text);
+    else if (act(() => h.made.needs(OWNER, id, Number(n), side, x.found))) {
+      forget(`need-${id}-${n}-${side}-`);
+      toast(h.made.remakes().length > due ? 'Saved. The team makes again what it made on that guess.' : 'Saved. The team knows it now.');
+    }
+  },
   /* nobody is left to capture, or somebody after all */
   'only-one': d => { if (act(() => h.made.alone(OWNER, d.id, d.n === 'yes'))) { toast(d.n === 'yes' ? 'You are the only one.' : 'The team looks for who comes next.'); toTop(); } },
   'add-beach': () => { openSteps(); plugIn(BEACH); },
@@ -1259,7 +1269,7 @@ const ACTIONS = {
     ui.asking = d.id;
     render();
     const [what, about, how] = d.id.split(':');
-    $({ close: 'close-ask', change: `change-${about}`, write: `w-${about}-title`, file: 'file-from', wish: `wish-${about}-how`, must: `must-${about}-${how}-how`, check: `check-${about}-holds`, count: tapOf(`count-${about}-same`), small: `small-${about}-name`, group: `group-${about}`, others: `others-${about}`, outside: how ? `out-${about}-name` : `b-ask-outside:${about}:hand` }[what] || 'b-never-mind')?.focus();
+    $({ close: 'close-ask', change: `change-${about}`, write: `w-${about}-title`, file: 'file-from', wish: `wish-${about}-how`, must: `must-${about}-${how}-how`, check: `check-${about}-holds`, count: tapOf(`count-${about}-same`), small: `small-${about}-name`, group: `group-${about}`, others: `others-${about}`, need: document.querySelector(`[id^="${d.id.replaceAll(':', '-')}-"]`)?.id, outside: how ? `out-${about}-name` : `b-ask-outside:${about}:hand` }[what] || 'b-never-mind')?.focus();
   },
   'never-mind': () => { ui.asking = ''; ui.odd = []; render(); },
   'send-back': d => {

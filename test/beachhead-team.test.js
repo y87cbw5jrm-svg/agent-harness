@@ -234,7 +234,9 @@ test('when the owner takes the step out nobody promises to look further, and eve
   await run(h, ask);
   assert.match(card(h), /Let the team look for others/);
   h.workflow.unplug(OWNER, BEACH);
-  assert.deepEqual(offer(h), { id: 'made-1', name: SQUARE }, 'the team still captures them');
+  const { need, ...them } = offer(h);
+  assert.deepEqual(them, { id: 'made-1', name: SQUARE }, 'the team still captures them');
+  assert.deepEqual(Object.keys(need), ['job', 'pain', 'gain'], 'and works from what they need');
   assert.doesNotMatch(card(h), /Let the team look for others/);
   assert.match(card(h), /The step that finds small groups isn’t in your workflow\. Plug it in again, and the team looks for others\. Plug it in/);
   assert.match(seen(besideBeach(h)), new RegExp(`^One group after the other Now ${SQUARE} Next ${NEXT} In the end The only one in dinner plans .*Plug it in$`));
@@ -244,7 +246,7 @@ test('when the owner takes the step out nobody promises to look further, and eve
   assert.equal(offer(h), null, 'and after that everybody can come');
   h.workflow.plug(OWNER, BEACH);
   assert.equal(wentText(h), `You captured “${SQUARE}”, completely. The team looks for who comes next.`);
-  assert.deepEqual(offer(h), { id: 'made-1', name: SQUARE });
+  assert.deepEqual(offer(h), { ...them, need });
 
   const none = await small();
   await run(none.h, none.ask);
@@ -265,7 +267,7 @@ test('at a pit stop the team holds the beachhead against the facts as well', asy
   h.made.asked(OWNER, 'made-1', { 0: did(18, 9, 3, 18, 6) });
   await run(h, ask);
   const p = last(ask, 'Hold the group the team captures now against the facts too');
-  assert.match(p, new RegExp(`The team captures one small group first: “${SQUARE}”, about 40 people \\(made-1\\)\\. They all need this: to know at three o’clock what is for dinner tonight\\. 9 of 18 did it, and 3 paid\\. 3 people pay\\. It earned €12 so far\\. There by now: they pay, and something is left\\. Still to come: they all need the same;`));
+  assert.match(p, new RegExp(`The team captures one small group first: “${SQUARE}”, about 40 people \\(made-1\\)\\. They all need this: to know at three o’clock what is for dinner tonight\\. What they want to get done: [^:]+\\(still a guess\\)\\. What bothers them most: [^:]+\\(still a guess\\)\\. What they hope for most: [^:]+\\(still a guess\\)\\. 9 of 18 did it, and 3 paid\\. 3 people pay\\. It earned €12 so far\\. There by now: they pay, and something is left\\. Still to come: they all need the same;`));
   assert.deepEqual(h.made.latest('pitstop').facts.beach.name, SQUARE);
   readable(h, 'a pit stop with a beachhead');
 });

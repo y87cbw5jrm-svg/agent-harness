@@ -336,6 +336,7 @@ export function methodText({ terms = false } = {}) {
     AIM,
     '', 'The nine parts. They have to fit each other: when you change one, look at the others again.',
     ...Object.entries(MODEL_GROUPS).flatMap(([g, name]) => [`${name}:`, ...BLOCKS.filter(b => b.group === g).map(b => `- ${b.id}, ${low(b.name)}${terms ? ` (${low(b.term)})` : ''}: ${b.ask}`)]),
+    '', `“${BLOCKS[0].name}” and “${BLOCKS[1].name}” are two sides that have to meet. On the one side what these people want to get done, what bothers them about it and what they hope for, in the order that matters to them. On the other side what takes that away or brings it. Answer the worst of it far better than anything they have now, and leave the rest alone. People who need something else, who are reached in another way or who pay for something else are another group.`,
     '', 'Where to start. Models from the same place look alike, so start somewhere else than the others:', ...named(STARTS),
     '', 'How it earns. Try two or three of these on the same business before you choose:', ...named(SHAPES),
     '', 'To get away from how everyone does it:', ...WHAT_IFS.map(x => `- ${x}`),

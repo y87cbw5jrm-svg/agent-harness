@@ -12,6 +12,7 @@ import { apartFields, besideApart, nameOf as tookApart, stepSubject, subjectLine
 import { appState, checkDraft, nextStep, todo, questionsAhead, NAMES, STAGE_STEP } from './agents.js';
 import { crew, face, icon, looks, me } from './art.js';
 import { askGroups, beachCard, beachFields, besideBeach, countForm, decidedView, groupsView } from './beachhead.js';
+import { askNow, needCard } from './needs.js';
 import { CLOSING, besideIt, docsCard, goOnRow, newsCard, readIt, testDocs } from './documents.js';
 import { html, raw, askForm, button, outward, tile, row, list, pill, fold, line, area, choice, tickbox } from './html.js';
 import { sameSubject, subjectName } from '../src/apart.js';
@@ -324,7 +325,7 @@ function askCard(h, ui, x) {
   const found = ui.asking === `asked:${m.id}` && ui.found, skip = ui.asking === `skip:${m.id}`;
   if (ui.asking === `write:${m.step}`) return html`<section class="card you"><h2>Change ${m.thing}</h2><p>${OWN.beach}</p>${writeForm(h, m.step)}</section>`;
   if (found) return html`<section class="card you"><h2>What people did</h2>${decidedView(h, sheet, found)}</section>`;
-  return html`<section class="card you"><h2>${v.title}</h2><p>${v.text}</p><h3>Who does this?</h3><p class="big">${yard.yes}.</p>
+  return html`<section class="card you"><h2>${v.title}</h2><p>${v.text}</p><h3>First: how does it go now?</h3>${askNow()}<h3>Then: who does this?</h3><p class="big">${yard.yes}.</p>
     ${skip ? html`<p><b>Start without asking?</b> The team then starts with “${sheet.beach.groups[0].name}”, because it thinks they hang lowest. Nobody asked them, so that is a guess.</p>${row(button('skip-made', 'Start with them', { id: m.id, kind: 'primary' }), button('never-mind', 'I’ll ask them first'))}`
       : [`change:${m.id}`, `drop:${m.id}`].includes(ui.asking) ? madeActions(ui, m, [])
         : html`${askGroups(ui, sheet)}
@@ -481,7 +482,9 @@ export function todayView(h, ui) {
       : html`<section class="card"><h2>Nothing waits for you</h2><p>The team has done what it can for now.</p></section>`);
   }
   const growth = growthViews(h).map(g => html`<section class="card"><h2>${g.title}</h2><p>${g.text}</p><p class="small mut">${g.next}</p></section>`);
-  return html`<div class="two today"><div class="main">${first}${cards}</div><div class="side">${newsCard(h, waits)}${beachCard(h, ui)}${restsCard(h, ui)}${growth}${storyView(h, ui)}</div></div>`;
+  /* On a wide screen what people need stands next to what they get for it, and that takes the wide column. */
+  const needs = needCard(h, ui);
+  return html`<div class="two today"><div class="main">${first}${cards}${ui.phone ? '' : needs}</div><div class="side">${newsCard(h, waits)}${beachCard(h, ui)}${ui.phone ? needs : ''}${restsCard(h, ui)}${growth}${storyView(h, ui)}</div></div>`;
 }
 
 /* ---------- tests ---------- */
@@ -675,7 +678,7 @@ function madeFold(h, ui, id) {
     dropped: again, replaced: [copy], failed: [copy],
   }[m.status] || [];
   return html`<div id="at-${id}">${fold(ui, id, title, ui.asking === `write:${m.step}:${id}` ? writeForm(h, m.step, id) : html`${m.stop ? pastStop(h, ui, m) : partsOf(h, ui, m, askWorth(h, ui, m))}${servesText(m)}
-    ${m.note ? html`<p>You asked for a change: “${m.note}”</p>` : ''}${m.stale ? html`<p>Your plan has changed since. Ask for a change if this no longer fits it.</p>` : ''}${m.outgrown ? html`<p>${m.outgrown === 'group' ? 'The team captures another small group now, so it makes this again.' : 'The business model has changed since, so the team makes this again.'}</p>` : ''}
+    ${m.note ? html`<p>You asked for a change: “${m.note}”</p>` : ''}${m.stale ? html`<p>Your plan has changed since. Ask for a change if this no longer fits it.</p>` : ''}${m.outgrown ? html`<p>${{ group: 'The team captures another small group now, so it makes this again.', need: 'These people turned out to need something else, so the team makes this again.', model: 'The business model has changed since, so the team makes this again.' }[m.outgrown]}</p>` : ''}
     ${actions.length ? madeActions(ui, m, actions) : ''}${m.meeting ? html`<p>${button('see', 'How the team decided on it', { tab: 'team', id: m.meeting, n: id, kind: 'link' })}</p>` : ''}`, { cls: 'card' })}</div>`;
 }
 

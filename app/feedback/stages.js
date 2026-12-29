@@ -27,6 +27,7 @@ export const STAGES = [
   stage('model', 'make', 'model', 'The business model', 'Do you understand how the business earns, and what is still a guess?', 'views.js: todayView · model.js: modelView', { point: 'model' }),
   stage('groups', 'make', 'beachhead', 'Lowest hanging fruit', 'Do you see what everybody in a group needs, and would you go and ask them?', 'views.js: todayView · beachhead.js: groupsView, branch', { point: 'groups' }),
   stage('asking', 'make', 'people', 'Asking a few people', 'Is it clear what to say to people, and what to fill in afterwards?', 'views.js: askCard · beachhead.js: askGroups, decidedView', { point: 'asking' }),
+  stage('needs', 'make', 'wishes', 'What they need', 'Do you see what these people need, what you give them for it, and what you still have to ask?', 'needs.js: needCard, needSides, foundForm', { point: 'landed' }),
   stage('guest', 'make', 'pass', 'An outside agent', 'Is it easy to pass on a question to an agent in another app?', 'views.js: todayView · agents.js: questionFor', { point: 'guest' }),
   stage('made', 'make', 'offer', 'What the team made', 'Can you judge what the team made here, and say what should be different?', 'views.js: todayView', { point: 'made' }),
   stage('source', 'test', 'file', 'How numbers come in', 'Is it clear why the team needs numbers, and which way fits you?', 'views.js: todayView · numbers.js: typeIn', { point: 'sources' }),
@@ -64,15 +65,17 @@ const WAITS = {
   stuck: 'trouble', blocked: 'trouble', stopped: 'trouble', paused: 'trouble',
 };
 
-/* What happened last, when that is what the first tab is about: a group is captured, or nobody is left. */
-const NEWS = { 'made.won': 'won', 'made.alone': 'only' };
+/* What happened last, when that is what the first tab is about: the owner found out what the people in the first group
+   need, a group is captured, or nobody is left. A group that comes first from now on is about what they need too. */
+const NEWS = { 'made.needs': 'needs', 'made.won': 'won', 'made.alone': 'only' };
+const newsOf = (h, last) => (last && last.type === 'made.used' && h.made.get(last.subject).beach ? 'needs' : last && NEWS[last.type]);
 
 /** The first tab: the stage of what is on top there. */
 function todayStage(h, ui) {
   if (ui.busy && ui.busy.kind === 'run') return 'working';
   const waits = forOwner(h), x = waits.find(w => w.asks) || waits[0], next = nextStep(h).kind;
   if (!waits.some(w => w.asks)) {
-    const [last] = h.store.events({ limit: 1 }), news = last && NEWS[last.type];
+    const [last] = h.store.events({ limit: 1 }), news = newsOf(h, last);
     if (news) return news;
     if (growthViews(h).length) return 'growth';
   }

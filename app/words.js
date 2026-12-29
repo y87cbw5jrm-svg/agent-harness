@@ -823,7 +823,7 @@ export function todoView(h, x) {
     }
     case 'pitstop': return { title: `The team advises you to ${ADVICE[h.made.get(x.id).review.advice]}`, text: 'At this pit stop they held everything against your plan. You decide what happens.', points: [] };
     case 'try': return { title: `Try ${quoted(h.made.get(x.id).title)} once`, text: 'What you measure decides: the team builds on it, or drops it and looks for another.', points: [] };
-    case 'ask': { const { measure, groups } = h.made.get(x.id).beach; return { title: 'Ask a few people', text: `Ask ${num(measure.ask)} people${groups.length > 1 ? ' in every group' : ''} for the same small step, and write down how many did it. What they do decides which group comes first, and what they say about it doesn’t count.`, points: [] }; }
+    case 'ask': { const { measure, groups } = h.made.get(x.id).beach; return { title: 'Ask a few people', text: `Ask ${num(measure.ask)} people${groups.length > 1 ? ' in every group' : ''} for the same small step, and write down how many did it. What they do decides which group comes first, and what they say they would do doesn’t count.`, points: [] }; }
     case 'count': return { title: 'What do you see them do now?', text: `“${h.made.beachNow().group.name}” comes first, and you are the one who sees what they do. Fill it in once a week. Then you know what to work on now, and when this group is yours, completely.`, points: [] };
     case 'done': return { title: 'Every step is done', text: 'Plug in another step, or let one come back every week, and the team goes on.', points: [] };
     case 'after': return {
@@ -1050,6 +1050,14 @@ const EVENTS = {
   'made.missed': (h, e) => ({ text: 'No group hangs low enough', detail: h.workflow.has('beachhead') ? 'The team looks for other people, with what you found out.' : '', tone: 'bad', to: ['team', e.subject] }),
   'made.won': (h, e) => ({ text: `You captured ${quoted(e.data.group)}`, detail: e.data.by === OWNER ? 'You said so yourself.' : e.data.seen ? 'Everybody there who needs this comes to you.' : 'Enough of them pay, and it earns money.', tone: 'good', to: ['team', e.subject] }),
   'made.narrowed': (h, e) => ({ text: e.data.group === e.data.was ? `You wrote down what ${quoted(e.data.group)} all need` : `You made your beachhead smaller: ${quoted(e.data.group)}`, detail: e.data.same ? `They all need this: ${stop(low(e.data.same))}` : '', to: ['team', e.subject] }),
+  'made.needs': (h, e) => {
+    const { group, side, what, known, was, said, first } = e.data, whom = quoted(group), it = { job: `what ${whom} want to get done`, pains: `what bothers ${whom}`, gains: `what ${whom} hope for` }[side];
+    return {
+      text: known === 'wrong' ? `You found out that this isn’t so for ${whom}` : known === 'guess' ? `It is a guess again ${it}` : was ? `${whom} need something else than the team thought` : `You found out ${it}${first && side !== 'job' ? ' most' : ''}`,
+      detail: `${stop(quoted(bare(what)))}${was ? ` And not ${stop(quoted(bare(was)))}` : ''}${said ? ` ${known === 'seen' ? 'You saw it' : 'They said'}: ${stop(quoted(bare(said)))}` : ''}`,
+      tone: known === 'wrong' || was ? 'bad' : known === 'guess' ? '' : 'good', to: ['team', e.subject],
+    };
+  },
   'made.alone': (h, e) => ({ text: `You are the only one${e.data.only ? ` in ${low(e.data.only)}` : ''}`, detail: 'Nobody is left who needs this and goes somewhere else.', tone: 'good', to: ['team', e.subject] }),
   'made.next': (h, e) => ({ text: 'There is somebody next after all', detail: 'The team looks for them.', to: ['team', e.subject] }),
   'made.skipped': (h, e) => (h.made.get(e.subject).beach ? null : { text: `You went on with ${quoted(h.made.get(e.subject).title)} without trying it`, to: ['team', e.subject] }),
