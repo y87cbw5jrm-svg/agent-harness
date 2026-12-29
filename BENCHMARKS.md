@@ -1,8 +1,8 @@
 # Benchmarks
 
 These benchmarks measure the harness's own rules: when an A/B test declares a winner or stops, who earns
-autonomy, and when organic growth is flagged and funded. Simulated customers, forecasters and channels go
-through the harness's own code. No AI model is involved, so nothing here says how well a model uses the
+autonomy, when organic growth is flagged and funded, and what trying several versions at once brings when
+little can be lost. Simulated customers, forecasters and channels go through the harness's own code. No AI model is involved, so nothing here says how well a model uses the
 harness.
 
 Every piece of the agents' work is decided by the team in a meeting (see the README). Each benchmark has
@@ -15,10 +15,11 @@ gold standard. These simulations show that the rules do what they promise. The b
 a real business's profit.
 
 ```sh
-npm run bench     # all three, about six minutes
+npm run bench     # all four, about seven minutes
 node bench/ab.js 1000 [case ids] [guardrail settings as JSON] [--json]
 node bench/autonomy.js 2000 [policy settings as JSON]
 node bench/growth.js 1000 [case ids] [growth settings as JSON] [--json]
+node bench/tries.js 4000 [case ids, or begin] [--json]
 ```
 
 The random seed is fixed, so the numbers below come out the same on every run. Each case draws its own
@@ -346,6 +347,79 @@ z of 3.5 gives about as few false flags in swinging channels, but catches 30% ri
 46% of channels, against 69% with the rule chosen. Estimating the swing from up to 26 weeks of history
 helped less than the log scale.
 
+## When to try: `bench/tries.js`
+
+When little can be lost, the harness doesn't wait until it is sure (see [What can be lost](README.md#what-can-be-lost)). It
+lets several versions run side by side, and the one that does clearly better than what you use now goes once more, with
+other people. This benchmark holds that against one full test at a time, over a year in 4,000 made-up shops per case. The
+rules come straight from the harness's code. The meetings, the imports and the guardrails around them are left out. The
+setup:
+
+- Four in a hundred visitors buy at the start. Six in ten new versions hardly change that (7% up or down at most), a
+  quarter makes it 7% to 30% worse, and the rest makes it 7% to 30% better.
+- Now and then a version is a *hit*, which brings two to four times as many buyers. Nobody knows beforehand how often that
+  happens, so there are three cases: never, one version in a hundred, and three. More than 30 in a hundred visitors never
+  buy, so ×7.50 is the most there is.
+- **One full test at a time**: one new version for 28 days, kept when it is better at the 5% level. The harness wouldn't
+  start most of these tests in the smallest shops, because they can't show the change they look for in time. Here they run.
+- **The harness, with little to lose**: three new versions next to the one in use for 14 days. The best one goes once more
+  for 14 days when at least three people bought and it did half as well again, or was better at the 5% level. It stays when
+  it does better again.
+- **The same, but nothing goes twice**: the best one stays at once.
+
+How many times as many people buy after a year, in the middle shop and on average in brackets, and how many shops sell less
+than at the start:
+
+| Visitors a day | One full test at a time | Worse off | The harness, with little to lose | Worse off | Nothing goes twice | Worse off |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 10, never a hit | ×1.00 (×1.01) | 7.2% | ×1.05 (×1.11) | 29.6% | ×1.04 (×1.16) | 43.7% |
+| 10, one hit in a hundred | ×1.00 (×1.21) | 7.0% | ×1.19 (×2.00) | 21.6% | ×1.48 (×2.55) | 28.4% |
+| 10, three hits in a hundred | ×1.00 (×1.65) | 6.2% | ×3.42 (×3.85) | 10.3% | ×5.60 (×4.86) | 10.4% |
+| 40, never a hit | ×1.00 (×1.04) | 5.5% | ×1.19 (×1.25) | 17.7% | ×1.30 (×1.40) | 26.5% |
+| 40, one hit in a hundred | ×1.00 (×1.34) | 4.3% | ×1.49 (×2.50) | 10.3% | ×2.45 (×3.31) | 12.5% |
+| 40, three hits in a hundred | ×1.01 (×1.99) | 3.6% | ×4.85 (×4.75) | 4.2% | ×7.23 (×5.80) | 3.5% |
+| 200, never a hit | ×1.04 (×1.15) | 1.9% | ×1.27 (×1.33) | 3.9% | ×1.36 (×1.46) | 5.9% |
+| 200, one hit in a hundred | ×1.09 (×1.47) | 1.7% | ×2.09 (×3.22) | 1.8% | ×3.02 (×3.79) | 2.3% |
+| 200, three hits in a hundred | ×1.25 (×2.17) | 1.2% | ×7.47 (×5.74) | 0.4% | ×7.50 (×6.34) | 0.4% |
+| 1,000, never a hit | ×1.29 (×1.39) | 0.1% | ×2.08 (×2.27) | 0.1% | ×2.74 (×3.25) | 0.1% |
+| 1,000, one hit in a hundred | ×1.37 (×1.77) | 0.1% | ×3.41 (×4.18) | 0.0% | ×6.55 (×5.33) | 0.0% |
+| 1,000, three hits in a hundred | ×1.54 (×2.46) | 0.1% | ×7.50 (×6.31) | 0.0% | ×7.50 (×6.98) | 0.0% |
+
+What this shows:
+
+1. **Trying brings more**, the more so when hits exist, and also when they don't. With 40 visitors a day and one hit in a
+   hundred, the middle shop sells half as much again after a year, and with full tests it sells the same. A full test only
+   sees a very big difference in a shop that small, and it looks at 13 versions in a year. The other way looks at up to 78.
+2. **The price is mistakes, and small shops pay it.** With 10 visitors a day and never a hit, 30% of the shops end worse
+   off, against 7% with full tests. With 200 visitors a day that is 4% against 2%, and with 1,000 it hardly happens. Three
+   buyers instead of two can easily be luck. So this is only for what you can miss and undo, and that is why the harness
+   asks for that first.
+3. **Going once more takes out part of the luck.** Without it, 44% of the smallest shops end worse off instead of 30%. Of
+   the versions that stay there, 37% are really worse, against 31%, and with 200 visitors a day 15% against 8%.
+4. **It also costs speed.** Without the second time the middle shop ends higher in nearly every case, because the weeks go
+   to new versions. The harness still does it. A version that stays is what the next steps build on and what your customers
+   get used to, and these shops don't count what it costs to take that back.
+
+And when nothing is in use yet? Then there is nothing to be better than, and the team needs one to go on with. Three
+versions are shown to a few people each, and the best two go once more. How many people really go for a version is drawn at
+random: one in eight on average, and now and then many more. This is that share for the version that the team ends up with,
+over 200,000 beginnings:
+
+| People for each version | Picked after the first time | Picked on the second time only | Both times together, as the harness does | The best of the three | None to go on with |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 10 | 23.5% | 24.2% | 24.4% | 25.7% | 27.4% |
+| 25 | 21.6% | 21.9% | 22.1% | 22.9% | 5.1% |
+| 60 | 21.6% | 21.7% | 21.8% | 22.2% | 0.6% |
+
+With ten people for each, both times together bring the team four tenths of the way from its first pick to the best one there
+is. In 27% of the beginnings too few people did it to go on with any, and then the team makes new ones.
+
+Why the hits matter this much was worked out by Azevedo, Deng, Montiel Olea, Rao and Weyl, in
+[A/B Testing with Fat Tails](https://www.journals.uchicago.edu/doi/10.1086/710607) (Journal of Political Economy 128(12),
+2020), with the tests of a large search engine: when a few ideas bring most of the gain, many small tests beat a few big
+ones, and otherwise it is the other way around. That a mistake has to be small, and that a hit needn't be foreseen, is what
+Nassim Nicholas Taleb writes in *Antifragile*.
+
 ## What these benchmarks don't cover
 
 - **AI agents.** The customers and forecasters here follow fixed rules. Whether a model forecasts well,
@@ -359,7 +433,10 @@ helped less than the log scale.
 - **Profit beyond the first payment.** A test compares the money its customers brought in by the
   decision. Renewals, lifetime value and costs that aren't per customer (ads, tools) are in the
   business's profit, not in a test's.
-- **Tests with more than two versions**, other metrics than rates, and guardrails other than refunds.
+- **What trying costs.** `bench/tries.js` counts buyers. What a version costs to make, your hours, and customers who leave
+  because the page keeps changing aren't in it.
+- **Tests with more than two versions, all the way through the harness**, other metrics than rates, and
+  guardrails other than refunds.
 - **Real channels.** The simulated weeks swing at random around a steady level. Real channels have
   seasons, holidays and slow drifts, which the harness will flag as growth; the research is where the
   team should catch that. Attribution is perfect here: every payment carries the right channel.

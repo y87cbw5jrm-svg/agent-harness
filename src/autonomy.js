@@ -7,6 +7,7 @@
    agent's own record is kept too, for the agent and the owner to see; it doesn't gate anything. */
 import { need, OWNER, SYSTEM, TEAM, dayOf, clean, list, sentence } from './util.js';
 import { normInv } from './stats.js';
+import { reasonsOf } from './stakes.js';
 
 export const DEFAULT_POLICY = {
   levels: [
@@ -152,13 +153,17 @@ export class Autonomy {
   }
 
   /** The business budget, if the PvE sets one: a binding item with metric daily_spend. */
-  budget() {
+  budget() { return this.limit('daily_spend'); }
+
+  /** The strictest limit with this name in any PvE, { limit, ref }, or null: a requirement or a constraint like
+      "daily_spend <= 100", or "to_lose <= 200" for what the owner can miss in all (stakes.js). */
+  limit(name) {
     let limit = null, ref = null;
     for (const doc of this.h.pve.all()) {
       for (const section of ['requirements', 'constraints']) {
         for (const item of doc[section]) {
           const m = item.metric;
-          if (m && m.name === 'daily_spend' && !m.per && (m.op === '<=' || m.op === '<') && (limit === null || m.value < limit)) {
+          if (m && m.name === name && !m.per && (m.op === '<=' || m.op === '<') && (limit === null || m.value < limit)) {
             limit = m.value; ref = `${doc.id}:${item.id}`;
           }
         }
@@ -195,12 +200,14 @@ export class Autonomy {
     return { blocks, reasons };
   }
 
-  /** Launch gate: rule approvals, the team's level and spending. */
-  gateLaunch(actor, { dailySpend = 0, ruleApprovals = [] } = {}) {
+  /** Launch gate: rule approvals, the team's level and spending. small: what can be lost with it is small, and the
+      owner said yes to that beforehand with what they can miss in all, so the team's level doesn't matter. */
+  gateLaunch(actor, { dailySpend = 0, ruleApprovals = [], small = false } = {}) {
     const spend = this.gateSpend(actor, dailySpend);
     if (actor === OWNER) return { blocks: spend.blocks, reasons: [] };
     const reasons = ruleApprovals.map(a => a.message);
     if (this.h.stopped()) spend.blocks.push('The owner has stopped all launches.');
+    if (small) return { blocks: spend.blocks, reasons };
     const l = this.team();
     const min = this.h.policy().launchLevel;
     if (l.level < min) reasons.push(`At level ${l.level} (${l.name}) launches wait for the owner. From level ${min} the team can launch alone.`);
@@ -217,7 +224,9 @@ export class Spend {
   /** The owner spends directly, within the budget. An agent's request is its draft in the team's meeting
       on spending (from a growth's fund, the meeting on that fund): the team's pick goes ahead if the team
       gives it at least even odds of earning back more than it costs, and then the usual checks decide:
-      granted within the team's limit, otherwise sent to the owner. */
+      granted within the team's limit, otherwise sent to the owner. When the owner said what they can miss in all, what
+      is at stake decides instead (stakes.js): small amounts are granted side by side, and what comes in judges them;
+      the owner decides on the rest. */
   request(actor, input = {}) {
     this.h.requireActor(actor);
     if (actor !== OWNER) {
@@ -259,6 +268,13 @@ export class Spend {
     return { amount, purpose, serves: refs, ...(growth ? { growth } : {}) };
   }
 
+  /** What is at stake in spending, by what the harness knows itself: at least the amount. Money from a growth's fund is
+      what that growth earned, so the fund is the limit of it (stakes.js). */
+  stakes(growth, d) {
+    const g = growth ? this.h.growth.get(growth) : null;
+    return { ...(d ? { money: d.amount } : {}), ...(g ? { fund: g.status === 'funded' ? this.h.growth.left(g) : 0 } : {}) };
+  }
+
   get(id) {
     const s = this.h.store.get('spend', id);
     need(s, `There is no spending request "${id}".`, 'not_found');
@@ -266,27 +282,29 @@ export class Spend {
   }
 
   /** What the team's meeting on spending decides. */
-  forMeeting(growth) {
-    const cur = this.h.policy().currency;
+  forMeeting(growth, stakes = false) {
+    const cur = this.h.policy().currency, tried = this.h.tries.lessons({ step: '', last: 3 });
+    const before = `${tried.length ? ` What was tried before, newest first: ${tried.join(' ')}` : ''}${stakes ? ' Small amounts are spent side by side, one for each idea, and what comes in decides which one gets more.' : ''}`;
     if (growth) {
       const g = this.h.growth.get(growth);
-      return { question: `What should the team spend from ${g.id}'s fund today?`, context: `${g.id}: organic growth on ${g.channel}. Left today: ${g.status === 'funded' ? `${this.h.growth.left(g)} ${cur}` : 'nothing'}.` };
+      return { question: `What should the team spend from ${g.id}'s fund today?`, context: `${g.id}: organic growth on ${g.channel}. Left today: ${g.status === 'funded' ? `${this.h.growth.left(g)} ${cur}` : 'nothing'}.${before}` };
     }
     const budget = this.h.autonomy.budget();
     return {
       question: 'What should the team spend money on today?',
-      context: `${budget ? `The business budget is ${budget.limit} ${cur} a day (${budget.ref}); ` : ''}${this.h.autonomy.committed()} ${cur} is committed today.`,
+      context: `${budget ? `The business budget is ${budget.limit} ${cur} a day (${budget.ref}); ` : ''}${this.h.autonomy.committed()} ${cur} is committed today.${before}`,
     };
   }
 
   /** The team's meeting picked this spending and gives it at least even odds of earning back more than it
       costs: the usual checks decide, today. Granted within the team's limit, sent to the owner above it,
-      refused when the budget, a fund or the stop button stops it. */
-  adopt(d, round) {
+      refused when the budget, a fund or the stop button stops it. why: what makes its stakes high, and then it always
+      goes to the owner. tried: the try it is a part of, and then its stakes are small, so no level has to allow it. */
+  adopt(d, round, { why = null, tried = null } = {}) {
     const cur = this.h.policy().currency;
     const id = `spend-${this.h.store.next('spend')}`;
     const at = this.h.now();
-    const record = { id, by: TEAM, ...d, meeting: round.id, day: dayOf(at), createdAt: at };
+    const record = { id, by: TEAM, ...d, meeting: round.id, ...(tried ? { tried } : {}), ...(why ? { why } : {}), day: dayOf(at), createdAt: at };
     const blocks = [];
     if (d.growth) {
       const g = this.h.growth.get(d.growth);
@@ -300,13 +318,14 @@ export class Spend {
       this.h.log(SYSTEM, 'spend.blocked', id, { amount: d.amount, blocks });
       return { kind: 'spend', id, note: `Refused: ${blocks.join(' ')}` };
     }
-    if (gate.reasons.length) {
+    const reasons = why ? reasonsOf(d.stakes, why, cur) : tried ? [] : gate.reasons;
+    if (reasons.length) {
       const approval = this.h.approvals.request(TEAM, {
-        type: 'spend', subject: id, reasons: gate.reasons,
+        type: 'spend', subject: id, reasons,
         summary: `Spend ${d.amount} ${cur} for one day${d.growth ? `, from ${d.growth}'s fund` : ''}: ${sentence(d.purpose)} The team's meeting (${round.id}) picked it.`,
       });
       this.h.store.insert('spend', id, { ...record, status: 'pending', approval: approval.id }, at);
-      return { kind: 'spend', id, waiting: approval.id, note: `Sent to the owner: ${gate.reasons.join(' ')}` };
+      return { kind: 'spend', id, waiting: approval.id, note: `Sent to the owner: ${reasons.join(' ')}` };
     }
     this.h.store.insert('spend', id, { ...record, status: 'granted', decidedAt: at }, at);
     this.h.log(TEAM, 'spend.granted', id, { amount: d.amount, purpose: d.purpose, ...(d.growth ? { growth: d.growth } : {}) });

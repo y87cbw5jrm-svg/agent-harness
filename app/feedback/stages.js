@@ -22,22 +22,23 @@ export const STAGES = [
   stage('steps', 'plan', 'steps', 'The steps', 'Do you see how the steps work together, and how you change them?', 'views.js: editorView', { point: 'agreed', open: 'steps' }),
   stage('working', 'make', 'team', 'The team at work', 'Do you see what the team is doing, and how long it takes?', 'views.js: todayView, flowStrip · agents.js: run', { point: 'agreed', open: 'work' }),
   stage('taken', 'make', 'apart', 'What they took apart', 'Is it clear what your own business learns from this one?', 'views.js: todayView · apart.js: takenView', { point: 'taken' }),
-  stage('free', 'make', 'leverage', 'The idea at no cost', 'Would you say yes to this? What should it tell you first?', 'views.js: todayView · map.js: sheetCard', { point: 'free' }),
-  stage('try', 'make', 'eye', 'Trying it once', 'Do you know what to do and what to measure?', 'views.js: todayView · map.js: sheetCard', { point: 'trying' }),
+  stage('try', 'make', 'eye', 'Trying it yourself', 'Do you know what to do with each idea, and what to measure?', 'stakes.js: sideCard · map.js: sheetCard', { point: 'trying' }),
   stage('model', 'make', 'model', 'The business model', 'Do you understand how the business earns, and what is still a guess?', 'views.js: todayView · model.js: modelView', { point: 'model' }),
   stage('groups', 'make', 'beachhead', 'Lowest hanging fruit', 'Do you see what everybody in a group needs, and would you go and ask them?', 'views.js: todayView · beachhead.js: groupsView, branch', { point: 'groups' }),
   stage('asking', 'make', 'people', 'Asking a few people', 'Is it clear what to say to people, and what to fill in afterwards?', 'views.js: askCard · beachhead.js: askGroups, decidedView', { point: 'asking' }),
   stage('needs', 'make', 'wishes', 'What they need', 'Do you see what these people need, what you give them for it, and what you still have to ask?', 'needs.js: needCard, needSides, foundForm', { point: 'landed' }),
   stage('guest', 'make', 'pass', 'An outside agent', 'Is it easy to pass on a question to an agent in another app?', 'views.js: todayView · agents.js: questionFor', { point: 'guest' }),
-  stage('made', 'make', 'offer', 'What the team made', 'Can you judge what the team made here, and say what should be different?', 'views.js: todayView', { point: 'made' }),
+  stage('side', 'make', 'offer', 'Real people decide', 'Do you know what to do with each version? Do you see why one of them is held back?', 'stakes.js: sideCard, readSide', { point: 'side' }),
+  stage('again', 'make', 'again', 'Once more', 'Is it clear why the best ones go once more, and who to show them to?', 'stakes.js: sideCard, wouldDecide', { point: 'again' }),
+  stage('made', 'make', 'own', 'You decide', 'Do you see what can go wrong here, and do you know enough to decide?', 'views.js: todayView · stakes.js: stakeBlock', { point: 'made' }),
   stage('source', 'test', 'file', 'How numbers come in', 'Is it clear why the team needs numbers, and which way fits you?', 'views.js: todayView · numbers.js: typeIn', { point: 'sources' }),
-  stage('approve', 'test', 'yes', 'Your yes to a test', 'Do you know enough here to say yes or no?', 'views.js: todayView · words.js: testView', { point: 'yes' }),
+  stage('approve', 'test', 'yes', 'Your yes to a test', 'Do you know what has to be ready first, and enough to say yes or no?', 'views.js: todayView · words.js: testView', { point: 'yes' }),
   stage('running', 'test', 'people', 'The running test', 'Do you see how the test goes, and what you have to do?', 'views.js: todayView, flowStrip', { point: 'running' }),
   stage('numbers', 'test', 'numbers', 'The numbers', 'Would you fill this in every day? What makes it easier?', 'views.js: numbersView · numbers.js: dayForm', { point: 'running', tab: 'numbers' }),
   stage('tests', 'test', 'tests', 'All the tests', 'Can you follow what is tested, and why?', 'views.js: testsView', { point: 'running', tab: 'tests' }),
   stage('result', 'test', 'win', 'The result', 'Do you believe this result, and do you know what to do with it?', 'views.js: todayView · words.js: todoView', { point: 'result' }),
   stage('pitstop', 'test', 'pitstop', 'The pit stop', 'Do you have what you need to go on, change the plan or stop?', 'views.js: todayView', { point: 'pitstop' }),
-  stage('plan', 'after', 'plan', 'The plan, later on', 'Do you see what is settled by now, and what is still a guess?', 'views.js: planTab, planBody · words.js: planView', { point: 'after', tab: 'plan' }),
+  stage('plan', 'after', 'plan', 'The plan, later on', 'Do you see what is settled by now, what is still a guess, and how much you can still lose?', 'views.js: planTab, planBody · words.js: planView · stakes.js: missCard', { point: 'after', tab: 'plan' }),
   stage('beach', 'after', 'flag', 'Your beachhead', 'Is this easy to fill in every week, and do you see what comes first in this group now?', 'views.js: countCard · beachhead.js: beachCard, countForm, courseView', { point: 'counting' }),
   stage('growth', 'after', 'grow', 'Growth', 'Do you see where it grows, and what the team does with that?', 'words.js: growthViews · views.js: todayView', { point: 'growth' }),
   stage('won', 'after', 'check', 'A captured group', 'Do you agree that this group is yours by now, completely? What would you want to see first?', 'beachhead.js: beachCard, ringsPicture', { point: 'captured' }),
@@ -50,6 +51,7 @@ export const STAGES = [
 
 /* What a business of your own can also show. The example doesn't stop there. */
 export const OTHERS = [
+  stage('free', 'other', 'leverage', 'The idea at no cost', 'Would you say yes to this? What should it tell you first?', 'views.js: todayView · map.js: sheetCard'),
   stage('go', 'other', 'play', 'The team can go on', 'Is it clear what the team does when you tap?', 'views.js: todayView'),
   stage('task', 'other', 'build', 'Work for you', 'Is it clear what you have to do, and when it is done?', 'views.js: todayView'),
   stage('trouble', 'other', 'risk', 'Something is in the way', 'Do you understand what went wrong, and what you can do?', 'views.js: todayView · words.js: todoView'),
@@ -61,7 +63,7 @@ export const stageBy = id => ALL.find(s => s.id === id) || null;
 
 /* What waits for the owner on the first tab, and the stage that is. */
 const WAITS = {
-  outside: 'guest', try: 'try', data: 'source', approval: 'approve', running: 'running', after: 'result', pitstop: 'pitstop', task: 'task', ask: 'asking', count: 'beach',
+  outside: 'guest', try: 'try', again: 'again', data: 'source', approval: 'approve', running: 'running', after: 'result', pitstop: 'pitstop', task: 'task', ask: 'asking', count: 'beach',
   stuck: 'trouble', blocked: 'trouble', stopped: 'trouble', paused: 'trouble',
 };
 
@@ -81,6 +83,7 @@ function todayStage(h, ui) {
   }
   if (next !== 'wait' && !(x && x.asks)) return 'go';
   if (!x) return 'rest';
+  if (x.kind === 'side') { const t = h.tries.get(x.id); return t.how === 'measure' ? 'try' : t.go.again ? 'again' : 'side'; }
   if (x.kind !== 'made') return WAITS[x.kind] || 'rest';
   const m = h.made.get(x.id);
   return m.apart ? 'taken' : m.model ? 'model' : m.beach ? (h.made.rings().some(r => r.state === 'won') ? 'next' : 'groups') : m.sheet ? 'free' : 'made';

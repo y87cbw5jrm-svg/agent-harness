@@ -302,7 +302,8 @@ export function savesText(s, currency, { you = false } = {}) {
 /** What the costs on a sheet are called. Until the idea is tried, nobody has to think about them. */
 export const laterText = trial => (!trial ? 'What it may cost later, only if it holds' : trial.skipped || trial.held ? 'What it may cost later' : 'What it would have cost later');
 
-/** What two measurements say, held against what was agreed before the test. */
+/** What two measurements say, held against what was agreed before the test. far: how far it went, compared with what was
+    agreed, so that ideas with different measures can be laid side by side. */
 export function judge(measure, before, after) {
   for (const [name, x] of [['before', before], ['after', after]]) need(typeof x === 'number' && Number.isFinite(x) && x >= 0, `Fill in what you measured ${name} the change: a number, 0 or more.`);
   const up = measure.better === 'more';
@@ -313,7 +314,7 @@ export function judge(measure, before, after) {
   const held = size >= measure.least - 1e-9;
   const change = !moved ? 'no difference' : size === Infinity ? 'something where there was nothing'
     : `${count(Math.abs(Math.round(size * 10) / 10))}${measure.percent ? '%' : ''} ${(moved > 0) === up ? 'more' : 'less'}`;
-  return { held, text: `From ${count(before)} to ${count(after)}: ${change}. ${held ? 'It holds' : 'It doesn’t hold'}, because it had to go ${ruleText(measure)}.` };
+  return { held, far: size / measure.least, text: `From ${count(before)} to ${count(after)}: ${change}. ${held ? 'It holds' : 'It doesn’t hold'}, because it had to go ${ruleText(measure)}.` };
 }
 
 /** What a sheet says beside its text, a line for each thing: [what, text]. you: the owner reads it. */

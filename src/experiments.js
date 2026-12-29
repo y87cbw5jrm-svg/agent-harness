@@ -13,8 +13,14 @@
    When it takes days before it is clear what someone does, like paying after a free trial, the design
    says how many (wait). Each person then counts only once those days are over, on that day, and the test
    runs that much longer. Counted on the day they start, the newest people would look like people who
-   don't pay, in every version, and a real difference would disappear. */
-import { need, clean, list, OWNER, SYSTEM, TEAM, percent, points, plural, perUnit, hashFraction } from './util.js';
+   don't pay, in every version, and a real difference would disappear.
+
+   With little to lose, a test needn't be sure before it may start (stakes.js). Then the new versions of several agents run
+   side by side in one test, next to what runs now, for two weeks at most, however few people that are. The one that does
+   clearly better goes once more with other people, only next to what runs now: a good week can be luck, and luck seldom
+   comes twice. The limits, profit and hidden numbers count there just as much. Most of these versions may fail, because each
+   costs little. BENCHMARKS.md measures what this way brings, and what it costs, next to one full test at a time. */
+import { need, clean, list, OWNER, SYSTEM, TEAM, percent, points, plural, perUnit, hashFraction, sentence } from './util.js';
 import { sampleSize, minDetectable, twoProportion, wilson, normInv, normCdf } from './stats.js';
 import { isRate, meets, formatMetric, parseMetric, REF } from './pve.js';
 import { checkLaunch } from './rules.js';
@@ -22,6 +28,8 @@ import { parseUse } from './ui.js';
 import { subjectName } from './apart.js';
 import { aimText, progressOf } from './beachhead.js';
 import { STAGES } from './meeting.js';
+import { AT_ONCE, CLEAR, FEW, clearly } from './tries.js';
+import { SOON, careful, cash, reasonsOf } from './stakes.js';
 
 const IDS = ['A', 'B', 'C', 'D'];
 /* Guardrail settings. bench/ab.js measures what they do: see BENCHMARKS.md.
@@ -34,17 +42,22 @@ const IDS = ['A', 'B', 'C', 'D'];
                   is barred from winning. At 0.5, any measured shortfall bars it: a win on a funnel metric
                   that brought in less money isn't progress.
    graceDays      days a test may run past its planned days (or maxDays, if longer) while late data comes
-                  in, before it ends undecided */
-export const GUARDRAIL = { min: 50, breach: 0.99, controlWithin: 0.9, worse: 0.99, profit: 0.5, graceDays: 2 };
+                  in, before it ends undecided
+   lateDays       days more that a quick test waits for the numbers of its last days: only its days end it, so it needs
+                  the numbers of all of them, and with little to lose there is no hurry */
+export const GUARDRAIL = { min: 50, breach: 0.99, controlWithin: 0.9, worse: 0.99, profit: 0.5, graceDays: 2, lateDays: 14 };
 /** An experiment in one of these states has ended. */
 export const ENDED = ['concluded', 'undecided', 'stopped'];
 /** How long a test takes, in words. */
 export const daysText = d => `about ${plural(d.days, 'day')}${d.wait ? ` and a wait of ${d.wait}: people count ${plural(d.wait, 'day')} after they start` : ''}`;
 const DAY = 86400000;
+const NO_MONEY = 'No money from units in this test came in from the owner’s sources, so its effect on profit is unknown. Profit is the gold standard: a test without it can’t produce a winner.';
 const cents = x => Math.round(x * 100) / 100;
 /** A rate's name without its goal: paid/trial. */
 const rateOf = m => (m.per ? `${m.name}/${m.per}` : m.name);
 const small = x => Math.round(x * 10000) / 10000;
+/** Two agents can think of the same version: the same text at the same price. */
+const sameVersion = v => JSON.stringify([v.copy || v.description || v.name, v.price ?? null]).toLowerCase().replace(/\s+/g, ' ');
 
 function rate(value, name) {
   need(typeof value === 'number' && value > 0 && value < 100, `${name} is a percentage between 0 and 100.`);
@@ -90,16 +103,54 @@ export class Experiments {
     return this.h.store.hasObservations(exp.id);
   }
 
-  /** The version a unit sees: sha256("<experiment>:<unit>"), first 4 bytes, times the number of versions. */
-  split(exp, unit) {
-    const x = hashFraction(`${exp.id}:${unit}`);
-    return exp.variants[Math.floor(x * exp.variants.length)].id;
+  /** The second go of a quick test, when it has come that far: { leads, at, first }, or null. */
+  second(exp) { return exp.quick && exp.quick.go > 1 ? exp.quick : null; }
+
+  /** The versions people see now: all of them, or in a second go what runs now and the one that did best. */
+  shown(exp) {
+    const q = this.second(exp);
+    return q ? exp.variants.filter((v, i) => !i || v.id === q.leads) : exp.variants;
   }
 
-  /** Units counted toward the sample: exposures, or the objective's denominator. */
-  units(exp, variant) {
-    const d = exp.data[variant];
-    return exp.objective.metric.per ? (d.counts[exp.objective.metric.per] || 0) : d.exposures;
+  /** What a person's own version is worked out from. A second go deals them out again, so it isn't the same people. */
+  splitKey(exp) { return this.second(exp) ? `${exp.id}:2` : exp.id; }
+
+  /** The version a unit sees: sha256("<experiment>:<unit>"), first 4 bytes, times the number of versions. */
+  split(exp, unit) {
+    const x = hashFraction(`${this.splitKey(exp)}:${unit}`), shown = this.shown(exp);
+    return shown[Math.floor(x * shown.length)].id;
+  }
+
+  /** When this go started, and how long it was paused since: { at, pausedMs }. Only a quick test has a second one. */
+  since(exp) {
+    const q = this.second(exp);
+    return q ? { at: q.at, pausedMs: (exp.pausedMs || 0) - q.first.pausedMs } : { at: exp.startedAt, pausedMs: exp.pausedMs || 0 };
+  }
+
+  /** Which of its days a test is at: { n, of }, or null when it doesn't run. Days paused don't count. */
+  day(exp) {
+    if (!exp.startedAt || !['running', 'paused'].includes(exp.status)) return null;
+    const { at, pausedMs } = this.since(exp), now = Date.parse(exp.pause ? exp.pause.at : this.h.now());
+    return { n: Math.floor((now - Date.parse(at) - pausedMs) / DAY) + 1, of: exp.design.days + (exp.design.wait || 0) };
+  }
+
+  /** A quick test whose days are over. It ends as soon as the numbers of its last days are in. */
+  over(exp) {
+    const day = exp.quick && this.day(exp);
+    return !!day && day.n > day.of;
+  }
+
+  /** Units counted toward the sample: exposures, or the objective's denominator. In a second go only the new ones, unless
+      all is asked for. */
+  units(exp, variant, { all = false } = {}) {
+    const { per } = exp.objective.metric, of = d => (!d ? 0 : per ? (d.counts[per] || 0) : d.exposures), q = this.second(exp);
+    return of(exp.data[variant]) - (q && !all ? of(q.first.data[variant]) : 0);
+  }
+
+  /** How many of those did what the test wants more, or less, of. */
+  did(exp, variant, { all = false } = {}) {
+    const { name } = exp.objective.metric, of = d => (d && d.counts[name]) || 0, q = this.second(exp);
+    return of(exp.data[variant]) - (q && !all ? of(q.first.data[variant]) : 0);
   }
 
   /** The owner designs a test directly. An agent's design is its draft in the team's meeting on which
@@ -113,9 +164,9 @@ export class Experiments {
 
   /** A design, checked and worked out, without saving it: the sample each version needs and the days
       that takes. A draft for the team must be able to reach a decision; the owner may save an
-      underpowered one and force its launch. tasks: the real-world work the test needs, each serving an
-      item in the PvE. */
-  check(spec = {}, { owner = false } = {}) {
+      underpowered one and force its launch. few: with little to lose it may go ahead with fewer people than it needs to be
+      sure. tasks: the real-world work the test needs, each serving an item in the PvE. */
+  check(spec = {}, { owner = false, few = false } = {}) {
     const pve = this.h.pve.get(clean(spec.pve, 40));
     const title = clean(spec.title, 200);
     need(title, 'Give the experiment a title.');
@@ -134,6 +185,12 @@ export class Experiments {
       if (v.ui != null) out.ui = parseUse(v.ui);
       return out;
     });
+
+    /* With little to lose nobody looks at it again before it goes live, so it can't be something the rules forbid. */
+    if (few) {
+      const { blocks } = checkLaunch(this.launchRequest({ variants: vs }, {}), { policy: this.h.policy(), kits: this.h.pve.uiKits(pve.id) });
+      need(!blocks.length, `It could never go live like this. ${blocks.map(b => b.message).join(' ')}`);
+    }
 
     const objective = this.resolveObjective(pve, spec.objective);
     const guardrails = this.h.pve.bindingFor(pve.id)
@@ -176,7 +233,7 @@ export class Experiments {
         + 'Test a bolder change, use fewer versions, or test higher in the funnel where more people pass.';
     }
 
-    need(owner || status === 'draft', `This test can’t reach a decision in time. ${advice}`);
+    need(owner || few || status === 'draft', `This test can’t reach a decision in time. ${advice}`);
 
     let analysis = null, explanation = null;
     if (spec.analysis) {
@@ -205,23 +262,106 @@ export class Experiments {
     return exp;
   }
 
-  /** The team's meeting picked this design: it becomes the team's test. */
-  adopt(d) {
-    const exp = this.insert(d, TEAM);
+  /** The team's meeting picked this design: it becomes the team's test. why: what makes its stakes high, and then the owner
+      decides on the launch, whatever the team's level is. */
+  adopt(d, why = null) {
+    const exp = this.insert({ ...d, ...(why ? { why } : {}) }, TEAM);
     return { kind: 'experiment', id: exp.id, note: `${exp.id}, "${exp.title}": ${exp.design.perVariant} per version, ${daysText(exp.design)}.` };
   }
 
-  /** What the team's meeting on its next test decides. */
-  forMeeting() {
+  /* ---- with little to lose ---- */
+
+  /** What is at stake in a test, by what the harness knows itself. It shows within the wait and a day, and it needn't be sure,
+      so the days a full test would take say nothing. What the rules leave to the owner is never small. */
+  stakes(d) {
+    if (!d) return {};
+    const wait = d.design.wait || 0, run = Math.min(d.design.days, d.design.maxDays) + wait, rules = checkLaunch(this.launchRequest(d, {}), { policy: this.h.policy(), kits: [] });
+    return { days: wait < SOON ? Math.min(SOON, run) : wait + 1, run, ...(rules.approvals.length ? { why: [...new Set(rules.approvals.map(a => a.message))] } : {}) };
+  }
+
+  /** The meeting's small drafts go to real people in one test: the new versions of each, in turn, next to what runs now, as
+      many as fit in what the owner can miss. safe: these drafts; aside: the ones that are held back. Drafts that want
+      something else to change than the others wait. */
+  sideBySide(round, safe, aside = []) {
+    const groups = new Map(), order = [...safe].sort((a, b) => a.draft.stakes.money - b.draft.stakes.money || a.draft.stakes.hours - b.draft.stakes.hours || a.id.localeCompare(b.id));
+    for (const c of order) { const key = `${c.draft.pve} ${c.draft.objective.ref}`; groups.set(key, [...(groups.get(key) || []), c]); }
+    const cards = [...groups.values()].sort((a, b) => b.length - a.length)[0], left = (this.h.tries.room() || { left: 0 }).left;
+    const now = cards[0].draft.variants[0], picked = [], used = new Set(), had = new Set([sameVersion(now)]);
+    let money = 0;
+    for (let i = 1; i < IDS.length; i++) {
+      for (const c of cards) {
+        const v = c.draft.variants[i];
+        if (!v || picked.length >= AT_ONCE - 1 || had.has(sameVersion(v)) || (!used.has(c) && used.size && money + c.draft.stakes.money > left + 1e-9)) continue;
+        if (!used.has(c)) money += c.draft.stakes.money;
+        used.add(c);
+        had.add(sameVersion(v));
+        picked.push({ v, c });
+      }
+    }
+    need(picked.length, 'Every new version is the same as what runs now, so there is nothing to try.');
+    const from = cards.filter(c => used.has(c)).map(c => c.draft), one = from.length === 1, first = from[0], unique = (xs, key) => [...new Map(xs.map(x => [key(x), x])).values()];
+    const wait = Math.max(...from.map(d => d.design.wait || 0)), dailyTraffic = Math.max(...from.map(d => d.design.dailyTraffic));
+    const variants = [{ ...now, id: IDS[0] }, ...picked.map(({ v }, i) => ({ ...v, id: IDS[i + 1] }))], names = picked.map(({ v }) => v.name), named = `${names.slice(0, -1).join(', ')} or ${names.at(-1)}`;
+    const why = from.find(d => d.analysis), tasks = unique(from.flatMap(d => d.tasks || []), t => t.title.toLowerCase()).slice(0, 6), rest = c => ({ text: c.text, ...(c.dangers ? { dangers: c.dangers } : {}) });
+    const exp = this.insert({
+      title: one ? first.title : clean(names.length > 1 ? named : names[0], 200), hypothesis: one ? first.hypothesis : clean([...new Set(from.map(d => sentence(d.hypothesis)))].join(' '), 1000),
+      pve: first.pve, pveVersion: first.pveVersion, analysis: why ? why.analysis : null, explanation: why ? why.explanation : null,
+      variants, objective: first.objective, guardrails: unique(from.flatMap(d => d.guardrails), g => formatMetric(g.metric)),
+      design: this.quickDesign({ ...first.design, wait, dailyTraffic }, variants.length), advice: null, status: 'draft', ...(tasks.length ? { tasks } : {}),
+      stakes: { ...from.map(d => d.stakes).reduce(careful), money: cents(money) },
+      quick: { round: round.id, go: 1, money: cents(money), from: Object.fromEntries(picked.map(({ c }, i) => [IDS[i + 1], c.id])), held: aside.map(rest), left: safe.filter(c => !used.has(c)).map(rest) },
+    }, TEAM);
+    return { kind: 'experiment', id: exp.id, note: `${exp.id}: ${plural(picked.length, 'new version')} next to what runs now, for at most ${plural(exp.design.maxDays + wait, 'day')}.` };
+  }
+
+  /** The size of one go: what a full test needs, or as many people as come by in the days there are. */
+  quickDesign(design, versions) {
+    const { wait, ...d } = design, run = Math.max(1, SOON - (wait || 0)), alphaPerComparison = d.alpha / (versions - 1);
+    const perVariant = Math.max(1, Math.min(sampleSize(d.baseline, d.target, { alpha: alphaPerComparison, power: d.power }), Math.floor((d.dailyTraffic * run) / versions)));
+    return { ...d, alphaPerComparison, maxDays: run, perVariant, days: Math.max(1, Math.min(run, Math.ceil((perVariant * versions) / d.dailyTraffic))), ...(wait ? { wait } : {}) };
+  }
+
+  /** Clearly better than what runs now, by the rule in tries.js; for something that should go down, so many fewer. */
+  leads(exp, id) {
+    const a = { shown: this.units(exp, exp.variants[0].id), did: this.did(exp, exp.variants[0].id) }, x = { shown: this.units(exp, id), did: this.did(exp, id) };
+    if (!(a.shown > 0 && x.shown > 0)) return false;
+    if (exp.objective.metric.goal !== 'decrease') return clearly(x, a, false);
+    const same = (a.did / a.shown) * x.shown; /* as many as there would have been in what runs now */
+    return x.did < same && ((same - x.did >= FEW && x.did * CLEAR <= same) || twoProportion(a.did, a.shown, x.did, x.shown).p < 0.05);
+  }
+
+  /** The quick tests: all, or only the ones that ended after they had begun. */
+  quick({ ended = false } = {}) {
+    return this.h.store.all('experiment').filter(e => e.quick && (!ended || (e.startedAt && ENDED.includes(e.status))));
+  }
+
+  /** What quick tests cost so far, what the people in them paid back of that, and what they can still cost: it counts in
+      what the owner can miss (tries.js). */
+  quickSpend() {
+    return this.quick().map(e => {
+      const until = (e.result && e.result.decidedAt) || (e.stop && e.stop.at) || (e.pause && e.pause.at) || this.h.now(), daily = (e.startedAt && e.launch && e.launch.dailySpend) || 0;
+      const cost = daily ? cents(daily * Math.max(1, Math.ceil((Date.parse(until) - Date.parse(e.startedAt) - (e.pausedMs || 0)) / DAY - 1e-6))) : 0;
+      const got = cost ? this.h.store.experimentMoney(e.id).reduce((sum, r) => sum + r.total, 0) : 0;
+      return { cost, in: Math.min(cost, Math.max(0, got)), open: ENDED.includes(e.status) ? 0 : Math.max(0, cents(e.quick.money - cost)) };
+    });
+  }
+
+  /** It is over, and real people decided, or it stopped before they could: the meeting it came from goes on (meeting.js). */
+  happened(exp, goes, why) {
+    if (exp.quick) this.h.meeting.happened(exp.quick.round, { goes, why, learn: this.hasData(exp) });
+  }
+
+  /** What the team's meeting on its next test decides. stakes: what can be lost says how. */
+  forMeeting(stakes = false) {
     const going = this.h.store.all('experiment').filter(e => !ENDED.includes(e.status)).map(e => `${e.id} "${e.title}" (${e.status})`);
     const analyses = this.h.store.all('analysis');
     const a = analyses[analyses.length - 1];
     const made = this.h.made.inUse().filter(m => !m.apart).map(m => `${m.id} “${m.title}” (${m.name})`), learnt = this.h.made.apart().map(m => `${subjectName(m.apart.of)} (${m.id})`);
     /* A test for a small group can only have as many people as there are in it. */
-    const beach = this.h.made.aimed(), size = beach && progressOf(beach, this.h.now()).group.size;
+    const beach = this.h.made.aimed(), size = beach && progressOf(beach, this.h.now()).group.size, tried = this.h.tries.lessons({ step: 'test', last: 3 });
     return {
       question: 'Which test does the team run next?',
-      context: `${a ? `The latest analysis, ${a.id}: ${a.conclusion} ` : ''}${made.length ? `What the team made and works from: ${made.join(', ')}. ` : ''}${learnt.length ? `Taken apart, to learn from: ${learnt.join(', ')}. ` : ''}${beach ? `The team captures one small group first (${beach.id}). ${aimText(beach, this.h.policy().currency, this.h.now())} The test is for these people. ${this.h.made.fitting(beach)}${size ? ` There are only about ${size.toLocaleString('en-US')} of them, and two versions share them: look for a change that is so big that this many people can show it. Say so when the test needs more people than there are.` : ''} ` : ''}${going.length ? `Not ended yet: ${going.join(', ')}.` : 'No test is running.'}`,
+      context: `${a ? `The latest analysis, ${a.id}: ${a.conclusion} ` : ''}${tried.length ? `What was tried before, newest first: ${tried.join(' ')} ` : ''}${stakes ? `When little can be lost with a test, it doesn’t have to be sure: the new versions of several of you run side by side for ${SOON} days at most, and the one that does clearly better goes once more. A big change shows with few people, and a small one doesn’t. ` : ''}${made.length ? `What the team made and works from: ${made.join(', ')}. ` : ''}${learnt.length ? `Taken apart, to learn from: ${learnt.join(', ')}. ` : ''}${beach ? `The team captures one small group first (${beach.id}). ${aimText(beach, this.h.policy().currency, this.h.now())} The test is for these people. ${this.h.made.fitting(beach)}${size ? ` There are only about ${size.toLocaleString('en-US')} of them, and two versions share them: look for a change that is so big that this many people can show it. Say so when the test needs more people than there are.` : ''} ` : ''}${going.length ? `Not ended yet: ${going.join(', ')}.` : 'No test is running.'}`,
     };
   }
 
@@ -324,7 +464,11 @@ export class Experiments {
       need(Number.isFinite(dailySpend) && dailySpend >= 0, 'dailySpend is a number of euros a day, 0 or more.');
       const request = this.launchRequest(exp, details);
       const rules = checkLaunch(request, { stopped: this.h.stopped(), policy: this.h.policy(), kits: this.h.pve.uiKits(exp.pve) });
-      const gate = this.h.autonomy.gateLaunch(actor, { dailySpend, ruleApprovals: rules.approvals });
+      /* What is at stake decides who says yes, when the plan says what the owner can miss: with little to lose nobody has to,
+         and otherwise always the owner, whatever the team's level is. */
+      const gate = this.h.autonomy.gateLaunch(actor, { dailySpend, ruleApprovals: rules.approvals, small: !!(exp.quick || exp.why) });
+      if (actor !== OWNER && exp.why) gate.reasons.unshift(...reasonsOf(exp.stakes, exp.why, this.h.policy().currency));
+      if (actor !== OWNER && exp.quick) gate.reasons.push(...this.dearer(exp, dailySpend), ...this.unready(exp));
       const rewriting = this.h.meeting.openOn('revision', id);
       const blocks = [...new Set([
         ...(rewriting ? [`The team is rewriting ${id} in ${rewriting.id}: launch it once that meeting has decided.`] : []),
@@ -351,6 +495,19 @@ export class Experiments {
       this.start(exp, launch);
       return { launched: true, experiment: this.view(actor, id) };
     });
+  }
+
+  /** A quick test that would cost more than the meeting thought isn't small any more. It can go twice. */
+  dearer(exp, dailySpend) {
+    const most = cents(dailySpend * exp.design.maxDays * (this.second(exp) ? 1 : 2)), cur = this.h.policy().currency;
+    return most > exp.quick.money + 1e-9 ? [`It can cost ${cash(most, cur)} in all, and the team’s meeting counted on ${cash(exp.quick.money, cur)} at most.`] : [];
+  }
+
+  /** Nobody has to judge a quick test before it starts, but people can only see what is there. While work for it is open the
+      owner says when it is ready, and the days count from then. */
+  unready(exp) {
+    const open = exp.startedAt ? [] : this.h.tasks.list({ status: 'open' }).filter(t => t.experiment === exp.id);
+    return open.length ? [`Little can be lost with it, so nobody has to judge it first. Before people can see it, ${open.length === 1 ? 'one thing has' : `${open.length} things have`} to be done: say yes once it is ready.`] : [];
   }
 
   /** The beachhead of a test that needs more people than there are in it: { name, size, takes }, or null. */
@@ -437,7 +594,7 @@ export class Experiments {
   }
 
   reached(exp) {
-    return exp.variants.every(v => this.units(exp, v.id) >= exp.design.perVariant);
+    return this.shown(exp).every(v => this.units(exp, v.id) >= exp.design.perVariant);
   }
 
   /** After each import, for every running experiment: safety checks, then the decision once every
@@ -447,20 +604,23 @@ export class Experiments {
     if (exp.status !== 'running') return { experiment: id, status: exp.status };
     const stopped = this.watch(exp);
     if (stopped) return { experiment: id, status: 'stopped', reason: stopped };
-    const progress = this.progress(exp);
-    if (!this.reached(exp)) return { experiment: id, status: 'running', progress };
-    const stale = this.stale(exp);
+    const progress = this.progress(exp), reached = this.reached(exp), stale = this.behind(exp);
     if (stale.length) {
       return { experiment: id, status: 'running', progress, waitingFor: stale,
-        note: `The planned sample is reached. The decision waits for up-to-date data from ${stale.join(', ')}.` };
+        note: `${reached ? 'The planned sample is reached' : 'Its days are over'}. The decision waits for up-to-date data from ${stale.join(', ')}.` };
     }
-    const result = this.conclude(id);
+    return reached ? this.ending(id, this.conclude(id)) : { experiment: id, status: 'running', progress };
+  }
+
+  /** What became of a test, for whoever brought the numbers in. */
+  ending(id, result) {
+    if (result.again) return { experiment: id, status: 'running', again: result.again, progress: this.progress(this.load(id)), note: result.summary };
     return { experiment: id, status: result.undecided ? 'undecided' : 'concluded', result };
   }
 
-  /** Updates every running experiment, and any other the import touched. */
-  updateAll(touched = []) {
-    const ids = new Set([...touched, ...this.h.store.all('experiment').filter(e => e.status === 'running').map(e => e.id)]);
+  /** Updates every running experiment, and any other the import touched. done: those that were just looked at. */
+  updateAll(touched = [], done = []) {
+    const ids = new Set([...touched, ...this.h.store.all('experiment').filter(e => e.status === 'running' && !done.includes(e.id)).map(e => e.id)]);
     return [...ids].map(id => this.update(id));
   }
 
@@ -481,21 +641,37 @@ export class Experiments {
     return [...out];
   }
 
+  /** The sources a decision waits for, once it is time for one: enough people came by, or a quick test’s days are over. */
+  behind(exp) {
+    return this.reached(exp) || this.over(exp) ? this.stale(exp) : [];
+  }
+
+  /** Whether people were counted up to some moment: the numbers of the days before it are in. */
+  upTo(exp, moment) {
+    const per = exp.objective.metric.per || 'exposures';
+    return this.h.data.sources().some(s => s.status === 'active' && s.provides.includes(per) && s.dataTo && Date.parse(s.dataTo) >= moment);
+  }
+
   /** A test that runs past its days, its wait and the grace period ends undecided: its data never came
-      in. Days paused don't count. Returns what ended: [{ experiment, status, result }]. */
+      in. Days paused don't count. A quick test only had so many days to begin with, so it is decided with whoever came by, as
+      soon as the numbers of its last day are in, or after the grace days those of up to three days before its end.
+      Returns what ended, or goes once more: [{ experiment, status, result }]. */
   expire() {
     const now = Date.parse(this.h.now());
     const out = [];
     for (const e of this.h.store.all('experiment').filter(x => x.status === 'running')) {
       const days = Math.max(e.design.days, e.design.maxDays) + (e.design.wait || 0) + GUARDRAIL.graceDays;
-      if (now < Date.parse(e.startedAt) + (e.pausedMs || 0) + days * DAY) continue;
-      const exp = this.load(e.id);
-      if (this.reached(exp) && !this.stale(exp).length) {
-        const result = this.conclude(exp.id);
-        out.push({ experiment: exp.id, status: result.undecided ? 'undecided' : 'concluded', result });
+      const since = this.since(e);
+      const over = Date.parse(since.at) + since.pausedMs + days * DAY, end = over - GUARDRAIL.graceDays * DAY;
+      if (now < (e.quick ? end : over)) continue;
+      const exp = this.load(e.id), enough = exp.quick ? this.shown(exp).every(v => this.units(exp, v.id) > 0) : this.reached(exp);
+      const late = exp.quick && now < over + GUARDRAIL.lateDays * DAY; /* there is still time for what is missing */
+      if (enough && !this.stale(exp).length && (!late || this.upTo(exp, end - (now < over ? 1 : 3) * DAY))) {
+        out.push(this.ending(exp.id, this.conclude(exp.id, { over: !!exp.quick })));
         continue;
       }
-      const reason = this.reached(exp)
+      if (late) continue;
+      const reason = enough
         ? `Up-to-date data from ${this.stale(exp).join(', ')} didn’t come in within ${days} days.`
         : `The planned sample wasn’t reached within ${days} days (${this.progress(exp).map(p => `${p.version}: ${p.units} of ${p.planned}`).join(', ')}).`;
       out.push({ experiment: exp.id, status: 'undecided', result: this.undecided(exp, reason) });
@@ -512,11 +688,12 @@ export class Experiments {
     this.h.log(SYSTEM, 'experiment.undecided', exp.id, { reason });
     this.h.understand.addFinding(SYSTEM, { kind: 'result', summary: `${exp.title}: ${summary}`, refs: [exp.objective.ref], experiment: exp.id, data: { winner: null, undecided: true } });
     this.voidRounds(exp, `The test ended undecided, so its forecasts are not scored. ${reason}`);
+    this.happened(exp, false, summary);
     return exp.result;
   }
 
   progress(exp) {
-    return exp.variants.map(v => ({
+    return this.shown(exp).map(v => ({
       version: v.id, units: this.units(exp, v.id), planned: exp.design.perVariant,
       done: Math.min(100, Math.round((this.units(exp, v.id) / exp.design.perVariant) * 100)),
     }));
@@ -567,7 +744,7 @@ export class Experiments {
     for (const g of exp.guardrails) {
       const c = this.guardRate(exp, control.id, g);
       if (this.confidentBreach(g.metric, c)) this.reportGap(exp, g, c, g.ref || 'an added guardrail');
-      for (const v of exp.variants.slice(1)) {
+      for (const v of this.shown(exp).slice(1)) {
         const r = this.guardRate(exp, v.id, g);
         if (!this.confidentBreach(g.metric, r)) continue;
         if (c.n < GUARDRAIL.min) continue;
@@ -581,6 +758,7 @@ export class Experiments {
         this.h.log(SYSTEM, 'experiment.stopped', exp.id, { reason });
         this.h.understand.addFinding(SYSTEM, { kind: 'guardrail', summary: `${exp.title}: ${reason}`, refs: g.ref ? [g.ref] : [], experiment: exp.id });
         this.voidRounds(exp, 'The experiment was stopped by a guardrail, so its forecasts are not scored.');
+        this.happened(exp, false, reason);
         return reason;
       }
     }
@@ -631,7 +809,7 @@ export class Experiments {
       if (cents(r.total) !== 0) p.payers++; /* money corrected or refunded to nothing is nobody's money */
     }
     return exp.variants.map(v => {
-      const n = this.units(exp, v.id), p = per[v.id];
+      const n = this.units(exp, v.id, { all: true }), p = per[v.id];
       const mean = n ? p.sum / n : 0;
       const variance = n > 1 ? Math.max(0, (p.squares - n * mean * mean) / (n - 1)) : 0;
       return { version: v.id, units: n, payers: p.payers, total: cents(p.sum), perUnit: mean, variance };
@@ -652,11 +830,12 @@ export class Experiments {
     };
   }
 
-  /** The decision, once every version has its planned sample. Nobody can call it earlier. */
-  conclude(id) {
+  /** The decision, once every version has its planned sample. Nobody can call it earlier. over: the days of a quick test are
+      over, so it is decided with whoever came by. */
+  conclude(id, { over = false } = {}) {
     const exp = this.load(id);
     need(exp.status === 'running', `${id} isn't running.`, 'conflict');
-    need(this.reached(exp),
+    need(over || this.reached(exp),
       'No decision before the planned sample is reached. Deciding early, because the numbers look good, finds winners that aren’t there.', 'conflict');
     const m = exp.objective.metric;
     const currency = this.h.policy().currency;
@@ -668,9 +847,49 @@ export class Experiments {
     if (unmeasuredObjective.length) {
       return this.undecided(exp, `No active source measured ${unmeasuredObjective.join(' and ')} during the test, so ${rateOf(m)} can’t be judged.`);
     }
+    if (exp.quick) return this.concludeQuick(exp);
     const direction = m.goal === 'decrease' ? -1 : 1;
+    const { comparisons, profits } = this.compare(exp);
+    const { profitSummary, result } = this.reported(profits);
+    if (!profits && this.h.policy().requireProfit) {
+      return this.undecided(exp, NO_MONEY, result({ comparisons }));
+    }
+    const candidates = comparisons.filter(c => c.significant && c.better && c.guardrailsOk)
+      .sort((a, b) => direction * (b.difference - a.difference));
+    const blockedByProfit = candidates.filter(c => c.profitOk === false);
+    const winners = candidates.filter(c => c.profitOk !== false);
+    const top = winners[0] || null;
+    const unmeasured = top ? top.guardrails.filter(g => g.ok === null).map(g => g.ref ? `${g.ref} (${g.metric})` : g.metric) : [];
+    if (unmeasured.length) {
+      return this.undecided(exp, `Version ${top.version} beat the control on ${rateOf(m)}, but ${unmeasured.join(', ')} wasn’t measured, so a binding limit couldn’t be checked.`, result({ comparisons }));
+    }
+    const winner = top ? top.version : null;
+    const blockedByGuardrail = comparisons.filter(c => c.significant && c.better && !c.guardrailsOk).map(c => c.version);
+    const beat = comparisons.some(c => c.significant && c.better);
+    const summary = (winner
+      ? `Version ${winner} (${exp.variants.find(v => v.id === winner).name}) wins on ${rateOf(m)}: ${top.rate}% against ${top.control}% (${points(top.difference / 100)}, p = ${top.pValue}).`
+      : beat ? 'No version wins.' : `No version beat the control on ${rateOf(m)} by a margin the test could detect.`)
+      + (blockedByGuardrail.length ? ` ${blockedByGuardrail.join(', ')} beat the control on ${rateOf(m)} but broke a guardrail.` : '')
+      + blockedByProfit.map(c => ` ${c.version} beat the control on ${rateOf(m)} but made less profit per unit (${perUnit(c.profit.perUnit, currency)} against ${perUnit(c.profit.control, currency)}), and profit is the gold standard.`).join('')
+      + profitSummary;
+    return this.decided(exp, winner, summary, result({ comparisons }));
+  }
+
+  /** The profit of each version in words, and what a result keeps of it. */
+  reported(profits) {
+    const { currency } = this.h.policy();
+    return {
+      profitSummary: profits ? ` Profit per unit: ${profits.map(p => `${p.version} ${perUnit(p.perUnit, currency)}`).join(', ')}.` : '',
+      result: ({ comparisons, ...extra }) => ({ comparisons, profit: profits && profits.map(p => ({ version: p.version, units: p.units, payers: p.payers, total: p.total, perUnit: small(p.perUnit) })), ...extra }),
+    };
+  }
+
+  /** Every new version that is shown next to the control: its rate, the limits and the profit. all: both goes of a quick test
+      together. */
+  compare(exp, { all = false } = {}) {
+    const m = exp.objective.metric, direction = m.goal === 'decrease' ? -1 : 1;
     const control = exp.variants[0];
-    const nA = this.units(exp, control.id), xA = exp.data[control.id].counts[m.name] || 0;
+    const nA = this.units(exp, control.id, { all }), xA = this.did(exp, control.id, { all });
     const profits = this.profit(exp);
     /* A version passes a guardrail when its measured rate meets the limit: binding means binding. When
        the control's measured rate breaks the limit too, the version passes if it is no worse. Not
@@ -689,12 +908,12 @@ export class Experiments {
       }
       return { ref: g.ref, metric: formatMetric(g.metric), value: r.value == null ? null : +(r.value * 100).toFixed(2), control: c.value == null ? null : +(c.value * 100).toFixed(2), ok, ...(note ? { note } : {}) };
     });
-    const comparisons = exp.variants.slice(1).map((v, i) => {
-      const n = this.units(exp, v.id), x = exp.data[v.id].counts[m.name] || 0;
+    const comparisons = this.shown(exp).slice(1).map(v => {
+      const n = this.units(exp, v.id, { all }), x = this.did(exp, v.id, { all });
       const t = twoProportion(xA, nA, x, n, { alpha: exp.design.alphaPerComparison });
       const better = Math.sign(t.diff) === direction;
       const guards = guardrailCheck(v);
-      const profit = profits ? this.compareProfit(profits[0], profits[i + 1]) : null;
+      const profit = profits ? this.compareProfit(profits[0], profits.find(p => p.version === v.id)) : null;
       return {
         version: v.id, control: +(t.p1 * 100).toFixed(2), rate: +(t.p2 * 100).toFixed(2),
         difference: +(t.diff * 100).toFixed(2), interval: t.ci.map(c => +(c * 100).toFixed(2)),
@@ -703,33 +922,50 @@ export class Experiments {
         profit, profitOk: profit ? !profit.lower : null,
       };
     });
-    const profitSummary = profits
-      ? ` Profit per unit: ${profits.map(p => `${p.version} ${perUnit(p.perUnit, currency)}`).join(', ')}.`
-      : '';
-    const result = extra => ({ comparisons, profit: profits && profits.map(p => ({ version: p.version, units: p.units, payers: p.payers, total: p.total, perUnit: small(p.perUnit) })), ...extra });
-    if (!profits && this.h.policy().requireProfit) {
-      return this.undecided(exp, 'No money from units in this test came in from the owner’s sources, so its effect on profit is unknown. Profit is the gold standard: a test without it can’t produce a winner.', result({}));
+    return { comparisons, profits };
+  }
+
+  /** The decision in a quick test. After its first go: the version that does clearly better than what runs now, and stays
+      within the limits, goes once more; when none does, nothing changes. After its second go: it wins when it does better
+      again, and both goes together stay within the limits and didn't earn less. */
+  concludeQuick(exp) {
+    const { requireProfit, currency } = this.h.policy(), q = this.second(exp), m = exp.objective.metric, control = exp.variants[0].id, name = id => exp.variants.find(v => v.id === id).name;
+    const count = id => `${this.did(exp, id).toLocaleString('en-US')} of ${this.units(exp, id).toLocaleString('en-US')}`, rows = this.shown(exp).map(v => ({ version: v.id, units: this.units(exp, v.id), did: this.did(exp, v.id) }));
+    const go = { from: this.since(exp).at, until: this.h.now(), rows };
+    if (!q) {
+      const { comparisons, profits } = this.compare(exp), direction = m.goal === 'decrease' ? -1 : 1;
+      const clear = comparisons.filter(c => this.leads(exp, c.version)), top = clear.filter(c => c.guardrailsOk).sort((a, b) => direction * (b.difference - a.difference))[0];
+      const each = `${rateOf(m)}: ${rows.map(r => `${r.version} ${count(r.version)}`).join(', ')}.`, broke = clear.filter(c => !c.guardrailsOk).map(c => c.version);
+      if (!top) {
+        const summary = `No version did clearly better than what runs now, so that stays. ${each}${broke.length ? ` ${broke.join(', ')} did, but broke a guardrail.` : ''}`;
+        return this.decided(exp, null, summary, this.reported(profits).result({ comparisons, goes: [broke.length ? { ...go, broke } : go] }));
+      }
+      const summary = `Version ${top.version} (${name(top.version)}) did best. That can be luck, so it goes once more with other people, next to what runs now. ${each}`;
+      exp.quick = { ...exp.quick, go: 2, leads: top.version, at: go.until, first: { ...go, data: exp.data, comparisons, pausedMs: exp.pausedMs || 0, design: exp.design, summary } };
+      exp.design = this.quickDesign({ ...exp.design, days: undefined }, 2);
+      this.save(exp);
+      this.h.log(SYSTEM, 'experiment.again', exp.id, { leads: top.version, summary });
+      return { again: top.version, summary };
     }
-    const candidates = comparisons.filter(c => c.significant && c.better && c.guardrailsOk)
-      .sort((a, b) => direction * (b.difference - a.difference));
-    const blockedByProfit = candidates.filter(c => c.profitOk === false);
-    const winners = candidates.filter(c => c.profitOk !== false);
-    const top = winners[0] || null;
-    const unmeasured = top ? top.guardrails.filter(g => g.ok === null).map(g => g.ref ? `${g.ref} (${g.metric})` : g.metric) : [];
-    if (unmeasured.length) {
-      return this.undecided(exp, `Version ${top.version} beat the control on ${rateOf(m)}, but ${unmeasured.join(', ')} wasn’t measured, so a binding limit couldn’t be checked.`, result({}));
-    }
-    const winner = top ? top.version : null;
-    const blockedByGuardrail = comparisons.filter(c => c.significant && c.better && !c.guardrailsOk).map(c => c.version);
-    const beat = comparisons.some(c => c.significant && c.better);
-    const summary = (winner
-      ? `Version ${winner} (${exp.variants.find(v => v.id === winner).name}) wins on ${rateOf(m)}: ${top.rate}% against ${top.control}% (${points(top.difference / 100)}, p = ${top.pValue}).`
-      : beat ? 'No version wins.' : `No version beat the control on ${rateOf(m)} by a margin the test could detect.`)
-      + (blockedByGuardrail.length ? ` ${blockedByGuardrail.join(', ')} beat the control on ${rateOf(m)} but broke a guardrail.` : '')
-      + blockedByProfit.map(c => ` ${c.version} beat the control on ${rateOf(m)} but made less profit per unit (${perUnit(c.profit.perUnit, currency)} against ${perUnit(c.profit.control, currency)}), and profit is the gold standard.`).join('')
-      + profitSummary;
+    const { comparisons: [now] } = this.compare(exp), { comparisons: [both], profits } = this.compare(exp, { all: true }), { profitSummary, result } = this.reported(profits);
+    const c = { ...both, again: now.better && (m.goal === 'decrease' || this.did(exp, q.leads) > 0) }, id = `Version ${q.leads} (${name(q.leads)})`;
+    const extra = result({ comparisons: q.first.comparisons.map(x => (x.version === q.leads ? c : x)), goes: [{ from: q.first.from, until: q.first.until, rows: q.first.rows, best: q.leads }, go] });
+    const counts = `The first time ${q.first.rows.filter(r => [control, q.leads].includes(r.version)).map(r => `${r.version} ${r.did.toLocaleString('en-US')} of ${r.units.toLocaleString('en-US')}`).join(' and ')}; the second time ${count(control)} and ${count(q.leads)}.`;
+    if (!c.again) return this.decided(exp, null, `${id} did best in a first go, and not again with other people. So that was luck, and what runs now stays. ${counts}${profitSummary}`, extra);
+    if (!c.guardrailsOk) return this.decided(exp, null, `${id} did better twice, but broke a guardrail, so what runs now stays. ${counts}${profitSummary}`, extra);
+    if (!profits && requireProfit) return this.undecided(exp, NO_MONEY, extra);
+    if (c.profitOk === false) return this.decided(exp, null, `${id} did better twice, but made less profit per unit (${perUnit(c.profit.perUnit, currency)} against ${perUnit(c.profit.control, currency)}), and profit is the gold standard. So what runs now stays. ${counts}`, extra);
+    /* A limit nobody got far enough for, like money back without a payment yet, isn't broken; one nobody measured is unknown. */
+    const unmeasured = exp.guardrails.filter(g => !this.guardRate(exp, q.leads, g).measured).map(g => (g.ref ? `${g.ref} (${formatMetric(g.metric)})` : formatMetric(g.metric)));
+    if (unmeasured.length) return this.undecided(exp, `${id} did better twice on ${rateOf(m)}, but ${unmeasured.join(', ')} wasn’t measured, so a binding limit couldn’t be checked.`, extra);
+    return this.decided(exp, q.leads, `${id} wins on ${rateOf(m)}: it did better twice, with different people. ${counts}${profitSummary}`, extra);
+  }
+
+  /** A test that reached a decision: what it says is kept, and every forecast it answers is scored. */
+  decided(exp, winner, summary, result) {
+    const { id } = exp;
     exp.status = 'concluded';
-    exp.result = { decidedAt: this.h.now(), winner, ...result({}), summary };
+    exp.result = { decidedAt: this.h.now(), winner, ...result, summary };
     this.save(exp);
     this.h.log(SYSTEM, 'experiment.concluded', id, { winner, summary });
     this.h.understand.addFinding(SYSTEM, { kind: 'result', summary: `${exp.title}: ${summary}`, refs: [exp.objective.ref], experiment: id, data: { winner } });
@@ -741,6 +977,7 @@ export class Experiments {
     /* The first test from an analysis that reaches a decision answers the analysis's forecast. */
     const a = exp.analysis ? this.h.meeting.forecastOnAnalysis(exp.analysis) : null;
     if (a) this.h.meeting.resolve(SYSTEM, a.id, winner ? 1 : 0, { note: `${id}, the first test from ${exp.analysis} to reach a decision: ${summary}` });
+    this.happened(exp, !!winner, summary);
     return exp.result;
   }
 
@@ -759,6 +996,7 @@ export class Experiments {
       this.save(exp);
       this.h.log(OWNER, 'experiment.stopped', id, { reason: exp.stop.reason });
       this.voidRounds(exp, 'The owner stopped the experiment, so its forecasts are not scored.');
+      this.happened(exp, false, `The owner stopped it. ${sentence(exp.stop.reason)}`);
       return this.view(OWNER, id);
     });
   }
@@ -794,6 +1032,11 @@ export class Experiments {
       rounds: this.h.meeting.all().filter(r => r.link && r.link.experiment === id).map(r => ({ id: r.id, question: r.question, state: r.state })),
       revision: exp.revision || 1,
     };
+    if (exp.quick) {
+      const q = this.second(exp);
+      out.sideBySide = { go: exp.quick.go, versions: this.shown(exp).map(v => v.id), ...(q ? { bestSoFar: q.leads, first: q.first.summary } : {}), rule: `The one that does clearly better than what runs now goes once more with other people, for at most ${plural(SOON, 'day')} each time. When it does better again, it wins.` };
+    }
+    if (exp.stakes) out.stakes = exp.stakes;
     const made = this.h.meeting.madeIt('experiment', id);
     if (made) out.meeting = { id: made.id, why: made.decision.why };
     const rewriting = this.h.meeting.openOn('revision', id);
@@ -806,21 +1049,20 @@ export class Experiments {
     if (exp.stop) out.stop = exp.stop;
     if (['running', 'paused'].includes(exp.status)) {
       out.progress = this.progress(exp);
-      if (exp.status === 'running' && this.reached(exp)) {
-        const stale = this.stale(exp);
-        if (stale.length) out.waitingForData = stale;
-      }
+      if (out.sideBySide) out.sideBySide.day = this.day(exp);
+      const stale = exp.status === 'running' ? this.behind(exp) : [];
+      if (stale.length) out.waitingForData = stale;
       if (actor === OWNER) {
         const profits = this.profit(exp);
         out.interim = {
-          warning: 'Interim numbers. Don’t decide on them: the test decides when the planned sample is reached.',
-          rates: exp.variants.map((v, i) => {
-            const n = this.units(exp, v.id), x = exp.data[v.id].counts[m.name] || 0;
-            return { version: v.id, units: n, rate: n ? +(x / n * 100).toFixed(2) : null, ...(profits ? { profitPerUnit: small(profits[i].perUnit) } : {}) };
+          warning: `Interim numbers. Don’t decide on them: the test decides when ${exp.quick ? 'its days are over' : 'the planned sample is reached'}.`,
+          rates: this.shown(exp).map(v => {
+            const n = this.units(exp, v.id), x = this.did(exp, v.id);
+            return { version: v.id, units: n, rate: n ? +(x / n * 100).toFixed(2) : null, ...(profits ? { profitPerUnit: small(profits.find(p => p.version === v.id).perUnit) } : {}) };
           }),
         };
       } else {
-        out.interim = 'Hidden until the planned sample is reached, so that nobody stops early on a lucky streak.';
+        out.interim = `Hidden until ${exp.quick ? 'its days are over' : 'the planned sample is reached'}, so that nobody stops early on a lucky streak.`;
       }
     }
     if (exp.result) out.result = exp.result;

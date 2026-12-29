@@ -17,8 +17,9 @@
    owner can make one in a minute and share it, and it can't do more than ask the team for a text.
 
    Some things aren't steps, so nobody can take them out and no step can change them: the plan (PvE) that
-   everything serves, the meetings everything is decided in, the checks and the owner's yes before
-   customers see a test, the budget, the stop button, and that only real-world data counts.
+   everything serves, the meetings everything is decided in, what is at stake in every decision and what the
+   owner can miss in all (stakes.js), the checks and the owner's yes before customers see a test, the budget,
+   the stop button, and that only real-world data counts.
 
    The team goes through the steps from top to bottom, and each waits for the ones before it. Steps after
    the tests start once a test has ended; then the team starts again at the top, with what it learned. */
@@ -127,7 +128,7 @@ export const SETS = [
 
 const idsOf = steps => steps.map(s => s.id).join(' ');
 /* What the owner does before the team can go on. */
-const TRIES = s => (s.beach ? `asks a few people of each group in ${s.trying}` : `tries ${s.trying} once`);
+const TRIES = s => (s.side ? `${s.sheet ? 'tries the ideas' : 'shows the versions'} in ${s.trying}${s.sheet ? '' : ' to real people'}, and fills in ${s.sheet ? 'what was measured' : 'what they did'}` : s.beach ? `asks a few people of each group in ${s.trying}` : `tries ${s.trying} once`);
 const builtIn = id => LIBRARY.find(s => s.id === id) || null;
 /** The settings of a step that differ from how it comes, as the workflow keeps them. */
 const settingsOf = (s, base) => ({
@@ -434,8 +435,9 @@ export class Workflow {
   settle(before) {
     const had = id => before.steps.some(s => s.id === id);
     for (const r of this.h.meeting.deciding()) {
-      if (this.stepFor(r.work.kind, r.work.subject) === null) this.h.meeting.void(SYSTEM, r.id, 'The owner took this step out of the workflow.', { changed: true });
+      if (r.state !== 'learn' && this.stepFor(r.work.kind, r.work.subject) === null) this.h.meeting.void(SYSTEM, r.id, 'The owner took this step out of the workflow.', { changed: true });
     }
+    this.h.tries.letGo();
     if (had('growth') && !this.has('growth')) this.h.growth.unplugged();
     if (!had('growth') && this.has('growth')) this.h.growth.plugged();
     if (!had('understand') && this.has('understand')) this.h.understand.plugged();
@@ -510,12 +512,13 @@ export class Workflow {
       const yours = id => ({ step: s.id, wait: 'owner', text: s.review ? on(s, `the owner decides on ${id}.`, `decide on ${id}: go on, change the plan or stop.`) : on(s, `${id} waits for the owner’s yes.`, `${id} waits for your yes.`) });
       if (s.type === 'make') {
         if (s.waiting) return yours(s.waiting);
+        if (s.trying && s.side) return { step: s.id, wait: 'owner', text: on(s, `the owner ${TRIES(s)}.`, s.sheet ? `try the ideas in ${s.trying}, each once, and fill in what you measured.` : `show the versions in ${s.trying} to real people, and fill in what they did.`) };
         if (s.trying && s.beach) return { step: s.id, wait: 'owner', text: on(s, `the owner asks a few people of each group in ${s.trying} and fills in what they did.`, `ask a few people of each group in ${s.trying}, and fill in what they did.`) };
         if (s.trying) return { step: s.id, wait: 'owner', text: on(s, `the owner tries ${s.trying} once and fills in what was measured.`, `try ${s.trying} once, and fill in what you measured.`) };
         if (s.due) {
-          const back = s.why === 'sent_back' ? this.h.made.get(s.made).note : '', failed = s.why === 'failed', old = s.why === 'model', other = s.why === 'subject', won = s.why === 'won', group = s.why === 'group' ? this.h.made.aimOf(s).name : '', needs = s.why === 'need' ? this.h.made.aimOf(s).name : '';
-          return { step: s.id, kind: 'make', subject: s.id, text: on(s, `${s.model ? 'read business_model, and then ' : s.apart ? 'read take_apart, and then ' : s.beach ? 'read beachhead, and then ' : ''}draft your version (make_draft, step "${s.id}").${back ? ` The owner sent ${s.made} back: ${back}` : failed ? ` ${s.beach ? `No group in ${s.made} hangs low: find others.` : `${s.made} was tried and dropped: find another idea.`}` : won ? ` The group in ${s.made} is captured completely: find who comes next to them.` : old ? ` ${s.made} goes with an earlier business model: make it fit the one in use now.` : group ? ` ${s.made} wasn’t made for “${group}”, the group the team captures now: make it for them.` : needs ? ` The owner found out since ${s.made} that “${needs}” need something else than the team thought: make it for what they do need.` : other ? ` It is about ${subjectName(s.of)} now, and ${s.made} isn’t.` : ''}`,
-            back ? `the team makes it again. You sent ${s.made} back: ${back}` : failed ? (s.beach ? 'the team looks for other groups, because none of these hangs low.' : `the team looks for another idea, because ${s.made} didn’t hold.`) : won ? 'the team looks for the people next to the group that is yours now.' : old ? 'the team makes it again, because the business model changed.' : group ? `the team makes it again, for “${group}”.` : needs ? `the team makes it again, because “${needs}” need something else than it thought.` : s.apart ? `the team takes ${subjectName(s.of, { you: true })} apart.` : s.beach ? 'the team looks for the group that is easiest to capture.' : 'the team makes it.') };
+          const back = s.why === 'sent_back' ? this.h.made.get(s.made).note : '', failed = s.why === 'failed', old = s.why === 'model', other = s.why === 'subject', won = s.why === 'won', tried = s.why === 'tried' ? this.h.tries.get(s.tried) : null, group = s.why === 'group' ? this.h.made.aimOf(s).name : '', needs = s.why === 'need' ? this.h.made.aimOf(s).name : '';
+          return { step: s.id, kind: 'make', subject: s.id, text: on(s, `${s.model ? 'read business_model, and then ' : s.apart ? 'read take_apart, and then ' : s.beach ? 'read beachhead, and then ' : ''}draft your version (make_draft, step "${s.id}").${back ? ` The owner sent ${s.made} back: ${back}` : tried ? ` ${tried.end.note && tried.end.by === OWNER ? `The owner wants others than in ${tried.id}: ${tried.end.note}` : `Nothing came out of ${tried.id}: make others, with what it taught.`}` : failed ? ` ${s.beach ? `No group in ${s.made} hangs low: find others.` : `${s.made} was tried and dropped: find another idea.`}` : won ? ` The group in ${s.made} is captured completely: find who comes next to them.` : old ? ` ${s.made} goes with an earlier business model: make it fit the one in use now.` : group ? ` ${s.made} wasn’t made for “${group}”, the group the team captures now: make it for them.` : needs ? ` The owner found out since ${s.made} that “${needs}” need something else than the team thought: make it for what they do need.` : other ? ` It is about ${subjectName(s.of)} now, and ${s.made} isn’t.` : ''}`,
+            back ? `the team makes it again. You sent ${s.made} back: ${back}` : tried ? `the team makes others${tried.end.note && tried.end.by === OWNER ? `. You asked for something else than ${tried.id}: ${tried.end.note}` : `, with what ${tried.id} taught it.`}` : failed ? (s.beach ? 'the team looks for other groups, because none of these hangs low.' : `the team looks for another idea, because ${s.made} didn’t hold.`) : won ? 'the team looks for the people next to the group that is yours now.' : old ? 'the team makes it again, because the business model changed.' : group ? `the team makes it again, for “${group}”.` : needs ? `the team makes it again, because “${needs}” need something else than it thought.` : s.apart ? `the team takes ${subjectName(s.of, { you: true })} apart.` : s.beach ? 'the team looks for the group that is easiest to capture.' : 'the team makes it.') };
         }
       } else if (s.type === 'understand') {
         const w = this.h.understand.work();
@@ -540,7 +543,8 @@ export class Workflow {
   /** The workflow for anyone to read: every step, where it is, and what comes next. */
   view(reader) {
     const w = this.get(), next = this.next(reader);
-    const met = new Set(this.h.meeting.deciding().map(r => (this.stepFor(r.work.kind, r.work.subject) || {}).id));
+    /* A meeting that only still says what real people taught it, has decided. */
+    const met = new Set(this.h.meeting.deciding().filter(r => r.state !== 'learn').map(r => (this.stepFor(r.work.kind, r.work.subject) || {}).id));
     const tests = this.h.store.all('experiment');
     const stateOf = s => {
       if (s.type === 'growth') return 'beside';
@@ -557,15 +561,22 @@ export class Workflow {
     return {
       name: w.name,
       steps: w.steps.map(s => {
-        const last = s.type === 'make' ? this.h.made.onFrom(s) : null;
+        /* Once the plan says what the owner can miss, what can be lost with something says who decides on it. */
+        const last = s.type === 'make' ? this.h.made.onFrom(s) : null, on = s.type === 'make' && this.h.tries.on(s.id), staked = s.type === 'make' && this.h.meeting.staked('make', s.id);
         return {
-          step: s.id, name: s.name, state: stateOf(s), what: s.what || s.task,
-          ...(s.type === 'make' ? { parts: s.parts, repeat: s.beach ? 'Again once a group is captured' : REPEATS[s.repeat], waitsForOwner: s.ask, customersReadIt: s.seen } : {}),
+          step: s.id, name: s.name, state: stateOf(s), what: this.about(s),
+          ...(s.type === 'make' ? { parts: s.parts, repeat: s.beach ? 'Again once a group is captured' : REPEATS[s.repeat], ...(staked ? { decides: `With little to lose real people decide, and with much ${reader === OWNER ? 'you do' : 'the owner does'}` } : { waitsForOwner: s.ask }), customersReadIt: s.seen } : {}), ...(on ? { tries: on.id } : {}),
           ...(s.apart ? { takesApart: subjectName(s.of, { you: reader === OWNER }) } : {}), ...(s.note ? { ownerSays: s.note } : {}), ...(last ? { made: { id: last.id, title: last.title, status: last.status, ...(last.review ? { review: last.review.advice } : {}), ...(last.decision ? { decision: { what: last.decision.what, by: last.decision.by } } : {}), ...(last.focus ? { group: last.beach.groups[last.focus.n].name, won: isWon(last), ...(last.alone ? { alone: true } : {}) } : {}) } } : {}),
         };
       }),
       next: next.text,
     };
+  }
+
+  /** What a step does, in a sentence or two. Once the plan says what the owner can miss, only a test with much to lose waits
+      for their yes. */
+  about(s) {
+    return s.type === 'test' && this.h.meeting.staked('experiment', '') ? 'Shows versions to real people and lets your numbers decide which one wins. With little to lose nobody has to judge it first, and with much you say yes before it starts.' : s.what || s.task;
   }
 
   /* ---- sharing ---- */

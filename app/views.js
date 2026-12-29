@@ -13,6 +13,7 @@ import { appState, checkDraft, nextStep, todo, questionsAhead, NAMES, STAGE_STEP
 import { crew, face, icon, looks, me } from './art.js';
 import { askGroups, beachCard, beachFields, besideBeach, countForm, decidedView, groupsView } from './beachhead.js';
 import { askNow, needCard } from './needs.js';
+import { goesOfTest, goesView, missCard, onlyThese, othersPart, sideCard, stakeBlock, stakeLine, wentPart } from './stakes.js';
 import { CLOSING, besideIt, docsCard, goOnRow, newsCard, readIt, testDocs } from './documents.js';
 import { html, raw, askForm, button, outward, tile, row, list, pill, fold, line, area, choice, tickbox } from './html.js';
 import { sameSubject, subjectName } from '../src/apart.js';
@@ -22,7 +23,7 @@ import { besidePlan, modelFields, modelView, restsCard, whatIfs } from './model.
 import { APPS, called, opensAt, placeOf } from './outside.js';
 import {
   againText, amount, cap, currencyOf, dayText, detailsView, flowView, freedomText, growthViews, guestsView, habit, localDay, madeList, madeView, meetingView, nameOf, onDay, openTasks, plain, planView,
-  refusalText, roomText, settled, sheetParts, sizeText, standsNow, stepPic, stepsNow, stepView, story, testView, thinkingView, thinView, tidy, todoView, waitText, whenText,
+  refusalText, roomText, settled, sheetParts, sizeText, spendOf, stakesView, standsNow, stepPic, stepsNow, stepView, story, testView, thinkingView, thinView, tidy, todoView, waitText, whenText,
 } from './words.js';
 import { dayForm, filledDays, openDays, sourcesView, typesIn, lateFiles } from './numbers.js';
 
@@ -228,13 +229,15 @@ function buildList(h, id, { title = 'First, get it ready' } = {}) {
 
 function approvalCard(h, ui, x) {
   const v = todoView(h, x);
-  if (!x.experiment) return html`<section class="card you"><h2>${v.title}</h2>${list(v.points)}${row(button('approve', 'Say yes', { id: x.id, kind: 'primary' }), button('refuse', 'Say no', { id: x.id }))}</section>`;
+  const spend = spendOf(h, x);
+  if (!x.experiment) return html`<section class="card you"><h2>${v.title}</h2>${spend ? stakeBlock(stakesView(h, spend.stakes, spend.why)) : ''}${list(v.points)}${row(button('approve', 'Say yes', { id: x.id, kind: 'primary' }), button('refuse', 'Say no', { id: x.id }))}</section>`;
   const t = testView(h, x.experiment);
   const change = ui.asking === `change:${t.id}`, drop = ui.asking === `drop:${t.id}`, sure = ui.asking === `start:${t.id}`;
   const open = openTasks(h, t.id).length;
-  return html`<section class="card you"><h2>${v.title}</h2><p>${t.idea}</p>${versions(t)}<p>${t.size}</p>${chanceLine(t)}${besideIt(h, x)}
+  const high = !!t.stakes && t.stakes.high;
+  return html`<section class="card you"><h2>${v.title}</h2>${high ? stakeBlock(t.stakes) : ''}<p>${t.idea}</p>${versions(t)}${high ? '' : stakeBlock(t.stakes)}<p>${t.size}</p>${chanceLine(t)}${besideIt(h, x)}
     ${buildList(h, t.id)}
-    <h3>Then start it</h3><p>${v.text} So start once both versions work.</p>${v.points.map(p => html`<p class="small mut">${p}</p>`)}
+    <h3>Then start it</h3><p>${v.text} So start once ${t.versions.length > 2 ? 'every version works' : 'both versions work'}.</p>${v.points.map(p => html`<p class="small mut">${p}</p>`)}
     ${change ? html`<label for="change-${t.id}">What should be different?</label><textarea id="change-${t.id}" rows="3" data-keep></textarea>
       ${row(button('send-back', 'Send it back to the team', { id: x.id, exp: t.id, kind: 'primary' }), button('never-mind', 'Never mind'))}`
     : drop ? html`<p><b>Drop this test?</b> The team then looks for another one.</p>${row(button('drop', 'Drop it', { id: t.id, kind: 'primary' }), button('never-mind', 'Keep it'))}`
@@ -292,7 +295,8 @@ const bet = m => (m.sheet ? 'your test shows it helps' : m.beach ? `“${m.beach
 function madeCard(h, ui, x) {
   const v = todoView(h, x), m = madeView(h, x.id);
   if (ui.asking === `write:${m.step}`) return html`<section class="card you"><h2>Change ${m.thing}</h2><p>${m.sheet ? OWN.sheet : m.beach ? OWN.beach : 'The team works from yours as soon as you save it.'}</p>${writeForm(h, m.step)}</section>`;
-  return html`<section class="card you"><h2>${v.title}</h2><p>${v.text}</p>${partsOf(h, ui, m, askWorth(h, ui, m))}${servesText(m)}
+  const high = !!m.stakes && m.stakes.high;
+  return html`<section class="card you"><h2>${v.title}</h2><p>${v.text}</p>${high ? stakeBlock(m.stakes) : ''}${partsOf(h, ui, m, askWorth(h, ui, m))}${high ? '' : stakeBlock(m.stakes)}${servesText(m)}
     ${m.chance == null ? '' : html`<p>The team gives it a chance of ${m.chance} in 100 that ${bet(m)}.</p>${button('see', 'See how they decided', { tab: 'team', id: m.meeting, kind: 'link' })}`}
     ${madeActions(ui, m, [button('use-made', m.sheet ? 'I’ll try it' : m.beach ? 'I’ll ask them' : 'Use it', { id: m.id, kind: 'primary', pic: 'check' }), askChange(m), writeIt(m.step, 'Change it yourself'), button('ask', m.sheet ? 'Drop the idea' : 'Go on without it', { id: `drop:${m.id}`, kind: 'link' })])}
     ${m.seen ? html`<p class="small mut">The agents can’t put it online themselves. After your yes you find it under Team, to copy.</p>` : ''}</section>`;
@@ -390,7 +394,9 @@ function dataCard(h, ui, x) {
       <p class="small mut">Typing takes a minute at the end of each day: how many people came, how many paid, and how much.</p>`}</section>`;
 }
 
-const progress = t => (t.progress ? html`<div class="meters">${t.progress.map((p, i) => meter(letter(p.version, i), p.n, p.of, `${p.n.toLocaleString('en-US')} of ${p.of.toLocaleString('en-US')} ${t.units}`, `Version ${p.version}`))}</div>` : '');
+/* A quick test ends when its days are over, however many people came: so its days are what fills up. */
+const daysOf = t => { const n = Math.min(t.day.n, t.day.of); return html`<div class="meters">${meter('Days', n, t.day.of, `Day ${n} of at most ${t.day.of}`)}</div>`; };
+const progress = t => (t.quick && t.day ? daysOf(t) : t.progress ? html`<div class="meters">${t.progress.map((p, i) => meter(letter(p.version, i), p.n, p.of, `${p.n.toLocaleString('en-US')} of ${p.of.toLocaleString('en-US')} ${t.units}`, `Version ${p.version}`))}</div>` : '');
 
 function runningCard(h, ui, x) {
   const t = testView(h, x.id);
@@ -400,8 +406,11 @@ function runningCard(h, ui, x) {
   const late = days.length ? `Numbers are missing for ${days.length <= 3 ? days.map(d => dayText(d, today)).join(', ') : `${days.length} days`}.` : '';
   const files = sourcesView(h).some(s => s.on);
   const early = t.wait && today < t.wait.from;
-  return html`<section class="card ${x.asks ? 'you' : ''}"><h2>“${t.title}” is running</h2>
-    ${t.waitsForNumbers ? html`<p>Enough people came in; the result waits for the newest numbers.</p>` : ''}${progress(t)}
+  const over = h.experiments.over(h.experiments.get(x.id));
+  return html`<section class="card ${x.asks ? 'you' : ''}"><h2>“${t.title}” ${t.quick && t.quick.best ? 'goes once more' : 'is running'}</h2>
+    ${!t.quick ? '' : html`<p>${t.quick.best ? `Version ${t.quick.best.id}, “${t.quick.best.name}”, did best, and that can be luck. Now other people decide, between that one and version A.` : `${cap(plural(t.versions.length, 'version'))} side by side: what people do decides, and the best one then goes once more.`}</p>`}
+    ${over ? html`<p>Its days are over. It ends as soon as the numbers of its last days are in.</p>` : ''}
+    ${t.waitsForNumbers && !t.quick ? html`<p>Enough people came in; the result waits for the newest numbers.</p>` : ''}${progress(t)}
     ${early ? html`<p>The first people count ${onDay(t.wait.from, today)}, ${plural(t.wait.days, 'day')} after they started: only then it’s clear what they do. Until then there’s nothing to fill in for this test.</p>` : ''}
     ${typed && !early ? html`<p>${late || (t.wait && today === t.wait.from ? 'The first people count today. Fill in the numbers at the end of the day, or tomorrow.' : t.day.n > 1 ? 'All days up to today are filled in.' : 'Fill in the numbers for today at the end of the day, or tomorrow.')}</p>${row(button('fill', days.length ? `Fill in ${dayText(days[0], today)}` : 'Fill in today', { day: days[0] || today, kind: days.length ? 'primary' : '', pic: 'edit' }))}` : ''}
     ${files ? html`<p>${x.files.length ? `The newest numbers from ${and(x.files)} are more than two days old.` : 'Bring in the newest file as it comes.'}</p>${row(button('see', 'Bring in a file', { tab: 'numbers', id: 'file-box', pic: 'file', kind: x.files.length && !days.length ? 'primary' : '' }))}` : ''}
@@ -415,6 +424,8 @@ function todoCard(h, ui, x) {
   if (x.kind === 'made') return madeCard(h, ui, x);
   if (x.kind === 'pitstop') return pitStopCard(h, ui, x);
   if (x.kind === 'try') return tryCard(h, ui, x);
+  if (x.kind === 'side') return sideCard(h, ui, x);
+  if (x.kind === 'again') return onlyThese(h, x);
   if (x.kind === 'ask') return askCard(h, ui, x);
   if (x.kind === 'count') return countCard(h, ui, x);
   if (x.kind === 'outside') return passCard(h, ui, x);
@@ -484,10 +495,13 @@ export function todayView(h, ui) {
   const growth = growthViews(h).map(g => html`<section class="card"><h2>${g.title}</h2><p>${g.text}</p><p class="small mut">${g.next}</p></section>`);
   /* On a wide screen what people need stands next to what they get for it, and that takes the wide column. */
   const needs = needCard(h, ui);
-  return html`<div class="two today"><div class="main">${first}${cards}${ui.phone ? '' : needs}</div><div class="side">${newsCard(h, waits)}${beachCard(h, ui)}${ui.phone ? needs : ''}${restsCard(h, ui)}${growth}${storyView(h, ui)}</div></div>`;
+  return html`<div class="two today"><div class="main">${first}${cards}${ui.phone ? '' : needs}</div><div class="side">${newsCard(h, waits)}${beachCard(h, ui)}${ui.phone ? needs : ''}${missCard(h, ui)}${restsCard(h, ui)}${growth}${storyView(h, ui)}</div></div>`;
 }
 
 /* ---------- tests ---------- */
+
+/* The versions of a quick test that weren't shown to anybody, and why. */
+const heldOf = t => (!t.quick || !t.quick.held.length ? '' : html`<h4>Not shown to anybody</h4><ul class="items">${t.quick.held.map(x => html`<li><b>${x.text}</b>${x.why.map(w => html`<span>${w}</span>`)}</li>`)}</ul>`);
 
 function testCard(h, ui, id, docs) {
   const t = testView(h, id);
@@ -497,11 +511,11 @@ function testCard(h, ui, id, docs) {
   const end = ui.asking === `end:${id}`;
   return html`<article class="card test" id="at-${id}"><p>${pill(t.label, t.tone)}</p><h2>${t.title}</h2>
     ${t.result ? html`<p class="big">${t.result}</p>` : ''}${t.after ? html`<p>From then on everyone gets version ${t.after.version}, “${t.after.name}”.</p>` : ''}<p>${t.idea}</p>
-    ${t.day ? html`<p>Day ${t.day.n} of about ${t.day.of}.</p>` : ''}${progress(t)}
+    ${t.day && !t.quick ? html`<p>Day ${t.day.n} of about ${t.day.of}.</p>` : ''}${progress(t)}${goesView(goesOfTest(h, h.experiments.get(id)))}
     ${t.soFar ? fold(ui, `far-${id}`, 'How it goes so far', html`<ul class="items">${t.soFar.map(s => html`<li><b>Version ${s.version}</b><span>${s.text}</span></li>`)}</ul>
-      <p class="small mut">Don’t decide on this. An early lead often disappears, so the test only decides once enough people have come in.</p>`) : ''}
+      <p class="small mut">Don’t decide on this. An early lead often disappears, so the test only decides ${t.quick ? 'when its days are over' : 'once enough people have come in'}.</p>`) : ''}
     ${t.advice ? html`<p>${t.advice}</p>` : ''}
-    ${fold(ui, `what-${id}`, 'The versions', html`${versions(t)}<ul class="items"><li><b>It should bring</b><span>${t.goal}</span></li>${t.limits.length ? html`<li><b>It must not break</b>${t.limits.map(l => html`<span>${l}</span>`)}</li>` : ''}</ul>
+    ${fold(ui, `what-${id}`, 'The versions', html`${versions(t)}<ul class="items"><li><b>It should bring</b><span>${t.goal}</span></li>${t.limits.length ? html`<li><b>It must not break</b>${t.limits.map(l => html`<span>${l}</span>`)}</li>` : ''}</ul>${ended ? '' : stakeBlock(t.stakes)}${heldOf(t)}
       <p>${t.size}</p><p class="small mut">${t.guess}</p>`, { open: !ended })}
     ${t.chance && !ended ? chanceLine(t) : t.meeting ? html`<p>${button('see', 'How the team decided on it', { tab: 'team', id: t.meeting, kind: 'link' })}</p>` : ''}
     ${testDocs(docs, id)}${t.status === 'awaiting_approval' ? row(button('see', 'Decide on it', { tab: 'today', id: '', kind: 'primary' })) : ''}
@@ -517,7 +531,7 @@ export function testsView(h, ui) {
   const ids = h.store.all('experiment').map(e => e.id).reverse();
   const think = thinkingView(h), docs = h.documents.list();
   return html`<div class="two"><div class="main">${ids.length ? ids.map(id => testCard(h, ui, id, docs)) : html`<section class="card"><h2>No tests yet</h2>
-      <p>The team chooses the first one in a meeting. A test shows two versions to real people, and real numbers say which one is better.</p></section>`}</div>
+      <p>The team chooses the first one in a meeting. A test shows versions side by side to real people, and real numbers say which one is better.</p></section>`}</div>
     <div class="side">${think ? html`<section class="card"><h2>What the team thinks</h2><p class="small mut">${think.question}</p><p>${think.conclusion}</p>
       <ul class="items">${think.ideas.map(i => html`<li><b>${i.title}</b><span>${i.claim}</span><span>${pill(i.state, i.tone)}</span></li>`)}</ul>
       ${think.few ? html`<p class="small mut">Where a few could decide: ${lowFirst(think.few)}</p>` : ''}
@@ -612,11 +626,12 @@ function meetingCard(h, ui, id, first) {
   const title = html`<span class="meet-title"><span>${pill(m.label, m.tone)}</span><b>${m.title}</b>${m.chosen && m.chosen !== m.title ? html`<span class="mut">${m.chosen}</span>` : ''}</span>`;
   return html`<div id="at-${id}">${fold(ui, `meet-${id}`, title, html`
     ${m.decided ? html`<p><b>${m.decided}</b></p>` : ''}
-    ${m.live && p ? html`<p>${[p.drafted && `${p.drafted} proposed`, p.passed && `${p.passed} had no proposal`, p.voted && `${p.voted} voted`, p.round1 && `${p.round1} estimated`, p.talked && `${p.talked} discussed`].filter(Boolean).join(', ') || 'It has just begun'}. Nobody sees the others’ work until everyone is done.</p>` : ''}
-    ${m.proposals.length ? html`<h3>The proposals</h3><ul class="votes">${m.proposals.map(x => html`<li><b>${x.title}</b>${x.text ? html`<span>${x.text}</span>` : ''}${x.same > 1 ? html`<span class="small mut">${x.same} agents proposed this.</span>` : ''}
+    ${m.live && p ? html`<p>${[p.drafted && `${p.drafted} proposed`, p.passed && `${p.passed} had no proposal`, p.looked && `${p.looked} looked for danger`, p.voted && `${p.voted} voted`, p.round1 && `${p.round1} estimated`, p.talked && `${p.talked} discussed`, p.learnt && `${p.learnt} said what it taught`].filter(Boolean).join(', ') || 'It has just begun'}. Nobody sees the others’ work until everyone is done.</p>` : ''}
+    ${m.proposals.length ? html`<h3>The proposals</h3><ul class="votes">${m.proposals.map(x => html`<li><b>${x.title}</b>${x.text ? html`<span>${x.text}</span>` : ''}${x.same > 1 ? html`<span class="small mut">${x.same} agents proposed this.</span>` : ''}${stakeLine(x)}
       ${x.votes == null || !m.votes ? '' : html`<span class="score"><i style="width:${(x.votes / most) * 100}%"></i><span>${plural(x.votes, 'vote')}</span></span>`}</li>`)}</ul>` : ''}
     ${m.chances.length ? html`<h3>What they expect</h3><p class="small mut">${m.chanceOf}, on a line from 0 to 100. Each dot is one agent, before they talked${m.chances.some(c => c.after != null) ? '; the mark is what they settled on after' : ''}.</p>
       ${m.chances.map(c => html`<div class="chance"><p><b>${c.title}</b>: ${c.before.low === c.before.high ? c.before.low : `${c.before.low} to ${c.before.high}`} in 100${c.after == null ? '' : `, then ${c.after}`}</p>${strip(c)}${fold(ui, `why-${id}-${m.chances.indexOf(c)}`, 'Why they think so', list(c.reasons))}</div>`)}` : ''}
+    ${wentPart(h, m)}${m.taught.length ? html`<h3>What it taught them</h3>${list(m.taught)}` : ''}${m.tried ? othersPart(h, ui, id) : ''}
     ${m.said.length ? html`<h3>What they said</h3>${list(m.said)}` : ''}${m.outcome ? html`<p><b>${m.outcome}</b></p>` : ''}
     ${m.without.length ? html`<p class="small mut">The team went on without ${and(m.without)}.</p>` : ''}`, { open: first, cls: 'card' })}</div>`;
 }
@@ -625,7 +640,7 @@ function meetingCard(h, ui, id, first) {
 
 /* The two ways an agent from outside takes part here. The first is the owner's work, the second the team's. */
 const WAYS_IN = [
-  ['hand', 'pass', 'you', 'You pass its questions on', 'It lives in another app, like ChatGPT or Gemini. In a meeting you copy three questions to it, and paste its answers here.'],
+  ['hand', 'pass', 'you', 'You pass its questions on', 'It lives in another app, like ChatGPT or Gemini. In a meeting you copy three or four questions to it, and paste its answers here.'],
   ['instructions', 'plug', 'team', 'It works here by itself', 'You paste the instructions it was made with. It runs on your Claude, like the others.'],
 ];
 
@@ -677,7 +692,7 @@ function madeFold(h, ui, id) {
     trying: [button('see', m.beach ? 'Fill in what people did' : 'Fill in what you measured', { tab: 'today', kind: 'primary' }), copy],
     dropped: again, replaced: [copy], failed: [copy],
   }[m.status] || [];
-  return html`<div id="at-${id}">${fold(ui, id, title, ui.asking === `write:${m.step}:${id}` ? writeForm(h, m.step, id) : html`${m.stop ? pastStop(h, ui, m) : partsOf(h, ui, m, askWorth(h, ui, m))}${servesText(m)}
+  return html`<div id="at-${id}">${fold(ui, id, title, ui.asking === `write:${m.step}:${id}` ? writeForm(h, m.step, id) : html`${m.stop ? pastStop(h, ui, m) : partsOf(h, ui, m, askWorth(h, ui, m))}${servesText(m)}${m.tried ? html`<p>${m.tried}</p>` : ''}
     ${m.note ? html`<p>You asked for a change: “${m.note}”</p>` : ''}${m.stale ? html`<p>Your plan has changed since. Ask for a change if this no longer fits it.</p>` : ''}${m.outgrown ? html`<p>${{ group: 'The team captures another small group now, so it makes this again.', need: 'These people turned out to need something else, so the team makes this again.', model: 'The business model has changed since, so the team makes this again.' }[m.outgrown]}</p>` : ''}
     ${actions.length ? madeActions(ui, m, actions) : ''}${m.meeting ? html`<p>${button('see', 'How the team decided on it', { tab: 'team', id: m.meeting, n: id, kind: 'link' })}</p>` : ''}`, { cls: 'card' })}</div>`;
 }
@@ -697,17 +712,17 @@ export function teamView(h, ui) {
   const shown = ui.more.meetings ? rounds : rounds.slice(0, 8);
   const mood = ui.busy && ui.busy.kind === 'run' ? 'busy' : h.stopped() ? 'asleep' : '';
   const made = madeList(h, { all: ui.more.made });
-  const tests = h.workflow.has('test');
+  const tests = h.workflow.has('test'), room = h.tries.room();
   return html`<section class="card us"><div><h2>${agents.length ? plural(agents.length, 'agent') : 'The team'}</h2><p>${sizeText(h)}${waits ? ` ${waits}` : ''}</p>
       <p class="mut small">Nobody is in charge. They decide everything together, and nobody sees who said what.</p></div>
     <div>${agents.length ? html`<ul class="faces ${mood}">${agents.map((a, i) => html`<li>${raw(face(faces[i], i, agents.length))}<span>${called(h, a.id)}</span>${tags.has(a.id) ? html`<span class="tag">${tags.get(a.id)}</span>` : ''}</li>`)}</ul>` : ''}
       ${ui.asking.startsWith('outside:new') ? '' : row(button('ask', 'Add an agent from outside', { id: 'outside:new', pic: 'plus' }))}</div></section>
     <div class="two"><div class="main">${guestsPart(h, ui)}<section class="card"><h2>The steps they take</h2>
-        <ol class="steps">${stepsNow(h).map(s => html`<li>${stepTile(s)}<span class="about"><b>${s.name}</b>${s.type === 'make' ? html`<span class="tag">${habit(s, tests)}</span>` : ''}</span>${pill(s.label, s.tone)}</li>`)}</ol>${row(changeSteps('team'))}</section>
+        <ol class="steps">${stepsNow(h).map(s => html`<li>${stepTile(s)}<span class="about"><b>${s.name}</b>${s.type === 'make' ? html`<span class="tag">${habit(s, tests, room)}</span>` : ''}</span>${pill(s.label, s.tone)}</li>`)}</ol>${row(changeSteps('team'))}</section>
       ${made.ids.length ? html`<h2>What they made</h2>${made.ids.map(id => madeFold(h, ui, id))}
         ${made.earlier ? button('more', ui.more.made ? 'Show less' : `Show ${plural(made.earlier, 'earlier one')}`, { id: 'made', kind: 'link' }) : ''}` : ''}
       <h2>Their meetings</h2>
-      ${rounds.length ? shown.map((id, i) => meetingCard(h, ui, id, i === 0)) : html`<section class="card"><p>They haven’t met yet. The team decides everything in a meeting: each agent proposes something in private, they vote without names, estimate how likely it is to work, discuss it and decide.</p></section>`}
+      ${rounds.length ? shown.map((id, i) => meetingCard(h, ui, id, i === 0)) : html`<section class="card"><p>They haven’t met yet. The team decides everything in a meeting: ${room ? 'each agent proposes something in private and says what can be lost with it. With little to lose, real people decide. With much to lose, the team weighs it together, and you decide.' : 'each agent proposes something in private, they vote without names, estimate how likely it is to work, discuss it and decide.'}</p></section>`}
       ${rounds.length > 8 ? button('more', ui.more.meetings ? 'Show less' : `Show all ${rounds.length} meetings`, { id: 'meetings', kind: 'link' }) : ''}</div>
     <div class="side"><section class="card"><h2>What they may do alone</h2><p>${freedomText(h)}</p>${next ? meter('Forecasts checked', t.record.resolved || 0, next.minResolved, `${t.record.resolved || 0} of ${next.minResolved}`) : ''}</section>
       ${fold(ui, 'log', `The full log: ${h.store.eventCount().toLocaleString('en-US')} events`, html`<p class="small mut">Everything that happened, as the harness wrote it down. Nothing in it is ever changed.</p>${fullLog(h, ui)}`, { cls: 'card' })}</div></div>`;
@@ -720,8 +735,8 @@ const GROUPS = [['understand', 'Understand'], ['make', 'Make'], ['sell', 'Sell']
 
 /** How a step is done: how often, and whether it waits for a yes. At a pit stop only going on can be left to
     the team. */
-const habits = (f, s) => html`${s.beach ? '' : choice(f('repeat'), 'How often?', s.repeat || 'once', OFTEN)}${s.review ? tickbox(f('ask'), 'It always waits for me', s.ask, 'Without this, the team goes on by itself when that is its advice. A change to the plan or a stop always waits for you.')
-  : tickbox(f('ask'), 'It waits for my yes', s.ask ?? true, 'Nothing is done with it before you have read it.')}`;
+const habits = (f, s, room = null) => html`${s.beach ? '' : choice(f('repeat'), 'How often?', s.repeat || 'once', OFTEN)}${s.review ? tickbox(f('ask'), 'It always waits for me', s.ask, 'Without this, the team goes on by itself when that is its advice. A change to the plan or a stop always waits for you.')
+  : tickbox(f('ask'), 'It waits for my yes', s.ask ?? true, room && (s.seen || s.sheet) ? 'With little to lose, what real people do decides instead. With much to lose it always waits for you.' : 'Nothing is done with it before you have read it.')}`;
 /** What makes a step the owner's own. */
 const ownFields = (f, s = {}) => html`${line(f('name'), 'Name', s.name, 'Recipe of the week')}
   ${area(f('task'), 'What should the team make?', s.task, { place: 'One recipe that a family can cook in 20 minutes, with what is in season.' })}
@@ -733,12 +748,12 @@ function block(h, ui, s, i, tests, now) {
   const n = h.workflow.get().order.length;
   const f = k => `s-${s.id}-${k}`;
   const open = ui.steps.edit === s.id;
-  const form = () => html`<div class="write">${s.own ? ownFields(f, s) : ''}${s.apart ? stepSubject(f, s, ui) : ''}${s.type === 'make' ? habits(f, s) : ''}
+  const form = () => html`<div class="write">${s.own ? ownFields(f, s) : ''}${s.apart ? stepSubject(f, s, ui) : ''}${s.type === 'make' ? habits(f, s, h.tries.room()) : ''}
       ${s.apart && !s.note ? '' : area(f('note'), 'What should the team know about it?', s.note, { rows: 2, place: 'Write it for teachers, and keep it short.' })}</div>
     ${s.type === 'make' && !s.own ? html`<p class="small mut">It has these parts: ${and(s.parts.map(lowFirst))}.</p>` : ''}
     ${row(button('save-step', 'Save', { id: s.id, kind: 'primary', pic: 'check' }), button('edit-step', 'Never mind', { id: '' }), s.own ? button('copy-step', 'Copy it to share', { id: s.id, pic: 'copy' }) : '')}`;
-  return html`<li class="block ${ui.steps.fresh === s.id ? 'fresh' : ''}" id="block-${s.id}" tabindex="-1"><div class="head">${stepTile(s)}<div><h3>${s.name}</h3><p>${s.what || s.task}</p></div>${now ? pill(now.label, now.tone) : ''}</div>
-    ${s.type === 'make' && !open ? html`<p class="small mut">${habit(s, tests)}</p>` : ''}${s.apart && !open ? subjectLine(s) : ''}${s.note && !open ? html`<p class="small">You told the team: “${s.note}”</p>` : ''}
+  return html`<li class="block ${ui.steps.fresh === s.id ? 'fresh' : ''}" id="block-${s.id}" tabindex="-1"><div class="head">${stepTile(s)}<div><h3>${s.name}</h3><p>${h.workflow.about(s)}</p></div>${now ? pill(now.label, now.tone) : ''}</div>
+    ${s.type === 'make' && !open ? html`<p class="small mut">${habit(s, tests, h.tries.room())}</p>` : ''}${s.apart && !open ? subjectLine(s) : ''}${s.note && !open ? html`<p class="small">You told the team: “${s.note}”</p>` : ''}
     ${open ? form() : row(...(i < 0 ? [] : [button('step-up', '', { id: s.id, to: i, pic: 'up', kind: 'round', says: `Move “${s.name}” up`, off: !i }), button('step-down', '', { id: s.id, to: i + 2, pic: 'down', kind: 'round', says: `Move “${s.name}” down`, off: i === n - 1 })]),
       button('edit-step', 'Change', { id: s.id, says: `Change “${s.name}”` }), button('take-out', 'Take out', { id: s.id, says: `Take out “${s.name}”` }))}</li>`;
 }
@@ -812,7 +827,7 @@ export function planTab(h, ui) {
   return html`<div class="two"><div class="main">${ui.phone ? docsCard(h) : ''}<section class="legend"><h2>${p.title}</h2>${planBody(h, ui)}
       ${row(button('reopen', 'Change the plan', { pic: 'edit', off: off || !ui.claude }), button('copy-plan', 'Copy the plan', { pic: 'copy' }))}
       <p class="small mut">Version ${p.version}. You agreed on it ${when(p.agreedAt, h.now())}.</p></section></div>
-    <div class="side">${ui.phone ? '' : docsCard(h)}${besideBeach(h)}${besidePlan(h)}${besideApart(h, ui.apart.done)}${thin.length ? html`<section class="card"><h2>Good to know</h2>${list(thin)}<p>Fill it in with Claude, under “Change the plan”.</p></section>` : ''}
+    <div class="side">${ui.phone ? '' : docsCard(h)}${missCard(h, ui, { always: true })}${besideBeach(h)}${besidePlan(h)}${besideApart(h, ui.apart.done)}${thin.length ? html`<section class="card"><h2>Good to know</h2>${list(thin)}<p>Fill it in with Claude, under “Change the plan”.</p></section>` : ''}
       <section class="card"><h2>What the plan does</h2><p>It is the programme of requirements (<span lang="nl">programma van eisen</span>). It starts from the problem and what customers want. Everything the team does has to serve something in it, and it never breaks what must be true or a fixed limit.</p><p>It grows with what you find out, and only you can change it.</p></section>
       <section class="card">${h.stopped() ? html`<h2>${h.documents.closed() ? 'The project is closed' : 'Everything is paused'}</h2>${goOnRow(h, button('docs-end', 'Close the project', { kind: 'link' }))}`
     : html`<h2>Pause everything</h2><p>Every test stops counting, and the team does nothing until you let it go on.</p>${row(button('pause', 'Pause everything', { pic: 'pause' }), button('docs-end', 'Close the project', { kind: 'link' }))}`}</section>
@@ -827,11 +842,11 @@ export const tabBar = (tab, n) => TABS.map(([id, label]) => html`<button type="b
 
 /* How a business goes, for someone who starts one: the same stations as in its flow. */
 const HOW = [
-  ['plan', 'you', 'You', 'Make a plan with Claude', 'The problem you solve, what customers want, what must never go wrong and what it may cost.'],
-  ['meet', 'team', 'The team', 'Decides what to try', 'The agents hold meetings: each proposes something, they vote, and they go ahead with the best chance. A bigger budget gets a bigger team, and you can add agents of your own.'],
-  ['yes', 'you', 'You', 'Say yes before anything starts', 'You get instructions for building it, for yourself, for someone you know or for Claude in a new chat.'],
-  ['people', 'live', 'Real people', 'Try the versions', 'At the end of each day you fill in how many came, how many paid, and how much.'],
-  ['win', 'good', 'The numbers', 'Decide which one wins', 'What really works stays, and profit counts most. Then the team picks the next thing to try.'],
+  ['plan', 'you', 'You', 'Make a plan with Claude', 'The problem you solve, what customers want, what must never go wrong, and what you can afford to lose.'],
+  ['meet', 'team', 'The team', 'Decides what to try', 'Each agent proposes something and says what can be lost with it. With little to lose they try several side by side. With much to lose they weigh it first, and you decide.'],
+  ['yes', 'you', 'You', 'Put it in front of people', 'Nothing goes out without you. You get the texts to copy, and instructions for building the rest: for yourself, for someone you know or for Claude in a new chat.'],
+  ['people', 'live', 'Real people', 'Try the versions', 'You fill in how many saw each one, how many said yes or paid, and how much.'],
+  ['win', 'good', 'The numbers', 'Decide which one wins', 'The best one has to do it again with other people, because the first time can be luck. What really works stays, and profit counts most.'],
 ];
 /** What can be plugged in, for someone who starts a business. */
 export const blocksView = () => html`<h3>You choose the steps</h3><p>They work like building blocks. Plug in what your business needs, take out what it doesn’t, put them in another order, or make your own.</p>

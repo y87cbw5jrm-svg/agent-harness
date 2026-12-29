@@ -466,7 +466,7 @@ export class Documents {
       if (a) {
         return a.status === 'pending' ? waits : box({ approved: t('The owner said yes', 'De opdrachtgever zei ja'), rejected: t('The owner said no', 'De opdrachtgever zei nee') }[a.status] || t('Withdrawn: the test was changed or dropped', 'Ingetrokken: de test is gewijzigd of vervallen'), a.decidedAt, a.status === 'withdrawn' ? '' : a.note, begun);
       }
-      return exp && exp.launch ? box(exp.launch.by === OWNER ? t('The owner started the test', 'De opdrachtgever startte de test') : t('The team started the test within the room it has', 'Het team startte de test binnen de ruimte die het heeft'), exp.startedAt) : waits;
+      return exp && exp.launch ? box(exp.launch.by === OWNER ? t('The owner started the test', 'De opdrachtgever startte de test') : exp.quick ? t('The team started the test, because little can be lost with it', 'Het team startte de test, omdat er weinig mee te verliezen valt') : t('The team started the test within the room it has', 'Het team startte de test binnen de ruimte die het heeft'), exp.startedAt) : waits;
     }
     const m = h.store.get('made', id), d = m && m.decision;
     if (!d) return m && m.status === 'sent_back' ? box(t('The owner sent it back to the team', 'De opdrachtgever stuurde het terug naar het team'), m.endedAt, m.note) : m && m.status === 'dropped' ? box(t('Dropped: the step was taken out of the workflow', 'Vervallen: de stap is uit de werkwijze gehaald')) : waits;

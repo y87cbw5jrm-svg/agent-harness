@@ -60,7 +60,7 @@ describe('the walk past every stage', { concurrency: 3, skip: noBrowser }, () =>
   it('goes from the start page to the last document, and says at each stage where you are', () => using(undefined, OK, async app => {
     const { page, problems, text, wait, stored } = app;
     await opened(app);
-    assert.match(flat(await text('#fb-home')), /^Say what has to change This version of the app is for your feedback\. .* See every stage All stages 34 stages to look at$/);
+    assert.match(flat(await text('#fb-home')), /^Say what has to change This version of the app is for your feedback\. .* See every stage All stages 35 stages to look at$/);
     await page.click('#b-fb-walk');
     for (const [i, s] of STAGES.entries()) {
       await here(app, s.id);
@@ -86,7 +86,7 @@ describe('the walk past every stage', { concurrency: 3, skip: noBrowser }, () =>
     const { page, text, wait } = app;
     await opened(app, 'agree');
     await wait('#b-agree');
-    for (const [id, sel, says] of [['steps', '#editor', /Take a business apart/], ['pieces', '#apart', /Boxful, taken apart/], ['approve', '#panel', /Start “A guided first week”\?/], ['guest', '#panel', /A question for Max/], ['result', '#panel', /Show everyone version B/], ['groups', '#panel', /Start at one school gate.*Parents on one school square.*I’ll ask them/], ['asking', '#panel', /Ask a few people.*Save what they did/], ['beach', '#panel', /What do you see them do now\?.*Your beachhead.*Parents on one school square.*They don’t all come back by themselves yet/], ['won', '#panel', /You captured your beachhead.*Parents on one school square.*This group is yours, completely/], ['next', '#panel', /Which small group comes next\?.*Parents of the other schools in town/], ['only', '#panel', /Your monopoly\s+Captured\s+Parents on one school square\s+Captured\s+Parents of the other schools in town\s+Captured\s+Bakers who start at four\s+You are the only one in dinner plans for people who have no time to think about them/], ['pitstop', '#panel', /The team advises you to change the plan.*In “Parents on one school square”, 3 people pay/], ['growth', '#panel', /More people come straight to you/], ['doc', '#docs', /Weekly meal planner.*Version 2/]]) {
+    for (const [id, sel, says] of [['steps', '#editor', /Take a business apart/], ['pieces', '#apart', /Boxful, taken apart/], ['try', '#panel', /Try these 2 ideas once.*Little can be lost with this.*Two neighbours, one trip.*See what it says/], ['side', '#panel', /Show these 3 versions of the offer to real people.*What people do decides, and most may fail.*take 6 for each.*See which one wins.*1 version is held back/], ['again', '#panel', /Show “One dinner, at three o’clock” once more, to other people.*The first time.*4 of 6.*See if it holds/], ['made', '#panel', /Decide on the offer.*When it goes wrong.*A child with an allergy gets a dinner with nuts in it.*Your customers’.*No nuts, and somebody checked.*Go on without it/], ['approve', '#panel', /Start “Guided week or Price shown”\?.*Little can be lost with this/], ['guest', '#panel', /A question for Max/], ['result', '#panel', /Show everyone version B/], ['groups', '#panel', /Start at one school gate.*Parents on one school square.*I’ll ask them/], ['asking', '#panel', /Ask a few people.*Save what they did/], ['beach', '#panel', /What do you see them do now\?.*Your beachhead.*Parents on one school square.*They don’t all come back by themselves yet/], ['won', '#panel', /You captured your beachhead.*Parents on one school square.*This group is yours, completely/], ['next', '#panel', /Which small group comes next\?.*Parents of the other schools in town/], ['only', '#panel', /Your monopoly\s+Captured\s+Parents on one school square\s+Captured\s+Parents of the other schools in town\s+Captured\s+Bakers who start at four\s+You are the only one in dinner plans for people who have no time to think about them/], ['pitstop', '#panel', /The team advises you to change the plan.*In “Parents on one school square”, 10 people pay/], ['growth', '#panel', /More people come straight to you/], ['doc', '#docs', /Weekly meal planner.*Version 2/]]) {
       await page.goto(`${app.url}#stage-${id}`);
       await here(app, id);
       assert.match(flat(await text(sel)), says, id);
@@ -182,7 +182,7 @@ describe('a note', { concurrency: 3, skip: noBrowser }, () => {
     await opened(app, 'made');
     await page.click('#b-fb-give');
     assert.equal(await focus(page), 'fb-title');
-    assert.match(flat(await text('#fb-note')), /^What the team made Can you judge what the team made here, and say what should be different\? Good Unclear Change Broken What do you think of it\? Point at a part of the screen Save this note Save and go on What is on the screen now goes along/);
+    assert.match(flat(await text('#fb-note')), /^You decide Do you see what can go wrong here, and do you know enough to decide\? Good Unclear Change Broken What do you think of it\? Point at a part of the screen Save this note Save and go on What is on the screen now goes along/);
     assert.equal(await page.locator('#fb-bar').isHidden(), true);
     /* It says what is missing, and where. */
     const refused = async says => { await page.click('#b-fb-save'); assert.equal(await text('#fb-note [role=alert]'), says); assert.equal(await focus(page), 'fb-text'); };
@@ -217,13 +217,13 @@ describe('a note', { concurrency: 3, skip: noBrowser }, () => {
     await page.waitForFunction(() => localStorage.getItem('agent-harness-notes') === '{}');
     const [note, ...more] = notesIn(stored);
     assert.equal(more.length, 0);
-    assert.deepEqual([note.kind, note.text, note.stage, note.stageName], ['change', 'I want to say no here too.', 'made', 'What the team made']);
+    assert.deepEqual([note.kind, note.text, note.stage, note.stageName], ['change', 'I want to say no here too.', 'made', 'You decide']);
     assert.equal(note.part.says, 'Use it');
-    assert.match(note.part.inside, /Read the offer/);
+    assert.match(note.part.inside, /Decide on the offer/);
     assert.equal(await page.evaluate(p => document.querySelector(p)?.innerText.trim(), note.part.path), 'Use it', 'the path leads to it');
     assert.deepEqual(note.where, { example: true, business: 'Weekly meal planner', tab: 'today', window: '' });
     assert.deepEqual(note.screen, { width: 390, height: 844, dark: false, touch: false });
-    assert.match(note.seen, /Read the offer[\s\S]*Seven dinners, five minutes/);
+    assert.match(note.seen, /Decide on the offer[\s\S]*No nuts, and somebody checked/);
     assert.match(note.code, /todayView/);
     assert.match(note.version, /^[0-9a-f]{7,}\+?$/);
 
@@ -460,7 +460,7 @@ describe('the notes and Claude', { concurrency: 3, skip: noBrowser }, () => {
     assert.match(flat(await text('#fb-send')), /^3 notes for Claude Claude gets them in the chat where this app is made, changes the app, and answers you here\. Send them to Claude Copy them Say something about the whole app$/);
     await page.click('#b-fb-send');
     await wait('#fb-send', /Claude has all your notes/);
-    assert.deepEqual(await page.evaluate(() => window.__sent.map(t => t.split('\n\n'))), [['Feedback on the agent harness app: 3 notes.', '1. What the team made, in the example: should change\n   The price first.', '2. How numbers come in, in the example: not clear\n   Which file?', '3. How numbers come in, in the example: good', 'How to read and answer them: app/feedback/README.md in agent-harness.']]);
+    assert.deepEqual(await page.evaluate(() => window.__sent.map(t => t.split('\n\n'))), [['Feedback on the agent harness app: 3 notes.', '1. You decide, in the example: should change\n   The price first.', '2. How numbers come in, in the example: not clear\n   Which file?', '3. How numbers come in, in the example: good', 'How to read and answer them: app/feedback/README.md in agent-harness.']]);
     assert.match(flat(await text('#fb-send')), /Sent\. Claude answers here, with each note\./);
     assert.equal(await page.locator('#b-fb-send').count(), 0, 'there is nothing more to send');
     await page.waitForFunction(() => localStorage.getItem('agent-harness-notes') === '{}');
@@ -471,7 +471,7 @@ describe('the notes and Claude', { concurrency: 3, skip: noBrowser }, () => {
     await answered(app, file.id, { got: later(), said: [{ at: later(), state: 'question', text: 'Would “a table from your shop” be clearer?' }] });
     await answered(app, good.id, { got: later() });
     await wait('#fb-send', /Claude answered 2 notes/);
-    assert.match(flat(await text('.fb-mine')), /How numbers come in Unclear Which file\? Claude A question for you Would “a table from your shop” be clearer\? Answer It’s fine like this Throw away What the team made Change this The price first\. Claude Changed The price is <b>under<\/b> the title now\. That’s right now Not right yet Throw away How numbers come in Good Claude has read this/);
+    assert.match(flat(await text('.fb-mine')), /How numbers come in Unclear Which file\? Claude A question for you Would “a table from your shop” be clearer\? Answer It’s fine like this Throw away You decide Change this The price first\. Claude Changed The price is <b>under<\/b> the title now\. That’s right now Not right yet Throw away How numbers come in Good Claude has read this/);
     await page.click(`#b-fb-right-${price.id}`);
     await wait('#toast', 'Good. This one is settled.');
     await page.click(`#b-fb-answer-${file.id}`);
@@ -516,7 +516,7 @@ describe('the notes and Claude', { concurrency: 3, skip: noBrowser }, () => {
     assert.equal(await page.locator('#b-fb-send').count(), 0);
     await page.click('#b-fb-copy');
     await wait('#toast', 'Copied. Paste it in your chat with Claude.');
-    assert.match(await page.evaluate(() => window.__copied), /1\. What the team made, in the example: doesn’t work\n   Nothing happens when I tap yes\./);
+    assert.match(await page.evaluate(() => window.__copied), /1\. You decide, in the example: doesn’t work\n   Nothing happens when I tap yes\./);
     await plainWords(page, 'the notes');
     assert.deepEqual(await page.evaluate(() => window.__sent), []);
     assert.match(flat(await text('.fb-mine')), /Nothing happens when I tap yes\./);

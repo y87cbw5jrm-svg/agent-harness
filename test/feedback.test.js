@@ -120,6 +120,29 @@ describe('the example', () => {
     assert.deepEqual(await known('beach'), said, 'and it stays that way');
   });
 
+  it('lets what people do decide while little can be lost, holds back what is dangerous, and asks the owner once much can be lost', async () => {
+    const story = new Example({ ask: answers() }), at = async id => opened(story, stageBy(id));
+    const names = (h, t) => t.go.ids.map(id => h.tries.title(t, id)).sort(), used = (h, step) => h.made.list({ step }).map(m => [m.title, m.status]);
+    /* Two ideas: the owner tries both, and what they measure decides about each. */
+    let h = await at('try'), t = h.tries.on('leverage');
+    assert.deepEqual([t.how, names(h, t)], ['measure', ['The list in the order of the shop', 'Two neighbours, one trip']]);
+    assert.deepEqual(used(await at('model'), 'leverage'), [['The list in the order of the shop', 'in_use']], 'one of them held');
+    /* Three offers next to each other, and one that another agent sees a danger in. */
+    h = await at('side'); t = h.tries.on('offer');
+    assert.deepEqual([t.how, names(h, t), t.held.map(v => [v.draft.title, v.dangers.map(d => d.what)])], ['count', ['A week to see first', 'One dinner, at three o’clock', 'Seven dinners, five minutes'], [['Seven dinners without nuts', ['A child with an allergy gets a dinner with nuts in it.']]]]);
+    /* The best two go again to other people, and what does it twice is what the team works from. */
+    h = await at('again'); t = h.tries.on('offer');
+    assert.deepEqual([t.go.n, names(h, t), used(h, 'offer')], [2, ['A week to see first', 'One dinner, at three o’clock'], []]);
+    assert.deepEqual(used(await at('source'), 'offer'), [['One dinner, at three o’clock', 'in_use']]);
+    /* What can hurt somebody nobody tries: there is one of it, and the owner decides. */
+    h = await at('made');
+    assert.deepEqual([used(h, 'offer'), h.tries.on('offer'), todo(h).map(x => x.kind)], [[['No nuts, and somebody checked', 'waiting']], null, ['made']]);
+    /* The test goes the same way, and all of it together cost next to nothing. */
+    h = await at('result');
+    const { quick, result } = h.experiments.get('exp-1'), { total, lost } = h.tries.room();
+    assert.deepEqual([quick.go, result.goes.length, result.winner, total, lost], [2, 2, 'B', 500, 4]);
+  });
+
   it('gives a business of its own every time, so that trying something out changes nothing at the next stage', async () => {
     const story = new Example({ ask: answers() });
     const one = await story.at('agreed'), two = await story.at('agreed');

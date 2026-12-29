@@ -22,6 +22,17 @@
    A plain round asks one forecast question, so it starts at round 1. The owner's own work needs no
    meeting.
 
+   What is at stake says how it goes on after the drafts (stakes.js), once the plan says what the owner can miss.
+   Every draft then says what can be lost with it, and there is a stage more:
+   - Danger: before anybody votes, every agent looks at every draft and names what could go badly wrong. One who
+     sees a danger is enough to hold a draft back.
+   - Small stakes: the drafts run side by side with real people, and what they do decides (tries.js, and quick tests
+     in experiments.js). Nobody votes on them or guesses their chances. Once it is over, every agent says what it
+     taught them, sealed until all have.
+   - High stakes: only when nothing small is left does the team judge, as in 3 to 7. The draft with the least that can
+     go wrong comes first, and only then the better chance. The owner decides on it, whatever the team's level is,
+     because the loss is the owner's.
+
    An agent that comes by only now and then can do its part in fewer visits: an estimate for every draft
    along with its votes, and its second estimate along with what it says in the talk. */
 import { need, fail, clean, list, and, OWNER, SYSTEM, TEAM, randomHex, randomInt, HarnessError } from './util.js';
@@ -30,6 +41,7 @@ import { ENDED } from './experiments.js';
 import { LEVERAGE } from './leverage.js';
 import { PIT_STOP } from './pitstop.js';
 import { BEACH } from './beachhead.js';
+import { HOURS, STAKES_ASK, careful, checkDangers, checkStakes, weigh, whyText } from './stakes.js';
 
 export const EVIDENCE_KINDS = { data: 'Data or result', past: 'Past outcome', doc: 'Document', exp: 'Experience only' };
 export const WORK = {
@@ -37,13 +49,15 @@ export const WORK = {
   proposal: 'PvE change', spend: 'spending', task: 'task report', make: 'version of what the step makes',
 };
 export const STAGES = {
-  draft: 'Draft', vote: 'Pick', round1: 'Estimate', talk: 'Talk', round2: 'Re-estimate',
+  draft: 'Draft', danger: 'Look for danger', vote: 'Pick', round1: 'Estimate', talk: 'Talk', round2: 'Re-estimate',
+  trying: 'With real people', learn: 'What it taught',
   answered: 'Waiting for the answer', resolved: 'Scored', closed: 'Decided', void: 'Cancelled',
 };
 export const VOTES = 3;
 export const MAX_REMARKS = 3;
-const SEALING = ['draft', 'vote', 'round1', 'talk', 'round2'];
-const OPEN = new Set([...SEALING, 'answered']);
+/** The stages at which a meeting waits for its agents, in order. */
+export const SEALING = ['draft', 'danger', 'vote', 'round1', 'talk', 'round2', 'learn'];
+const OPEN = new Set([...SEALING, 'trying', 'answered']);
 const RANK = { data: 4, past: 3, doc: 2, exp: 1 };
 const VERSION = 2;
 
@@ -64,8 +78,9 @@ function asEvidence(raw) {
   return { kind, source: clean(raw.source, 120), quote: clean(raw.quote, 300) };
 }
 
-/** The same text for the same draft, whatever the order of its keys or its spacing: identical drafts merge. */
-function fingerprint(value) {
+/** The same text for the same draft, whatever the order of its keys or its spacing: identical drafts merge, also when
+    their agents don't see the same at stake. */
+function fingerprint({ stakes: _stakes, ...value }) {
   const norm = v => (Array.isArray(v) ? v.map(norm)
     : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map(k => [k, norm(v[k])]))
       : typeof v === 'string' ? v.toLowerCase().replace(/\s+/g, ' ').trim() : v);
@@ -78,11 +93,15 @@ export class Meeting {
     this.kinds = {};
   }
 
-  /** How a kind of work takes part. question(subject) gives { question, context, facts }: what the meeting
-      decides. check(input, subject) gives a draft, cleaned, or throws; summary(draft) a line about it;
+  /** How a kind of work takes part. question(subject, stakes) gives { question, context, facts }: what the meeting
+      decides; stakes: whether what is at stake says how. check(input, subject) gives a draft, cleaned, or throws; summary(draft) a line about it;
       forecast(draft) what round 1 estimates for it ("The chance that …"); adopt(draft, round) makes it
       the team's work and gives { kind, id, note }; link(work, draft) how its forecast resolves, if
-      reality answers it by itself; floor is the chance it needs to go ahead, if any. */
+      reality answers it by itself; floor is the chance it needs to go ahead, if any. stakes(subject, draft):
+      nothing when this kind of work has no stakes, or else what the harness knows about them by itself, as in
+      checkStakes and weigh, with fund: the money of the business's own it comes from. high(draft) throws when
+      a draft with high stakes isn't good enough to judge. tries(round, small, aside) runs the small ones side
+      by side, when that isn't how tries.js does it. */
   on(kind, handler) { this.kinds[kind] = handler; }
 
   get(id) {
@@ -108,6 +127,12 @@ export class Meeting {
 
   /** The meeting deciding something now, if one is. */
   openOn(kind, subject = '') {
+    const r = this.busyOn(kind, subject);
+    return r && r.state !== 'learn' ? r : null;
+  }
+
+  /** The same, or the one in which the agents still say what it taught them. */
+  busyOn(kind, subject = '') {
     return this.all().find(r => r.work && r.work.kind === kind && r.work.subject === (subject || '') && SEALING.includes(r.state)) || null;
   }
 
@@ -174,14 +199,14 @@ export class Meeting {
 
   blank(roundId, agent) { return { v: VERSION, round: roundId, agent }; }
 
-  insert(actor, { question, context, work, items, link, state }) {
+  insert(actor, { question, context, work, items, link, state, stakes = false }) {
     const invited = this.h.activeAgents().map(a => a.id);
     need(invited.length, 'There are no active agents to hold a meeting.', 'conflict');
     const id = `round-${this.h.store.next('round')}`;
     const round = {
       v: VERSION, id, question, context: clean(context, 6000), openedAt: this.h.now(), stageAt: this.h.now(), invited, state,
       work: work || null, drafts: [], votes: null, items: items || [], remarks: [],
-      link: link || null, answer: null, decision: null, outcome: null,
+      link: link || null, answer: null, decision: null, outcome: null, ...(stakes ? { stakes } : {}),
     };
     this.h.store.insert('round', id, round, this.h.now());
     /* Who called a meeting isn't kept: the team called it. */
@@ -214,6 +239,13 @@ export class Meeting {
     return { experiment: exp.id, resolvesWhen: when };
   }
 
+  /** Whether somebody can lose something with this kind of work, and the plan says what the owner can miss. Then every
+      draft says what is at stake (stakes.js). */
+  staked(kind, subject = '') {
+    const handler = this.kinds[kind];
+    return !!(handler && handler.stakes && this.h.tries.room() && handler.stakes(subject || ''));
+  }
+
   /** Opens the meeting on one of the team's decisions, unless one is open on it already. Every active
       agent is invited to draft. Anyone may call it: the harness when a step needs it, an agent, the owner.
       For the team it has to be time for it in the owner's workflow (workflow.js); the owner may call it
@@ -223,21 +255,42 @@ export class Meeting {
     need(handler, `Unknown kind of work "${kind}".`);
     subject = subject || '';
     return this.h.store.tx(() => {
-      const open = this.openOn(kind, subject);
+      const open = this.busyOn(kind, subject);
       if (open) return open;
       if (actor !== OWNER) this.h.workflow.ready(kind, subject);
-      const q = handler.question(subject);
+      const stakes = this.staked(kind, subject);
+      const q = handler.question(subject, stakes);
       const step = this.h.workflow.stepFor(kind, subject);
       const context = [q.context, step && step.note ? `The owner says about this step: ${step.note}` : '', q.facts].filter(Boolean).join(' ');
-      return this.insert(actor, { question: clean(q.question, 300), context, work: { kind, subject }, state: 'draft' });
+      return this.insert(actor, { question: clean(q.question, 300), context, work: { kind, subject }, state: 'draft', stakes });
     });
+  }
+
+  /** What the owner can miss, for the stakes of a draft. Money of the business's own, like a growth's fund, is a limit
+      of its own. */
+  roomFor({ fund } = {}) {
+    const room = this.h.tries.room() || { total: 0, most: 0, left: 0, hours: HOURS };
+    return fund == null ? room : { ...room, most: fund, left: fund };
+  }
+
+  /** What is at stake in a draft, checked. A draft with high stakes says why nothing smaller would show it, so that
+      everybody looks for something smaller first. */
+  weighed(round, d, input) {
+    const handler = this.kinds[round.work.kind], known = handler.stakes(round.work.subject, d) || {};
+    const stakes = checkStakes(input && input.stakes, known), { small, why } = weigh(stakes, this.roomFor(known), known);
+    if (!small) {
+      need(stakes.smaller, `The stakes of this draft are high. ${whyText(why, this.h.policy().currency).join(' ')} First make it smaller: less money, fewer people, something that can be undone, or that shows sooner. When nothing smaller would show it, say why in stakes.smaller, and then the owner decides.`);
+      if (handler.high) handler.high(d);
+    }
+    return { ...d, stakes };
   }
 
   /** Seals an agent's draft in the meeting on this decision, and calls that meeting if it isn't open. */
   submit(actor, kind, subject, input) {
     this.h.requireAgent(actor);
     return this.h.store.tx(() => {
-      let round = this.openOn(kind, subject);
+      let round = this.busyOn(kind, subject);
+      need(!round || round.state !== 'learn', round && `The team still says what the last one taught it, in ${round.id}: do that first (meeting_talk), and then draft the next.`, 'conflict');
       if (round && round.state !== 'draft') {
         fail('conflict', `The team is already deciding this in ${round.id}, at ${STAGES[round.state]}: take part there. Draft again in the next meeting on it.`);
       }
@@ -260,7 +313,8 @@ export class Meeting {
       const passed = input == null;
       if (!passed) {
         const handler = this.kinds[round.work.kind];
-        const d = handler.check(input, round.work.subject);
+        const checked = handler.check(input, round.work.subject, round);
+        const d = round.stakes ? this.weighed(round, checked, input) : checked;
         const id = `draft-${token()}`;
         round.drafts.push({ id, draft: d, text: clean(handler.summary(d), 300), fp: fingerprint(d) });
         rec.draft = id;
@@ -275,6 +329,26 @@ export class Meeting {
   }
 
   pass(actor, roundId) { return this.draft(actor, roundId, null); }
+
+  /** Danger, before anybody votes: what could go badly wrong in any of the drafts, your own too: [{ item, which, what }],
+      or none. which is the one of the four that isn't true: lose (it can cost more), undo (it can't be undone), whose
+      (somebody else pays for it) or soon (it doesn't show in time). One who sees a danger is enough: that draft isn't
+      tried without the owner. Nobody sees who named it, and nobody sees any before everyone has looked. */
+  danger(actor, roundId, { dangers } = {}) {
+    this.h.requireAgent(actor);
+    return this.h.store.tx(() => {
+      const round = this.get(roundId);
+      this.mayTakePart(round, actor);
+      need(round.state === 'danger', round.state === 'draft' ? 'Everyone looks for danger once every draft is sealed.' : `${roundId} doesn’t look for danger now: it is at ${STAGES[round.state]}.`, 'conflict');
+      const rec = this.entry(roundId, actor) || this.blank(roundId, actor);
+      need(!rec.looked, 'You already looked at these drafts, and what you said is sealed.', 'conflict');
+      rec.looked = { at: this.h.now(), dangers: checkDangers(dangers, round.drafts.map(d => d.id)) };
+      this.saveEntry(rec);
+      this.h.log(actor, 'meeting.looked', roundId, {});
+      this.advance(roundId);
+      return this.view(actor, roundId);
+    });
+  }
 
   /** Pick: your votes over the drafts, sealed until everyone has voted. 1 to 3 in all: all on one draft
       or spread out, your own too. `votes` is { draftId: count }, or a list of draft ids, one vote each.
@@ -367,6 +441,7 @@ export class Meeting {
     return this.h.store.tx(() => {
       const round = this.get(roundId);
       this.mayTakePart(round, actor);
+      if (round.state === 'learn') return this.learnt(actor, round, remarks);
       need(round.state === 'talk', SEALING.indexOf(round.state) >= 0 && SEALING.indexOf(round.state) < SEALING.indexOf('talk')
         ? `The talk starts once everyone has sealed round 1: ${roundId} is at ${STAGES[round.state]}.`
         : `The talk is over in ${roundId}: it is at ${STAGES[round.state]}.`, 'conflict');
@@ -407,6 +482,20 @@ export class Meeting {
       this.advance(roundId);
       return this.view(actor, roundId);
     });
+  }
+
+  /** What it taught you that real people decided: up to 3 things, or none, sealed until everyone has had their say. */
+  learnt(actor, round, remarks) {
+    const rec = this.entry(round.id, actor) || this.blank(round.id, actor), given = list(remarks);
+    need(!rec.learnt, 'You already said what it taught you.', 'conflict');
+    need(given.length <= MAX_REMARKS, `At most ${MAX_REMARKS} things: what matters most for whatever the team makes next.`);
+    const said = given.map(r => clean(r && typeof r === 'object' ? r.text : r, 400));
+    need(said.every(Boolean), 'Each one needs its text: what it taught you, in a sentence or two.');
+    rec.learnt = { at: this.h.now(), said };
+    this.saveEntry(rec);
+    this.h.log(actor, 'meeting.learnt', round.id, { said: said.length });
+    this.advance(round.id);
+    return this.view(actor, round.id);
   }
 
   /** Re-estimate (round 2): your chance now for each draft on the agenda, and what moved you most: the id
@@ -455,6 +544,8 @@ export class Meeting {
   /** Ends the current stage. False when it can't: round 1 with no estimates waits for the owner. */
   step(actor, round) {
     if (round.state === 'draft') return this.endDrafts(actor, round);
+    if (round.state === 'danger') return this.endDanger(actor, round);
+    if (round.state === 'learn') return this.endLearn(actor, round);
     if (round.state === 'vote') return this.endVote(actor, round);
     if (round.state === 'round1') return this.endRound1(actor, round);
     if (round.state === 'talk') return this.setStage(actor, round, 'round2', 'meeting.talk_over');
@@ -470,8 +561,8 @@ export class Meeting {
     return true;
   }
 
-  /** Sort: identical drafts merge, and the pool opens in random order. One draft is the agenda on its
-      own; more go to the vote. */
+  /** Sort: identical drafts merge, and the pool opens in random order. With something at stake everyone looks for
+      danger first. */
   endDrafts(actor, round) {
     if (!round.drafts.length) {
       this.void(SYSTEM, round.id, 'Nobody drafted anything, so there was nothing to decide.');
@@ -480,16 +571,81 @@ export class Meeting {
     const cards = new Map();
     for (const d of round.drafts) {
       const c = cards.get(d.fp);
-      if (c) { c.n += 1; c.from.push(d.id); } else cards.set(d.fp, { id: d.id, draft: d.draft, text: d.text, fp: d.fp, n: 1, from: [d.id] });
+      if (c) { c.n += 1; c.from.push(d.id); if (round.stakes) c.draft = { ...c.draft, stakes: careful(c.draft.stakes, d.draft.stakes) }; } else cards.set(d.fp, { id: d.id, draft: d.draft, text: d.text, fp: d.fp, n: 1, from: [d.id] });
     }
     const before = round.drafts.length;
     round.drafts = [...cards.values()].sort((a, b) => a.id.localeCompare(b.id));
     round.sortedAt = this.h.now();
-    if (round.drafts.length === 1) {
-      round.items = [this.item(round, round.drafts[0], 'only')];
-      return this.setStage(actor, round, 'round1', 'meeting.sorted', { drafts: 1, merged: before - 1 });
+    const sorted = { drafts: round.drafts.length, merged: before - round.drafts.length };
+    return round.stakes ? this.setStage(actor, round, 'danger', 'meeting.sorted', sorted) : this.toVote(actor, round, 'meeting.sorted', sorted);
+  }
+
+  /** One draft is the agenda on its own; more go to the vote. */
+  toVote(actor, round, event, data) {
+    if (round.drafts.length > 1) return this.setStage(actor, round, 'vote', event, data);
+    round.items = [this.item(round, round.drafts[0], 'only')];
+    return this.setStage(actor, round, 'round1', event, data);
+  }
+
+  /** Everyone has looked. Whatever is small, and nobody sees a danger in, goes to real people; the rest is put aside.
+      Only when nothing small is left does the team judge the others, and then the owner decides. */
+  endDanger(actor, round) {
+    const handler = this.kinds[round.work.kind], all = this.entries(round.id).flatMap(e => (e.looked ? e.looked.dangers : []));
+    for (const c of round.drafts) {
+      const known = handler.stakes(round.work.subject, c.draft) || {}, dangers = all.filter(x => x.item === c.id).map(({ which, what }) => ({ which, what })).sort((a, b) => a.what.localeCompare(b.what));
+      if (dangers.length) c.dangers = dangers;
+      c.why = [...weigh(c.draft.stakes, this.roomFor(known), known).why, ...dangers.map(d => ({ of: 'danger', ...d }))];
     }
-    return this.setStage(actor, round, 'vote', 'meeting.sorted', { drafts: round.drafts.length, merged: before - round.drafts.length });
+    round.lookedAt = this.h.now();
+    const small = round.drafts.filter(c => !c.why.length);
+    if (!small.length) return this.toVote(actor, round, 'meeting.judged', { drafts: round.drafts.length, dangers: all.length });
+    round.state = 'trying';
+    round.stageAt = round.lookedAt;
+    round.decision = { item: null, goes: true, chance: null, tried: true, why: `What can be lost with ${small.length === 1 ? 'it' : 'them'} is small, so real people decide with what they do.`, unscored: 'What people did decides, so nobody guessed the chance of it.' };
+    this.save(round);
+    this.h.log(actor, 'meeting.tried', round.id, { drafts: round.drafts.length, small: small.length, dangers: all.length });
+    let work = null, failed = '';
+    try {
+      this.h.store.attempt(() => { work = handler.tries ? handler.tries(round, small, round.drafts.filter(c => c.why.length)) : this.h.tries.start(round, small, round.drafts.filter(c => c.why.length)); });
+    } catch (error) {
+      if (!(error instanceof HarnessError)) throw error;
+      this.h.log(SYSTEM, 'meeting.followup_failed', round.id, { message: error.message });
+      failed = `It couldn’t go ahead: ${error.message}`;
+    }
+    const now = this.get(round.id);
+    if (now.state !== 'trying') return true; /* it was over at once, like money that nobody may spend today */
+    if (failed) { now.state = 'closed'; Object.assign(now.decision, { goes: false, failed: true, why: failed }); } else now.decision.work = work;
+    this.save(now);
+    return false;
+  }
+
+  /** What was tried is over, and real people decided (or the owner did, before that). goes: something came out of it. Every
+      agent now says what it taught them, when anything happened at all. */
+  happened(roundId, { goes, why, work, learn = true }) {
+    const round = this.h.store.get('round', roundId);
+    if (!round || round.state !== 'trying') return;
+    round.decision = { ...round.decision, goes, why, ...(work ? { work } : {}) };
+    round.state = learn ? 'learn' : 'closed';
+    round.stageAt = this.h.now();
+    this.save(round);
+    this.h.log(SYSTEM, 'meeting.happened', roundId, { goes, ...(work ? { work: `${work.kind} ${work.id}` } : {}) });
+    this.advance(roundId);
+  }
+
+  /** Everyone had their say about what it taught them: it opens, without names, for whoever makes the next thing. */
+  endLearn(actor, round) {
+    round.taught = this.entries(round.id).flatMap(e => (e.learnt ? e.learnt.said : [])).map(text => ({ id: `remark-${token()}`, text })).sort((a, b) => a.id.localeCompare(b.id));
+    this.setStage(actor, round, 'closed', 'meeting.taught', { said: round.taught.length });
+    return false;
+  }
+
+  /** What can go wrong with a draft on the agenda that counts before its chance: somebody else pays for it, it can't be
+      undone, the owner can't bear the loss, or an agent sees a danger. That it costs more than one try may, or takes
+      longer to show, doesn't make it worse than another one: the owner reads it, and weighs it. */
+  risks(round, id) {
+    const c = round.drafts.find(d => d.id === id);
+    const bad = w => (w.of === 'danger' ? w.which : w.of === 'known' || w.is === 'left' ? 'lose' : ['undo', 'whose'].includes(w.of) ? w.of : '');
+    return new Set(((c && c.why) || []).map(bad).filter(Boolean)).size;
   }
 
   item(round, card, how, extra = {}) {
@@ -551,14 +707,17 @@ export class Meeting {
 
   /** The decision: the draft on the agenda the team gives the better chance after talking, the one with
       the most votes when they are level. It goes ahead if its chance reaches the kind's floor, as the
-      team's work. Its forecast is then scored when reality answers it; the other draft's isn't. */
+      team's work. Its forecast is then scored when reality answers it; the other draft's isn't. With high stakes the
+      one with the least that can go wrong comes first, and the owner decides on it. */
   decide(round) {
     const handler = this.kinds[round.work.kind];
     const chance = it => round.answer[it.id].round2;
-    const best = [...round.items].sort((a, b) => chance(b) - chance(a))[0];
+    const risk = it => (round.stakes ? this.risks(round, it.id) : 0);
+    const best = [...round.items].sort((a, b) => risk(a) - risk(b) || chance(b) - chance(a))[0];
     const other = round.items.find(i => i !== best);
     let why;
     if (!other) why = 'It was the only draft.';
+    else if (risk(best) < risk(other)) why = `Less can go wrong with it than with the other one, and that counts before the chance: ${pct(chance(best))} against ${pct(chance(other))}.`;
     else if (best.how === 'votes') why = `It had the most votes, and the team gives it ${pct(chance(best))} against ${pct(chance(other))} for the draft drawn at random.`;
     else why = `It was drawn at random, and after talking the team gives it ${pct(chance(best))} against ${pct(chance(other))} for the draft with the most votes.`;
     const done = (decision, state) => {
@@ -573,7 +732,7 @@ export class Meeting {
     const card = round.drafts.find(d => d.id === best.id);
     let work = null;
     try {
-      this.h.store.attempt(() => { work = handler.adopt(card.draft, round); });
+      this.h.store.attempt(() => { work = handler.adopt(card.draft, round, round.stakes ? card.why : null); });
     } catch (error) {
       if (!(error instanceof HarnessError)) throw error;
       this.h.log(SYSTEM, 'meeting.followup_failed', round.id, { message: error.message });
@@ -650,7 +809,7 @@ export class Meeting {
           return !!a.outside && a.outside.how === 'remote' && Date.parse(this.h.now()) - Date.parse(since) >= patience * 3600000;
         };
         if (!late.length || !late.every(a => waited(this.h.agent(a)))) break;
-        if (['draft', 'vote', 'round1'].includes(round.state) && !this.entries(id).some(e => sealed(round.state, e))) break;
+        if (['draft', 'danger', 'vote', 'round1'].includes(round.state) && !this.entries(id).some(e => sealed(round.state, e))) break;
         this.excuse(SYSTEM, id, late[0]);
         gone.push({ meeting: id, agent: late[0] });
       }
@@ -665,6 +824,7 @@ export class Meeting {
     need(o !== null, 'The outcome is yes or no.');
     return this.h.store.tx(() => {
       let round = this.get(roundId);
+      need(!(round.decision && round.decision.unscored), round.decision && `${roundId} has no forecast to score. ${round.decision.unscored}`, 'conflict');
       need(OPEN.has(round.state), `${roundId} is already ${STAGES[round.state].toLowerCase()}.`, 'conflict');
       if (SEALING.includes(round.state)) {
         need(!round.work, `${roundId} hasn't decided yet, so it has no forecast to score.`, 'conflict');
@@ -706,6 +866,7 @@ export class Meeting {
     return this.h.store.tx(() => {
       const round = this.get(roundId);
       need(OPEN.has(round.state), `${roundId} is already ${STAGES[round.state].toLowerCase()}.`, 'conflict');
+      need(!['trying', 'learn'].includes(round.state), `${roundId} has decided: ${round.state === 'learn' ? 'its agents only say what it taught them' : 'real people see these versions now. Stop those instead'}.`, 'conflict');
       round.state = 'void';
       round.note = clean(reason, 500);
       round.resolvedAt = this.h.now();
@@ -740,8 +901,11 @@ export class Meeting {
         round1: all.filter(e => e.r1).length,
         talked: all.filter(e => e.talked).length,
         round2: all.filter(e => e.r2).length,
+        ...(round.stakes ? { looked: all.filter(e => e.looked).length, learnt: all.filter(e => e.learnt).length } : {}),
       },
     };
+    const { currency } = this.h.policy(), room = round.stakes && ['draft', 'danger'].includes(round.state) ? this.h.tries.room() : null;
+    if (room) out.canMiss = { inAll: room.total, left: room.left, mostForOne: room.most, ownerHoursAWeek: room.hours, currency };
     if (round.legacy) out.legacy = true;
     if (SEALING.includes(round.state)) out.waitingOn = this.waitingOn(round);
     if (round.excused) out.excused = round.excused;
@@ -754,6 +918,7 @@ export class Meeting {
         votes: mine.votes || null,
         round1: mine.r1 ? { id: mine.r1.token, estimates: Object.entries(mine.r1.items).map(([item, e]) => ({ item, probability: pctOf(e.p), reason: e.reason, evidence: e.evidence || null })) } : null,
         remarks: mine.talked ? mine.talked.ids : null,
+        ...(mine.looked ? { dangers: mine.looked.dangers } : {}), ...(mine.learnt ? { taught: mine.learnt.said } : {}),
         round2: mine.r2 ? { estimates: Object.entries(mine.r2.items).map(([item, p]) => ({ item, probability: pctOf(p) })), moved: mine.r2.moved } : null,
         score: mine.score || null,
         note: 'Only you see this part.',
@@ -764,9 +929,12 @@ export class Meeting {
       out.drafts = round.drafts.map(d => ({
         id: d.id, text: d.text, draft: d.draft, ...(d.n > 1 ? { draftedBy: d.n } : {}),
         ...(round.votes ? { votes: round.votes[d.id] } : {}),
+        ...(d.why ? { stakes: d.why.length ? 'high' : 'small', ...(d.why.length ? { because: whyText(d.why, currency, { you: actor === OWNER }) } : {}) } : {}),
         ...(mine && mine.draft && d.from.includes(mine.draft) ? { yours: true } : {}),
       }));
     }
+    if (round.decision && round.decision.tried && !round.decision.failed) out.happened = this.h.tries.story(round, { you: actor === OWNER });
+    if (round.taught) out.taught = round.taught;
     if (round.items.length && round.state !== 'draft' && round.state !== 'vote') {
       out.agenda = round.items.map(i => ({ id: i.id, text: i.text, forecast: i.forecast, how: i.how, ...(i.votes != null ? { votes: i.votes } : {}), ...(i.tie ? { tie: i.tie } : {}), ...(i.from ? { drawnFrom: i.from } : {}) }));
     }
@@ -797,7 +965,7 @@ export class Meeting {
     }
     if (round.decision) {
       const d = round.decision;
-      out.decision = { item: d.item, goes: d.goes, chance: pctOf(d.chance), why: d.why, ...(d.work ? { work: d.work } : {}), ...(d.failed ? { failed: true } : {}), ...(d.unscored ? { unscored: d.unscored } : {}) };
+      out.decision = { item: d.item, goes: d.goes, chance: d.chance == null ? null : pctOf(d.chance), why: d.why, ...(d.work ? { work: d.work } : {}), ...(d.failed ? { failed: true } : {}), ...(d.tried ? { tried: true } : {}), ...(d.unscored ? { unscored: d.unscored } : {}) };
     }
     if (round.state === 'resolved') {
       out.outcome = round.outcome ? 'yes' : 'no';
@@ -830,6 +998,7 @@ export class Meeting {
         const w = this.waitingOn(round);
         return w.length ? `Waiting for ${and(w)} at ${STAGES[round.state]}. To go on without them: harness close ${round.id}` : null;
       }
+      if (round.state === 'trying' && round.decision.work && round.decision.work.kind === 'try') return `When people saw them, fill in what they did: harness try ${round.decision.work.id}`;
       if (round.state === 'answered' && !round.link && (!round.work || (round.decision && round.decision.goes))) {
         const notYet = this.notYet(round);
         return notYet ? `It can’t be scored yet: ${notYet}` : `No test answers this forecast. When you know, score it: harness resolve ${round.id} yes|no`;
@@ -839,7 +1008,9 @@ export class Meeting {
     if (!this.waitingOn(round).includes(actor)) return null;
     const w = round.work ? WORK[round.work.kind] : null;
     switch (round.state) {
-      case 'draft': return `Seal your own draft of the ${w} with meeting_draft, or pass. Nobody sees any draft until everyone has sealed one or passed, and drafts never carry names.`;
+      case 'draft': return `Seal your own draft of the ${w} with meeting_draft, or pass. Nobody sees any draft until everyone has sealed one or passed, and drafts never carry names.${round.stakes ? ` Say in stakes what can be lost with it (${STAKES_ASK}). Small ones go to real people at once, side by side; so make yours as small as it can be and still show something.` : ''}`;
+      case 'danger': return 'Look at every draft and say with meeting_danger what could go badly wrong: it can cost more, it can’t be undone, somebody else pays for it, or it doesn’t show in time. That it may not work is no danger: trying it is how to find out. One who sees a danger is enough to hold a draft back, so name it when you see one, and none when you don’t.';
+      case 'learn': return 'Read what people did, and say with meeting_talk what it taught you: up to 3 remarks, or none. What surprised you, what to do again, and what never again. You see the others’ once everyone has had their say.';
       case 'vote': return `Vote with meeting_vote: ${VOTES} votes over the drafts, all on one or spread out. Counts stay hidden until everyone has voted. The draft with the most votes goes on the agenda, and one more is drawn at random from the rest.`;
       case 'round1': return round.work
         ? 'Seal round 1 with meeting_estimate: for each draft on the agenda, the chance that it works (0 to 100), a one-line reason and your evidence. You see the others only after everyone has sealed.'
@@ -856,7 +1027,7 @@ export class Meeting {
       .map(r => ({
         id: r.id, question: r.question, state: r.state, stage: STAGES[r.state],
         work: r.work ? { kind: r.work.kind, subject: r.work.subject } : null,
-        ...(r.decision ? { decision: { goes: r.decision.goes, chance: pctOf(r.decision.chance), ...(r.decision.work ? { work: r.decision.work } : {}) } } : {}),
+        ...(r.decision ? { decision: { goes: r.decision.goes, chance: r.decision.chance == null ? null : pctOf(r.decision.chance), ...(r.decision.tried ? { tried: true } : {}), ...(r.decision.work ? { work: r.decision.work } : {}) } } : {}),
         link: r.link,
         ...(SEALING.includes(r.state) ? { waitingOn: this.waitingOn(r) } : {}),
         waitingForYou: actor !== OWNER && this.waitingOn(r).includes(actor) ? STAGES[r.state] : null,
@@ -892,6 +1063,8 @@ export class Meeting {
     take part. */
 function sealed(stage, rec) {
   if (stage === 'draft') return !!(rec && rec.drafted);
+  if (stage === 'danger') return !!(rec && rec.looked);
+  if (stage === 'learn') return !!(rec && rec.learnt);
   if (stage === 'vote') return !!(rec && rec.votes);
   if (stage === 'round1') return !!(rec && rec.r1);
   if (stage === 'talk') return !rec || !rec.r1 || !!rec.talked;

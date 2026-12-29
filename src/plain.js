@@ -16,7 +16,7 @@ export const addDays = (day, n) => { const d = noon(day); d.setDate(d.getDate() 
 /** Whole days from one day to another. */
 export const daysFrom = (a, b) => Math.round((noon(b) - noon(a)) / 86400000);
 
-const MONEY = /(^|_)(spend|spending|cost|costs|budget|price|revenue|profit|income|turnover|fees?|sales_value)$/;
+const MONEY = /(^|_)(spend|spending|cost|costs|budget|price|revenue|profit|income|turnover|fees?|sales_value)$|^to_lose$/;
 
 const EN = {
   digits: 'en-US', dates: 'en-GB', and: 'and',
@@ -24,8 +24,9 @@ const EN = {
     visits: 'visits', visitors: 'visitors', exposures: 'people who saw it', trial: 'trials', signup: 'sign-ups', signups: 'sign-ups',
     paid: 'paying customers', order: 'orders', payment: 'payments', purchase: 'purchases', refund: 'money paid back', refunds: 'refunds',
     complaints: 'complaints', spend: 'spending', ad_spend: 'spending on ads', cost: 'costs', fee: 'fees', new_people: 'new people',
+    to_lose: 'the cost of trying things out', try_hours: 'hours to try things out',
   },
-  every: { daily: 'a day', weekly: 'a week', monthly: 'a month' },
+  every: { daily: 'a day', weekly: 'a week', monthly: 'a month', to_lose: 'in all', try_hours: 'a week' },
   ops: { '<=': 'at most', '<': 'less than', '>=': 'at least', '>': 'more than', '=': 'exactly' },
   outOf: (x, n, per) => `${x} for every ${n} ${per}`,
   goal: (up, money, what, per) => `${up ? 'More' : money ? 'Less' : 'Fewer'} ${what}${per ? ` for every 100 ${per}` : ''}`,
@@ -36,8 +37,9 @@ const NL = {
     visits: 'bezoeken', visitors: 'bezoekers', exposures: 'mensen die het zagen', trial: 'proefperiodes', signup: 'aanmeldingen', signups: 'aanmeldingen',
     paid: 'betalende klanten', order: 'bestellingen', payment: 'betalingen', purchase: 'aankopen', refund: 'terugbetaald geld', refunds: 'terugbetalingen',
     complaints: 'klachten', spend: 'uitgaven', ad_spend: 'uitgaven aan advertenties', cost: 'kosten', fee: 'transactiekosten', new_people: 'nieuwe mensen',
+    to_lose: 'de kosten van uitproberen', try_hours: 'uren om dingen uit te proberen',
   },
-  every: { daily: 'per dag', weekly: 'per week', monthly: 'per maand' },
+  every: { daily: 'per dag', weekly: 'per week', monthly: 'per maand', to_lose: 'in totaal', try_hours: 'per week' },
   ops: { '<=': 'hoogstens', '<': 'minder dan', '>=': 'minstens', '>': 'meer dan', '=': 'precies' },
   outOf: (x, n, per) => `${x} op elke ${n} ${per}`,
   goal: (up, money, what, per) => `${up ? 'Meer' : 'Minder'} ${what}${per ? ` op elke 100 ${per}` : ''}`,
@@ -74,7 +76,7 @@ export function speaker({ lang = 'en', currency = 'EUR', names = {} } = {}) {
     }
     const every = /^(daily|weekly|monthly)_(.+)$/.exec(m.name);
     const value = m.percent ? `${num(m.value * 100)}%` : MONEY.test(m.name) ? amount(m.value) : num(m.value);
-    return `${cap(own(m.name) || name(every ? every[2] : m.name))}: ${op} ${value}${every && !own(m.name) ? ` ${w.every[every[1]]}` : ''}`;
+    return `${cap(own(m.name) || name(every ? every[2] : m.name))}: ${op} ${value}${every && !own(m.name) ? ` ${w.every[every[1]]}` : Object.hasOwn(w.every, m.name) ? ` ${w.every[m.name]}` : ''}`;
   };
   const one = (n, en, nl) => { const forms = (lang === 'nl' ? nl : en).split('|'); return forms[n === 1 ? 0 : forms.length - 1]; };
   const goal = m => w.goal(m.goal === 'increase', MONEY.test(m.name), name(m.name), m.per ? name(m.per) : '');

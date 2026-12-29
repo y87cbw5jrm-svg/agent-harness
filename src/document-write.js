@@ -34,7 +34,7 @@ export class Writer extends Facts {
   /** The idea, for the owner to decide whether it becomes a plan. doc: the plan as far as it is. */
   proposal({ doc, steps }) {
     const { t, s } = this;
-    const wishes = wishesOf(doc), guesses = wishes.filter(w => w.known === 'guess').length, limit = this.budgetOf(doc);
+    const wishes = wishesOf(doc), guesses = wishes.filter(w => w.known === 'guess').length, limit = this.budgetOf(doc), miss = this.missOf(doc);
     const missing = [
       doc.problem ? '' : t('which problem it solves', 'welk probleem het oplost'),
       wishes.length ? '' : t('what the people it is for want', 'wat de mensen willen voor wie het bedoeld is'),
@@ -64,9 +64,10 @@ export class Writer extends Facts {
         part('chapter', 'asks', t('What it takes', 'Wat ervoor nodig is'),
           facts([
             [t('Money', 'Geld'), this.budget(limit)],
+            [t('To try things out', 'Om dingen uit te proberen'), miss && this.miss(miss)],
             ['Team', s.some(this.seats(limit), 'One AI agent|# AI agents, who decide everything together in meetings', 'Eén AI-agent|# AI-agents, die alles samen beslissen in vergaderingen')],
             [t('First steps', 'Eerste stappen'), cap(s.and(steps.order.slice(0, 4).map(x => lower(this.step(x).name))))],
-            [this.owner, t('Makes sure real numbers come in, says yes before anything starts, and decides when the team asks for it', 'Zorgt dat er echte cijfers binnenkomen, zegt ja voordat er iets begint, en beslist als het team daarom vraagt')],
+            [this.owner, miss ? t('Makes sure real numbers come in, and decides on everything with which much can be lost', 'Zorgt dat er echte cijfers binnenkomen, en beslist over alles waar veel mee te verliezen valt') : t('Makes sure real numbers come in, says yes before anything starts, and decides when the team asks for it', 'Zorgt dat er echte cijfers binnenkomen, zegt ja voordat er iets begint, en beslist als het team daarom vraagt')],
           ])),
         part('chapter', 'open', t('What isn’t certain yet', 'Wat nog niet zeker is'),
           ul([...this.thin(doc), ...risksOf(doc).map(r => r.risk), t('Whether people will pay for it. Only a test with real people shows that.', 'Of mensen ervoor willen betalen. Dat blijkt pas uit een test met echte mensen.')])),
@@ -91,7 +92,7 @@ export class Writer extends Facts {
   plan({ doc, steps, at, before }) {
     const { t, s } = this;
     const limit = this.budgetOf(doc), risks = this.risks(doc, steps, limit), names = steps.order.map(x => lower(this.step(x).name));
-    const tests = steps.steps.some(x => x.type === 'test'), stops = steps.steps.some(x => x.id === PIT_STOP);
+    const tests = steps.steps.some(x => x.type === 'test'), stops = steps.steps.some(x => x.id === PIT_STOP), miss = this.missOf(doc);
     const gain = this.gain(at), earns = this.earns(this.modelAt(at)), learnt = this.learnt(this.takenAt(at)), first = this.firstAt(at), news = before ? this.changed(before, { doc, steps }) : [], translated = before && !news.length && before.lang !== s.lang;
     return paper({
       title: doc.title, question: this.question('plan'),
@@ -101,9 +102,11 @@ export class Writer extends Facts {
           facts([
             ...this.offer(doc),
             [t('Success means', 'Succes is'), doc.preferences.filter(x => x.metric).map(x => s.metric(x.metric, 'preferences')).join('\n')],
-            [t('Approach', 'Aanpak'), s.some(names.length, 'One step: |# steps: ', 'Eén stap: |# stappen: ') + s.and(names)],
+            [t('Approach', 'Aanpak'), names.length > 7 ? t(`${names.length} steps, from ${names[0]} to ${names.at(-1)}`, `${names.length} stappen, van ${names[0]} tot en met ${names.at(-1)}`)
+              : s.some(names.length, 'One step: |# steps: ', 'Eén stap: |# stappen: ') + s.and(names)],
             [t('Costs', 'Kosten'), this.budget(limit)],
-            [t('The owner decides', 'De opdrachtgever beslist'), cap(s.and(this.decides(steps)))],
+            [t('To try things out', 'Om dingen uit te proberen'), miss && this.miss(miss, { short: true })],
+            [t('The owner decides', 'De opdrachtgever beslist'), cap(s.and(this.decides(steps, doc)))],
             [t('Largest risk', 'Grootste risico'), risks[0][0]],
           ])),
         part('introduction', 'intro', t('Introduction', 'Inleiding'),
@@ -134,13 +137,13 @@ export class Writer extends Facts {
           this.settled(doc) ? section(t('Already decided', 'Al besloten'), this.settled(doc)) : null,
           section(t('What the project depends on', 'Waar het project van afhangt'), ul([
             t('Real numbers: visits, sales and payments, from the owner’s own sources. Without them nothing can be decided.', 'Echte cijfers: bezoek, verkoop en betalingen, uit de eigen bronnen van de opdrachtgever. Zonder die cijfers is er niets te beslissen.'),
-            tests ? t('Enough people who come by. A test decides only when the planned number of people has been counted.', 'Genoeg mensen die langskomen. Een test beslist pas als het geplande aantal mensen geteld is.') : '',
+            tests && miss ? t('People who come by. What they do decides which version stays.', 'Mensen die langskomen. Wat zij doen, beslist welke versie blijft.') : tests ? t('Enough people who come by. A test decides only when the planned number of people has been counted.', 'Genoeg mensen die langskomen. Een test beslist pas als het geplande aantal mensen geteld is.') : '',
             this.hands === 'owner' ? t('Someone who puts the team’s texts and pages online: the owner, or someone who does it for the owner.', 'Iemand die de teksten en pagina’s van het team online zet: de opdrachtgever, of iemand die dat voor de opdrachtgever doet.') : '',
           ]))),
         part('chapter', 'products', t('Intermediate results', 'Tussenresultaten'),
           p(t(`Each step delivers something the next one builds on (table ${tableNo('products')}). At every milestone the system makes the document that belongs to it (table ${tableNo('documents')}).`, `Elke stap levert iets op waar de volgende op voortbouwt (tabel ${tableNo('products')}). Bij elke mijlpaal maakt het systeem het document dat erbij hoort (tabel ${tableNo('documents')}).`)),
           table('products', t('What each step delivers', 'Wat elke stap oplevert'), [t('Step', 'Stap'), t('Result', 'Resultaat'), t('Who says yes to it', 'Wie er ja op zegt')],
-            [...steps.order, ...steps.beside].map(x => { const w = this.step(x); return [w.name, w.gives, x.ask || x.type === 'test' ? this.owner : this.team]; })),
+            [...steps.order, ...steps.beside].map(x => { const w = this.step(x); return [w.name, w.gives, this.agrees(x, doc)]; })),
           table('documents', t('The documents of the project', 'De documenten van het project'), [t('Phase', 'Fase'), 'Document', t('When it is made', 'Wanneer het gemaakt wordt')], this.papers(steps))),
         part('chapter', 'quality', t('Quality', 'Kwaliteit'),
           p(doc.requirements.length ? t(`Table ${tableNo('checks')} says for every requirement how anyone can check that it holds.`, `Tabel ${tableNo('checks')} zegt bij elke eis hoe iedereen kan nagaan of die klopt.`) : ''),
@@ -149,23 +152,28 @@ export class Writer extends Facts {
           doc.howToCheck ? [p(t('The owner added this about the checks:', 'De opdrachtgever voegde dit toe over de controle:')), quote(doc.howToCheck)] : null,
           p(t('The way the team works guards the quality too:', 'Ook de manier van werken bewaakt de kwaliteit:')),
           ul([
-            t('A meeting decides on every piece of work. Each agent first makes its own proposal without seeing the others. The team then votes without names, and only after that they talk it over.', 'Over elk stuk werk beslist een vergadering. Elke agent maakt eerst een eigen voorstel zonder dat van de anderen te zien. Daarna stemt het team zonder namen, en pas dan praten ze het door.'),
+            ...(miss ? [
+              t('Each agent first makes its own proposal without seeing the others, and says what can be lost with it. The others then look for a danger in it.', 'Elke agent maakt eerst een eigen voorstel zonder dat van de anderen te zien, en zegt wat ermee te verliezen valt. De anderen zoeken daarna naar een gevaar.'),
+              t('When little can be lost, real people get to see the versions side by side, and what they do decides. The best one goes once more, because a good week can be luck.', 'Valt er weinig te verliezen, dan krijgen echte mensen de versies naast elkaar te zien, en beslist wat zij doen. De beste gaat nog een keer, want een goede week kan geluk zijn.'),
+              t('When much can be lost, a meeting judges beforehand what happens when it goes wrong, and looks for something smaller to try first. The owner has the last word.', 'Valt er veel te verliezen, dan beoordeelt een vergadering vooraf wat er gebeurt als het misgaat, en zoekt die iets kleiners om eerst te proberen. De opdrachtgever heeft het laatste woord.'),
+            ] : [t('A meeting decides on every piece of work. Each agent first makes its own proposal without seeing the others. The team then votes without names, and only after that they talk it over.', 'Over elk stuk werk beslist een vergadering. Elke agent maakt eerst een eigen voorstel zonder dat van de anderen te zien. Daarna stemt het team zonder namen, en pas dan praten ze het door.')]),
             tests ? t('Before a test starts, the system checks the texts for false urgency, hidden costs and boxes that are ticked in advance.', 'Voordat een test begint, controleert het systeem de teksten op valse haast, verborgen kosten en vooraf aangevinkte vakjes.') : t('The system checks every text for customers for false urgency.', 'Het systeem controleert elke tekst voor klanten op valse haast.'),
             tests ? t('While a test runs, the system holds every new number against the limits in this plan. It stops the test when a version breaks one.', 'Terwijl een test loopt, legt het systeem elk nieuw cijfer naast de grenzen in dit plan. Het stopt de test als een versie er een overschrijdt.') : '',
           ])),
         part('chapter', 'organisation', t('Project organisation', 'Projectorganisatie'),
           p(t(`Table ${tableNo('people')} shows who takes part and what each does.`, `Tabel ${tableNo('people')} laat zien wie er meedoet en wat ieder doet.`)),
-          table('people', t('Who does what', 'Wie wat doet'), [t('Who', 'Wie'), t('What they do', 'Wat ze doen')], this.people(steps)),
-          p(this.room()),
+          table('people', t('Who does what', 'Wie wat doet'), [t('Who', 'Wie'), t('What they do', 'Wat ze doen')], this.people(steps, doc)),
+          p(this.room(doc)),
           p(t('The owner follows the project through the documents. The system itself shows from day to day what the team does and what it asks.', 'De opdrachtgever volgt het project via de documenten. Het systeem zelf laat van dag tot dag zien wat het team doet en vraagt.'))),
         part('chapter', 'planning', t('Planning', 'Planning'),
           p(say(t('The project has no fixed end date', 'Het project heeft geen vaste einddatum'),
             t(`Table ${tableNo('phases')} gives the order of the phases, and the moment to decide in each`, `Tabel ${tableNo('phases')} geeft de volgorde van de fasen, en in elke fase het moment om te beslissen`),
             tests ? t('Phases 3 to 5 come back with every new test', 'Fase 3 tot en met 5 komen terug bij elke nieuwe test') : '')),
-          table('phases', t('The phases, with the moments to decide', 'De fasen, met de momenten om te beslissen'), [t('Phase', 'Fase'), t('What happens', 'Wat er gebeurt'), t('When it is done', 'Wanneer die klaar is')], this.phases(steps, tests, stops)),
-          p(tests ? t('How long a test takes depends on how many people come by. The design report gives the number of days, and the launch plan the dates.', 'Hoe lang een test duurt, hangt af van hoeveel mensen er langskomen. Het ontwerprapport geeft het aantal dagen, en het draaiboek de datums.') : '')),
+          table('phases', t('The phases, with the moments to decide', 'De fasen, met de momenten om te beslissen'), [t('Phase', 'Fase'), t('What happens', 'Wat er gebeurt'), t('When it is done', 'Wanneer die klaar is')], this.phases(steps, tests, stops, doc)),
+          p(tests && miss ? t('A test with which little can be lost takes at most two weeks, and the best version then goes once more. Any other test takes as long as it needs to be sure: the design report gives the number of days.', 'Een test waar weinig mee te verliezen valt, duurt hoogstens twee weken, en daarna gaat de beste versie nog een keer. Elke andere test duurt zo lang als nodig is voor zekerheid: het ontwerprapport geeft het aantal dagen.')
+            : tests ? t('How long a test takes depends on how many people come by. The design report gives the number of days, and the launch plan the dates.', 'Hoe lang een test duurt, hangt af van hoeveel mensen er langskomen. Het ontwerprapport geeft het aantal dagen, en het draaiboek de datums.') : '')),
         part('chapter', 'costs', t('Costs and benefits', 'Kosten en baten'),
-          section(t('Costs', 'Kosten'), p(sentenceOf(this.budget(limit))),
+          section(t('Costs', 'Kosten'), p(sentenceOf(this.budget(limit))), miss ? facts([[t('To try things out', 'Om dingen uit te proberen'), this.miss(miss)]]) : null,
             p(t('What the AI agents themselves use isn’t in this amount: that depends on the service they run on.', 'Wat de AI-agents zelf verbruiken, zit niet in dit bedrag: dat hangt af van de dienst waarop ze draaien.'))),
           section(t('Benefits', 'Baten'), gain.length ? [p(t('People pay for what the change is worth to them. A good price is a part of that, and leaves them clearly better off.', 'Mensen betalen voor wat de verandering hun waard is. Een goede prijs is daar een deel van, zodat zij er zelf duidelijk beter van worden.')), facts(gain)] : null,
             earns.length ? [p(t('This is how the business should earn its money:', 'Zo moet het bedrijf zijn geld verdienen:')), facts(earns)] : null,
@@ -221,6 +229,7 @@ export class Writer extends Facts {
     const analysis = exp.analysis ? h.store.get('analysis', exp.analysis) : null, why = analysis && analysis.explanations.find(x => x.id === exp.explanation);
     const tasks = h.tasks.list().filter(x => x.experiment === exp.id), used = h.made.inUse().filter(x => (h.workflow.known(x.step) || {}).seen);
     const names = s.and(exp.variants.slice(1).map(v => quoted(v.name))), beyond = h.experiments.beyond(exp);
+    const short = !!exp.quick, once = exp.variants.length === 2, high = !!exp.why, most = s.count(this.goDays(d), 'day|days', 'dag|dagen');
     const odds = chance == null ? '' : t(`The team gives ${quoted(b.name)} a ${chance}% chance of winning`, `Het team geeft ${quoted(b.name)} ${chance}% kans om te winnen`);
     return paper({
       title: weak ? t(`Not enough people to test ${names}`, `Te weinig mensen om ${names} te testen`) : t(`Testing ${names}`, `Een test met ${names}`), about: exp.title, question: this.question('design'),
@@ -228,15 +237,17 @@ export class Writer extends Facts {
       parts: [
         part('summary', 'summary', t('Summary', 'Samenvatting'),
           p(say(met ? t(`The team wants to compare ${names} with how it is now`, `Het team wil ${names} vergelijken met hoe het nu is`) : t(`The owner wants to compare ${names} with how it is now`, `De opdrachtgever wil ${names} vergelijken met hoe het nu is`), t(`The goal: ${lower(s.goal(m))}`, `Het doel: ${lower(s.goal(m))}`),
-            weak ? t(`As it stands, the test can’t give an answer within ${s.count(d.maxDays, 'day|days', '')}`, `Zoals het er nu ligt, geeft de test binnen ${s.count(d.maxDays, '', 'dag|dagen')} geen antwoord`)
-              : t(`It takes ${s.num(total)} ${per} and about ${s.count(d.days + (d.wait || 0), 'day|days', '')}`, `Daar zijn ${s.num(total)} ${per} en ongeveer ${s.count(d.days + (d.wait || 0), '', 'dag|dagen')} voor nodig`), odds))),
+            short ? t(`Little can be lost with it, so what people do decides: at most ${most}, and then ${once ? 'once more' : 'the best one once more'} with other people`, `Er valt weinig mee te verliezen, dus beslist wat mensen doen: hoogstens ${most}, en dan ${once ? 'nog een keer' : 'de beste nog een keer'} bij andere mensen`)
+              : weak ? t(`As it stands, the test can’t give an answer within ${s.count(d.maxDays, 'day|days', '')}`, `Zoals het er nu ligt, geeft de test binnen ${s.count(d.maxDays, '', 'dag|dagen')} geen antwoord`)
+              : t(`It takes ${s.num(total)} ${per} and about ${s.count(d.days + (d.wait || 0), 'day|days', '')}`, `Daar zijn ${s.num(total)} ${per} en ongeveer ${s.count(d.days + (d.wait || 0), '', 'dag|dagen')} voor nodig`), odds, high ? t('Much can be lost with it, so the owner decides whether it starts', 'Er valt veel mee te verliezen, dus beslist de opdrachtgever of hij begint') : ''))),
         part('introduction', 'intro', t('Introduction', 'Inleiding'),
-          p(say(met ? t(`On ${s.date(exp.createdAt)} the team chose this design in a meeting${met.drafts > 1 ? `, out of ${s.num(met.drafts)} proposals` : ''}`, `Op ${s.date(exp.createdAt)} koos het team dit ontwerp in een vergadering${met.drafts > 1 ? `, uit ${s.num(met.drafts)} voorstellen` : ''}`)
+          p(say(short ? t(`The team made this design on ${s.date(exp.createdAt)}${met && met.drafts > 1 ? `, out of ${s.num(met.drafts)} proposals` : ''}. Nobody voted on it, because little can be lost with it`, `Het team maakte dit ontwerp op ${s.date(exp.createdAt)}${met && met.drafts > 1 ? `, uit ${s.num(met.drafts)} voorstellen` : ''}. Niemand stemde erover, omdat er weinig mee te verliezen valt`)
+            : met ? t(`On ${s.date(exp.createdAt)} the team chose this design in a meeting${met.drafts > 1 ? `, out of ${s.num(met.drafts)} proposals` : ''}`, `Op ${s.date(exp.createdAt)} koos het team dit ontwerp in een vergadering${met.drafts > 1 ? `, uit ${s.num(met.drafts)} voorstellen` : ''}`)
             : t(`The owner made this design on ${s.date(exp.createdAt)}`, `De opdrachtgever maakte dit ontwerp op ${s.date(exp.createdAt)}`),
           (exp.revision || 1) > 1 ? t('It has been rewritten since: this is the newest text', 'Het is daarna herschreven: dit is de nieuwste tekst') : '')),
           p(t('This report answers two questions: what do customers get to see, and why this?', 'Dit rapport beantwoordt twee vragen: wat krijgen klanten te zien, en waarom dit?')),
-          p(t(`Chapter ${chapter('goal')} says what the test is for, and chapter ${chapter('demands')} what the design has to meet. Chapter ${chapter('look')} shows the versions and chapter ${chapter('means')} what they take. Chapter ${chapter('worth')} says what the test can and can’t show.`,
-            `Hoofdstuk ${chapter('goal')} zegt waar de test voor is, en hoofdstuk ${chapter('demands')} waar het ontwerp aan moet voldoen. Hoofdstuk ${chapter('look')} laat de versies zien en hoofdstuk ${chapter('means')} wat ervoor nodig is. Hoofdstuk ${chapter('worth')} zegt wat de test wel en niet kan laten zien.`))),
+          p(t(`Chapter ${chapter('goal')} says what the test is for, and chapter ${chapter('demands')} what the design has to meet. Chapter ${chapter('look')} shows the versions and chapter ${chapter('means')} what they take. ${exp.stakes ? `Chapter ${chapter('stakes')} says what can be lost, and chapter ${chapter('worth')}` : `Chapter ${chapter('worth')} says`} what the test can and can’t show.`,
+            `Hoofdstuk ${chapter('goal')} zegt waar de test voor is, en hoofdstuk ${chapter('demands')} waar het ontwerp aan moet voldoen. Hoofdstuk ${chapter('look')} laat de versies zien en hoofdstuk ${chapter('means')} wat ervoor nodig is. ${exp.stakes ? `Hoofdstuk ${chapter('stakes')} zegt wat er te verliezen valt, en hoofdstuk ${chapter('worth')}` : `Hoofdstuk ${chapter('worth')} zegt`} wat de test wel en niet kan laten zien.`))),
         part('chapter', 'goal', t('What the test is for', 'Waar de test voor is'),
           facts([
             [t('Goal', 'Doel'), `${exp.objective.text}\n${s.goal(m)}`],
@@ -260,14 +271,19 @@ export class Writer extends Facts {
           used.length ? [p(t('It builds on what customers see already:', 'Het bouwt voort op wat klanten al zien:')), ul(used.map(x => `${this.stepOf(x).name}: ${quoted(x.title)}`))] : null),
         part('chapter', 'means', t('What it takes', 'Wat ervoor nodig is'),
           facts([
-            [t('People', 'Mensen'), t(`${s.num(d.perVariant)} ${per} for each version, ${s.num(total)} in all`, `${s.num(d.perVariant)} ${per} voor elke versie, ${s.num(total)} in totaal`)],
-            [t('Time', 'Tijd'), weak ? t(`${cap(days)}. At most ${s.count(d.maxDays, 'day|days', '')} was agreed`, `${cap(days)}. Er was hoogstens ${s.count(d.maxDays, '', 'dag|dagen')} afgesproken`) : t(`About ${days}, with ${s.num(d.dailyTraffic)} ${per} a day`, `Ongeveer ${days}, bij ${s.num(d.dailyTraffic)} ${per} per dag`)],
+            [t('People', 'Mensen'), short ? t(`Whoever comes by: about ${s.num(total)} ${per}, shared by ${s.num(exp.variants.length)} versions`, `Wie er langskomt: ongeveer ${s.num(total)} ${per}, verdeeld over ${s.num(exp.variants.length)} versies`) : t(`${s.num(d.perVariant)} ${per} for each version, ${s.num(total)} in all`, `${s.num(d.perVariant)} ${per} voor elke versie, ${s.num(total)} in totaal`)],
+            [t('Time', 'Tijd'), short ? t(`At most ${most}, and as long again when a version does clearly better`, `Hoogstens ${most}, en nog eens zo lang als een versie het duidelijk beter doet`) : weak ? t(`${cap(days)}. At most ${s.count(d.maxDays, 'day|days', '')} was agreed`, `${cap(days)}. Er was hoogstens ${s.count(d.maxDays, '', 'dag|dagen')} afgesproken`) : t(`About ${days}, with ${s.num(d.dailyTraffic)} ${per} a day`, `Ongeveer ${days}, bij ${s.num(d.dailyTraffic)} ${per} per dag`)],
           ]),
           tasks.length ? [p(t('This has to be done before the start:', 'Dit moet voor de start gebeuren:')), ul(tasks.map(x => [x.title, x.plan].filter(Boolean).join('\n')))] : null),
+        exp.stakes ? this.stakesPart(exp.stakes, high, t('it', 'de test')) : null,
         part('chapter', 'worth', t('What the test can and can’t show', 'Wat de test wel en niet kan laten zien'),
-          p(say(t(`The test shows a difference of ${s.num(round(d.mde * 100))} or more for every 100 ${per}`, `De test laat een verschil zien van ${s.num(round(d.mde * 100))} of meer op elke 100 ${per}`), t('A smaller difference stays unseen', 'Een kleiner verschil blijft onzichtbaar'))),
+          short ? [
+            p(t('With few people only a big difference shows. A small one stays unseen, and that is fine here: the team is looking for a version that does much better.', 'Met weinig mensen valt alleen een groot verschil op. Een klein verschil blijft onzichtbaar, en dat geeft hier niet: het team zoekt een versie die het veel beter doet.')),
+            p(t('Most versions may fail. Each of them costs little, and one that works can bring a lot.', 'De meeste versies mogen mislukken. Elke versie kost weinig, en één die werkt kan veel opleveren.')),
+            p(say(once ? t('A version that does best can be lucky. So it goes once more, with other people', 'Een versie die het beste doet, kan geluk hebben. Daarom gaat die nog een keer, bij andere mensen') : t('The best version can be lucky. So it goes once more, with other people', 'De beste versie kan geluk hebben. Daarom gaat die nog een keer, bij andere mensen'), t('It only stays when it does better again', 'Die blijft alleen als hij het opnieuw beter doet'))),
+          ] : p(say(t(`The test shows a difference of ${s.num(round(d.mde * 100))} or more for every 100 ${per}`, `De test laat een verschil zien van ${s.num(round(d.mde * 100))} of meer op elke 100 ${per}`), t('A smaller difference stays unseen', 'Een kleiner verschil blijft onzichtbaar'))),
           beyond ? p(t(`The test needs about ${s.num(beyond.takes)} people, and there are about ${s.num(beyond.size)} in ${quoted(beyond.name)}. Most of the people in the test come from outside that group, so it says little about the group itself.`, `De test vraagt ongeveer ${s.num(beyond.takes)} mensen, en in ${quoted(beyond.name)} zitten er ongeveer ${s.num(beyond.size)}. De meeste mensen in de test komen van buiten die groep, dus hij zegt weinig over de groep zelf.`)) : null,
-          p(t('Nobody decides before the planned number has been counted. Early numbers often point to a winner that isn’t there.', 'Niemand beslist voordat het geplande aantal geteld is. Vroege cijfers wijzen vaak een winnaar aan die er niet is.')),
+          p(short ? t('Nobody decides before the days are over. Early numbers often point to a winner that isn’t there.', 'Niemand beslist voordat de dagen om zijn. Vroege cijfers wijzen vaak een winnaar aan die er niet is.') : t('Nobody decides before the planned number has been counted. Early numbers often point to a winner that isn’t there.', 'Niemand beslist voordat het geplande aantal geteld is. Vroege cijfers wijzen vaak een winnaar aan die er niet is.')),
           p(odds ? say(odds, chance < 50 ? t('So the team itself thinks no win is more likely. That answer is useful too: it shows what doesn’t have to be built', 'Het team vindt zelf dus waarschijnlijker dat er niets wint. Ook dat is een nuttig antwoord: het laat zien wat er niet gebouwd hoeft te worden') : '') : '')),
         part('conclusion', 'end', t('Conclusion and next steps', 'Conclusie en vervolg'),
           p(weak ? t('Customers don’t get to see this yet: too few people come by for an answer in time.', 'Klanten krijgen dit nog niet te zien: er komen te weinig mensen langs voor een antwoord op tijd.')
@@ -277,10 +293,20 @@ export class Writer extends Facts {
             [this.owner, t('Can start it anyway, knowing that it may give no answer', 'Kan toch beginnen, in de wetenschap dat er misschien geen antwoord komt'), t('Whenever the owner wants', 'Wanneer de opdrachtgever dat wil')],
           ] : [
             tasks.length ? [this.builder(), s.some(tasks.length, `Does the task in chapter ${chapter('means')}|Does the # tasks in chapter ${chapter('means')}`, `Doet de taak uit hoofdstuk ${chapter('means')}|Doet de # taken uit hoofdstuk ${chapter('means')}`), t('Before the start', 'Voor de start')] : null,
-            met ? [this.owner, t('Reads the launch plan and says yes or no', 'Leest het draaiboek en zegt ja of nee'), t('As soon as the team asks for it', 'Zodra het team erom vraagt')] : [this.owner, t('Starts the test', 'Start de test'), t('As soon as everything is ready', 'Zodra alles klaar is')],
+            short ? (tasks.length ? [this.owner, t('Says yes as soon as people can see every version', 'Zegt ja zodra mensen elke versie kunnen zien'), t('As soon as everything is ready', 'Zodra alles klaar is')] : [this.team, t('Starts the test', 'Start de test'), t('Right away', 'Meteen')])
+              : met ? [this.owner, t('Reads the launch plan and says yes or no', 'Leest het draaiboek en zegt ja of nee'), t('As soon as the team asks for it', 'Zodra het team erom vraagt')] : [this.owner, t('Starts the test', 'Start de test'), t('As soon as everything is ready', 'Zodra alles klaar is')],
           ])),
       ],
     });
+  }
+
+  /** The chapter on what can be lost with something (stakes.js). it: what that is called in a sentence. */
+  stakesPart(stakes, high, it) {
+    const { t } = this;
+    return part('chapter', 'stakes', t('What can be lost', 'Wat er te verliezen valt'),
+      p(high ? t(`Much can be lost with ${it}, so nobody just tries it. The team looked for something smaller first, and the owner decides.`, `Er valt met ${it} veel te verliezen, dus niemand probeert dit zomaar. Het team zocht eerst naar iets kleiners, en de opdrachtgever beslist.`)
+        : t(`Little can be lost with ${it}, so nobody has to know beforehand what works.`, `Er valt met ${it} weinig te verliezen, dus hoeft niemand vooraf te weten wat werkt.`)),
+      facts(this.atStake(stakes, high)));
   }
 
   /** What the team made, where the workflow has no test: that is the design customers get to see. */
@@ -292,7 +318,7 @@ export class Writer extends Facts {
     /* A business model is for the owner: with nothing else to show, the report doesn't say it is for customers. */
     const inside = !shown.length && made.some(m => m.model || m.apart || m.beach);
     /* What was taken apart belongs to somebody else: it is there to learn from, and not to put into use. */
-    const taken = made.filter(m => m.apart), about = m => subjectWords(m.apart.of, s.lang);
+    const taken = made.filter(m => m.apart), about = m => subjectWords(m.apart.of, s.lang), tried = made.map(m => this.chosenBy(m)).filter(Boolean), chosen = shown.length > 0 && tried.length === shown.length;
     return paper({
       title: inside ? t('What the business is built on', 'Waar het bedrijf op gebouwd is') : t('Ready for customers', 'Klaar voor de klant'), about: cap(s.and([...new Set(made.map(m => lower(this.stepOf(m).name)))])),
       question: inside ? t('What did the team make, and why this?', 'Wat heeft het team gemaakt, en waarom dit?') : this.question('design'),
@@ -300,7 +326,8 @@ export class Writer extends Facts {
       parts: [
         part('summary', 'summary', t('Summary', 'Samenvatting'),
           p(say(taken.length ? t(`To learn from how it works, the team first took ${s.and(taken.map(about))} apart`, `Om te leren van hoe het werkt, ontleedde het team eerst ${s.and(taken.map(about))}`) : '',
-            t(`The team has made what the business starts with: ${s.and(made.filter(m => !m.apart).map(m => quoted(m.title)))}`, `Het team heeft gemaakt waar het bedrijf mee begint: ${s.and(made.filter(m => !m.apart).map(m => quoted(m.title)))}`), t('It is ready to use', 'Het is klaar voor gebruik'), t('Nobody knows yet whether it works: the numbers will tell', 'Niemand weet nog of het werkt: dat moeten de cijfers laten zien')))),
+            t(`The team has made what the business starts with: ${s.and(made.filter(m => !m.apart).map(m => quoted(m.title)))}`, `Het team heeft gemaakt waar het bedrijf mee begint: ${s.and(made.filter(m => !m.apart).map(m => quoted(m.title)))}`), t('It is ready to use', 'Het is klaar voor gebruik'),
+            chosen ? t('Real people chose what customers get to see, with what they did. The numbers will tell what it earns', 'Echte mensen kozen wat klanten te zien krijgen, met wat ze deden. Wat het oplevert, moeten de cijfers laten zien') : t('Nobody knows yet whether it works: the numbers will tell', 'Niemand weet nog of het werkt: dat moeten de cijfers laten zien')))),
         part('introduction', 'intro', t('Introduction', 'Inleiding'),
           p(t('The team has now done every step in which it makes something.', 'Het team heeft nu elke stap gedaan waarin het iets maakt.')),
           p(inside ? t('This report answers two questions: what did the team make, and why this?', 'Dit rapport beantwoordt twee vragen: wat heeft het team gemaakt, en waarom dit?')
@@ -311,7 +338,8 @@ export class Writer extends Facts {
         part('chapter', 'look', t('What was made', 'Wat er gemaakt is'),
           p(t(`Table ${tableNo('made')} lists what the team made, and which points of the plan it answers.`, `Tabel ${tableNo('made')} noemt wat het team maakte, en op welke punten van het plan dat antwoord geeft.`)),
           table('made', t('What the team made', 'Wat het team maakte'), [t('What', 'Wat'), t('Title', 'Titel'), t('Who sees it', 'Wie het ziet'), t('What it answers', 'Waar het antwoord op geeft')],
-            made.map(m => [this.stepOf(m).name, m.apart ? `${m.title}\n${cap(about(m))}` : m.title, shown.includes(m) ? t('Customers', 'Klanten') : t('Only the team', 'Alleen het team'), (m.serves || []).map(ref => this.itemText(ref)).filter(Boolean).slice(0, 3).join('\n')]))),
+            made.map(m => [this.stepOf(m).name, m.apart ? `${m.title}\n${cap(about(m))}` : m.title, shown.includes(m) ? t('Customers', 'Klanten') : t('Only the team', 'Alleen het team'), (m.serves || []).map(ref => this.itemText(ref)).filter(Boolean).slice(0, 3).join('\n')])),
+          tried.length ? [p(t('What real people did, decided on this:', 'Wat echte mensen deden, besliste hierover:')), ul(tried)] : null),
         part('conclusion', 'end', t('Conclusion and next steps', 'Conclusie en vervolg'),
           p(say(!shown.length ? t('Customers see none of this directly: it steers what the business does', 'Klanten zien hier niets rechtstreeks van: het stuurt wat het bedrijf doet')
             : shown.length === made.length ? t('Customers get to see all of this, because together it answers what the plan asks', 'Klanten krijgen dit allemaal te zien, omdat het samen antwoord geeft op wat het plan vraagt')
@@ -394,6 +422,7 @@ export class Writer extends Facts {
     const numbers = this.numbersFor(exp), gaps = numbers.filter(x => !x.sources.length), todo = open.length + gaps.length;
     const spend = launch.dailySpend || 0, today = localDay(at), end = addDays(today, d.days + (d.wait || 0)), last = addDays(today, this.lastDay(d));
     const names = s.and(exp.variants.slice(1).map(v => quoted(v.name))), reasons = this.reasons(exp, launch);
+    const all = (exp.stakes || {}).money || 0, short = !!exp.quick, until = addDays(today, this.goDays(d)), over = addDays(until, this.goDays(d)), once = exp.variants.length === 2;
     return paper({
       title: todo ? s.some(todo, 'One thing to do before the start|# things to do before the start', 'Nog één ding te doen voor de start|Nog # dingen te doen voor de start') : t('Ready to start', 'Klaar om te beginnen'),
       about: exp.title, question: this.question('launch'),
@@ -401,12 +430,14 @@ export class Writer extends Facts {
       parts: [
         part('summary', 'summary', t('Summary', 'Samenvatting'),
           p(say(todo ? s.some(todo, 'The test can start once one more thing is done|The test can start once # more things are done', 'De test kan beginnen zodra er nog één ding gedaan is|De test kan beginnen zodra er nog # dingen gedaan zijn') : t('Everything is ready: the test can start', 'Alles is klaar: de test kan beginnen'),
-            t(`If it starts on ${s.date(today)}, it is done around ${s.date(end)}`, `Als hij op ${s.date(today)} begint, is hij rond ${s.date(end)} klaar`),
-            spend ? t(`It costs at most ${s.money(spend)} a day`, `Hij kost hoogstens ${s.money(spend)} per dag`) : t('It costs nothing extra', 'Hij kost niets extra')))),
+            short ? t(`If it starts on ${s.date(today)}, it runs until ${s.date(until)}. ${once ? 'A version that does clearly better' : 'The best version'} then goes once more, until ${s.date(over)}`, `Als hij op ${s.date(today)} begint, loopt hij tot ${s.date(until)}. ${once ? 'Een versie die het duidelijk beter doet' : 'De beste versie'} gaat daarna nog een keer, tot ${s.date(over)}`)
+              : t(`If it starts on ${s.date(today)}, it is done around ${s.date(end)}`, `Als hij op ${s.date(today)} begint, is hij rond ${s.date(end)} klaar`),
+            spend ? t(`It costs at most ${s.money(spend)} a day`, `Hij kost hoogstens ${s.money(spend)} per dag`) : all ? t(`It costs at most ${s.money(all)} in all`, `Hij kost hoogstens ${s.money(all)} in totaal`) : t('It costs nothing extra', 'Hij kost niets extra'),
+            exp.why ? t('Much can be lost with it, so the owner decides', 'Er valt veel mee te verliezen, dus beslist de opdrachtgever') : ''))),
         part('introduction', 'intro', t('Introduction', 'Inleiding'),
           p(say(approval ? t(`The team wants to start the test ${quoted(exp.title)}`, `Het team wil de test ${quoted(exp.title)} starten`) : launch.by === OWNER ? t(`The owner starts the test ${quoted(exp.title)}`, `De opdrachtgever start de test ${quoted(exp.title)}`) : t(`The team starts the test ${quoted(exp.title)}`, `Het team start de test ${quoted(exp.title)}`), this.off.includes('design') ? '' : t('The design report says why', 'Het ontwerprapport zegt waarom'))),
           p(t('This plan answers two questions: can the test start, and who does what, and when?', 'Dit draaiboek beantwoordt twee vragen: kan de test beginnen, en wie doet wat wanneer?')),
-          p(t(`Chapter ${chapter('ready')} goes through what has to be ready. Chapter ${chapter('script')} gives the script from the first day to the last. Chapter ${chapter('costs')} gives the costs, and chapter ${chapter('stop')} says when the test stops.`, `Hoofdstuk ${chapter('ready')} loopt na wat er klaar moet zijn. Hoofdstuk ${chapter('script')} geeft het draaiboek van de eerste dag tot de laatste. Hoofdstuk ${chapter('costs')} geeft de kosten, en hoofdstuk ${chapter('stop')} zegt wanneer de test stopt.`))),
+          p(t(`Chapter ${chapter('ready')} goes through what has to be ready. Chapter ${chapter('script')} gives the script from the first day to the last. Chapter ${chapter('costs')} gives the costs, ${exp.stakes ? `chapter ${chapter('stakes')} says what can be lost, ` : ''}and chapter ${chapter('stop')} says when the test stops.`, `Hoofdstuk ${chapter('ready')} loopt na wat er klaar moet zijn. Hoofdstuk ${chapter('script')} geeft het draaiboek van de eerste dag tot de laatste. Hoofdstuk ${chapter('costs')} geeft de kosten, ${exp.stakes ? `hoofdstuk ${chapter('stakes')} zegt wat er te verliezen valt, ` : ''}en hoofdstuk ${chapter('stop')} zegt wanneer de test stopt.`))),
         part('chapter', 'ready', todo ? t('Not everything is ready yet', 'Nog niet alles is klaar') : t('Everything is ready', 'Alles is klaar'),
           p(t(`Table ${tableNo('ready')} lists what the test needs, and how far that is.`, `Tabel ${tableNo('ready')} noemt wat de test nodig heeft, en hoe ver dat is.`)),
           table('ready', t('What has to be ready', 'Wat er klaar moet zijn'), [t('What', 'Wat'), t('How far it is', 'Hoe ver het is')], [
@@ -422,22 +453,27 @@ export class Writer extends Facts {
             [t('Every day', 'Elke dag'), this.owner, t(`Makes sure the numbers of each version come in: how many ${per}, and what they did`, `Zorgt dat de cijfers van elke versie binnenkomen: hoeveel ${per}, en wat ze deden`)],
             [t('With every new number', 'Bij elk nieuw cijfer'), this.system, t('Checks the limits, and stops the test when a version breaks one', 'Controleert de grenzen, en stopt de test als een versie er een overschrijdt')],
             this.off.includes('progress') ? null : [t('Every week', 'Elke week'), this.system, t('Makes a progress report', 'Maakt een voortgangsrapport')],
-            [t(`Around ${s.date(end)}, at the latest ${s.date(last)}`, `Rond ${s.date(end)}, uiterlijk ${s.date(last)}`), this.system, t('Decides by the numbers, and makes the test report', 'Beslist op basis van de cijfers, en maakt het testrapport')],
+            ...(short ? [
+              [t(`By ${s.date(until)}`, `Uiterlijk ${s.date(until)}`), this.system, once ? t('Looks whether the new version did clearly better. If it did, it goes once more. If not, the test ends', 'Kijkt of de nieuwe versie het duidelijk beter deed. Zo ja, dan gaat die nog een keer. Zo nee, dan eindigt de test') : t('Looks which version did best. If it did clearly better than the current one, it goes once more. If not, the test ends', 'Kijkt welke versie het beste deed. Deed die het duidelijk beter dan de huidige, dan gaat die nog een keer. Zo niet, dan eindigt de test')],
+              [t('Right after that', 'Meteen daarna'), this.builder(), t('Shows only that version and the current one, dealt out again', 'Laat alleen nog die versie en de huidige zien, opnieuw verdeeld')],
+              [t(`By ${s.date(over)}`, `Uiterlijk ${s.date(over)}`), this.system, t('Looks whether it did better again, and makes the test report', 'Kijkt of die het opnieuw beter deed, en maakt het testrapport')],
+            ] : [[t(`Around ${s.date(end)}, at the latest ${s.date(last)}`, `Rond ${s.date(end)}, uiterlijk ${s.date(last)}`), this.system, t('Decides by the numbers, and makes the test report', 'Beslist op basis van de cijfers, en maakt het testrapport')]]),
           ])),
         part('chapter', 'costs', t('What it costs and brings', 'Wat het kost en oplevert'),
           facts([
-            [t('Costs', 'Kosten'), spend ? t(`At most ${s.money(spend)} a day, so about ${s.money(spend * d.days)} for the whole test`, `Hoogstens ${s.money(spend)} per dag, dus ongeveer ${s.money(spend * d.days)} voor de hele test`) : t('Nothing extra', 'Niets extra')],
-            [t('Time', 'Tijd'), t(`About ${days}`, `Ongeveer ${days}`)],
-            [t('What it brings', 'Wat het oplevert'), t(`An answer to the question whether ${names} does better. If it does, everyone gets to see it.`, `Een antwoord op de vraag of ${names} het beter doet. Als dat zo is, krijgt iedereen het te zien.`)],
+            [t('Costs', 'Kosten'), short && spend ? t(`At most ${s.money(spend)} a day, so at most ${s.money(spend * d.maxDays * 2)} when it goes twice`, `Hoogstens ${s.money(spend)} per dag, dus hoogstens ${s.money(spend * d.maxDays * 2)} als hij twee keer gaat`) : spend ? t(`At most ${s.money(spend)} a day, so about ${s.money(spend * d.days)} for the whole test`, `Hoogstens ${s.money(spend)} per dag, dus ongeveer ${s.money(spend * d.days)} voor de hele test`) : all ? t(`At most ${s.money(all)} in all`, `Hoogstens ${s.money(all)} in totaal`) : t('Nothing extra', 'Niets extra')],
+            [t('Time', 'Tijd'), short ? t(`At most ${s.count(this.goDays(d), 'day|days', '')} each time`, `Hoogstens ${s.count(this.goDays(d), '', 'dag|dagen')} per keer`) : t(`About ${days}`, `Ongeveer ${days}`)],
+            [t('What it brings', 'Wat het oplevert'), short ? t('The version that people choose with what they do. When none does clearly better, everything stays as it was.', 'De versie die mensen kiezen met wat ze doen. Als er geen het duidelijk beter doet, blijft alles zoals het was.') : t(`An answer to the question whether ${names} does better. If it does, everyone gets to see it.`, `Een antwoord op de vraag of ${names} het beter doet. Als dat zo is, krijgt iedereen het te zien.`)],
           ])),
+        exp.stakes ? this.stakesPart(exp.stakes, !!exp.why, t('it', 'de test')) : null,
         part('chapter', 'stop', t('When the test stops', 'Wanneer de test stopt'),
           ul([
-            t('When the planned number of people has been counted. The numbers then decide.', 'Als het geplande aantal mensen geteld is. Dan beslissen de cijfers.'),
+            short ? t('When its days are over and the numbers of the last day are in. What people did then decides.', 'Als de dagen om zijn en de cijfers van de laatste dag binnen zijn. Dan beslist wat mensen deden.') : t('When the planned number of people has been counted. The numbers then decide.', 'Als het geplande aantal mensen geteld is. Dan beslissen de cijfers.'),
             ...exp.guardrails.map(g => {
               const [what, most] = lower(s.metric(g.metric)).split(/: (.*)/s);
               return most ? t(`When a version clearly breaks the limit for ${what}: ${most}.`, `Als een versie duidelijk over de grens voor ${what} gaat: ${most}.`) : t(`When a version clearly breaks this limit: ${what}.`, `Als een versie duidelijk over deze grens gaat: ${what}.`);
             }),
-            t(`On ${s.date(last)}, if too few people have come by. Then nothing wins, and everything stays as it was.`, `Op ${s.date(last)}, als er te weinig mensen langskwamen. Dan wint er niets, en blijft alles zoals het was.`),
+            short ? t('When those numbers still aren’t there two weeks later. Then nothing wins, and everything stays as it was.', 'Als die cijfers er twee weken later nog niet zijn. Dan wint er niets, en blijft alles zoals het was.') : t(`On ${s.date(last)}, if too few people have come by. Then nothing wins, and everything stays as it was.`, `Op ${s.date(last)}, als er te weinig mensen langskwamen. Dan wint er niets, en blijft alles zoals het was.`),
             t('At any moment the owner wants.', 'Op elk moment dat de opdrachtgever dat wil.'),
           ])),
         part('conclusion', 'end', t('The decision', 'De beslissing'),
@@ -480,7 +516,9 @@ export class Writer extends Facts {
           p(t(`Table ${tableNo('state')} goes through the five things a project is steered on.`, `Tabel ${tableNo('state')} loopt de vijf punten na waarop een project gestuurd wordt.`)),
           table('state', t(`How it stands after week ${week}`, `De stand na week ${week}`), [t('Point', 'Punt'), t('Plan', 'Plan'), t('Now', 'Nu'), t('Verdict', 'Oordeel')], rows.map(r => [r.name, r.plan, r.now, r.verdict])),
           first ? [p(t('One small group of people comes first. This is how far that is:', 'Eén kleine groep mensen komt het eerst. Zo ver is het daarmee:')), facts(this.firstGroup(first))] : null,
-          exp ? p(t('Which version is ahead isn’t in this report. Whoever looks before enough people have been counted sees winners that aren’t there.', 'Welke versie voorstaat, staat niet in dit rapport. Wie kijkt voordat er genoeg mensen geteld zijn, ziet winnaars die er niet zijn.')) : null),
+          exp && exp.quick ? p(this.bestSoFar(exp)) : null,
+          exp && exp.quick ? p(t('Which version is ahead now isn’t in this report. Whoever looks before the days are over sees winners that aren’t there.', 'Welke versie nu voorstaat, staat niet in dit rapport. Wie kijkt voordat de dagen om zijn, ziet winnaars die er niet zijn.'))
+          : exp ? p(t('Which version is ahead isn’t in this report. Whoever looks before enough people have been counted sees winners that aren’t there.', 'Welke versie voorstaat, staat niet in dit rapport. Wie kijkt voordat er genoeg mensen geteld zijn, ziet winnaars die er niet zijn.')) : null),
         part('chapter', 'off', off.length || slow.length ? t('What deviates from the plan', 'Wat er afwijkt van het plan') : t('Nothing deviates from the plan', 'Niets wijkt af van het plan'),
           off.length || slow.length ? facts([...off, ...slow].map(r => [r.name, r.about])) : p(t('The team goes on as planned.', 'Het team gaat verder zoals gepland.'))),
         part('conclusion', 'end', t('Conclusion, and the coming week', 'Conclusie, en de komende week'),
@@ -496,33 +534,40 @@ export class Writer extends Facts {
     const m = exp.objective.metric, per = s.name(m.per || 'exposures'), d = exp.design, out = this.outcome(exp), met = this.meeting(exp), a = exp.variants[0];
     const compared = (exp.result && exp.result.comparisons) || [], units = exp.result && exp.result.profit, seen = this.counted(exp), some = seen.some(x => x.units), days = Math.max(1, daysFrom(localDay(exp.startedAt), localDay(out.at)));
     const sure = s.num(round((1 - (d.alphaPerComparison || d.alpha)) * 100)), name = id => `${id}. ${exp.variants.find(v => v.id === id).name}`;
+    const many = exp.quick && exp.variants.length > 2, goes = (exp.quick && exp.result && exp.result.goes) || [], took = (go, id) => { const x = go && go.rows.find(r => r.version === id); return x ? t(`${s.num(x.did)} of ${s.num(x.units)}`, `${s.num(x.did)} van ${s.num(x.units)}`) : '–'; };
     const verdict = each => (each.some(x => x.ok === false) ? t('Broken', 'Overschreden') : each.some(x => x.ok === null) ? t('Not measured', 'Niet gemeten') : t('Holds', 'Voldoet'));
     return paper({
-      title: out.title, about: exp.title, question: this.question('test'),
+      title: out.title, about: exp.title, question: many ? t('Does one of the new versions do better than the current one?', 'Doet een van de nieuwe versies het beter dan de huidige?') : this.question('test'),
       reader: t('The owner, and the team for its next test', 'De opdrachtgever, en het team voor de volgende test'),
       parts: [
         part('summary', 'summary', t('Summary', 'Samenvatting'), p(say(out.answer, ...out.why, out.next))),
         part('introduction', 'intro', t('Introduction', 'Inleiding'),
           p(t(`The test ${quoted(exp.title)} ran from ${s.date(exp.startedAt)} to ${s.date(out.at)}.${exp.hypothesis ? ' The team expected this:' : ''}`, `De test ${quoted(exp.title)} liep van ${s.date(exp.startedAt)} tot ${s.date(out.at)}.${exp.hypothesis ? ' Het team verwachtte dit:' : ''}`)), quote(exp.hypothesis),
-          p(t('This report answers one question: does the new version do better than how it was?', 'Dit rapport beantwoordt één vraag: doet de nieuwe versie het beter dan hoe het was?')),
+          p(many ? t('This report answers one question: does one of the new versions do better than how it was?', 'Dit rapport beantwoordt één vraag: doet een van de nieuwe versies het beter dan hoe het was?') : t('This report answers one question: does the new version do better than how it was?', 'Dit rapport beantwoordt één vraag: doet de nieuwe versie het beter dan hoe het was?')),
           p(t(`Chapter ${chapter('method')} says how that was tested and chapter ${chapter('results')} what came out. Chapter ${chapter('end')} says what follows from it.`, `Hoofdstuk ${chapter('method')} zegt hoe dat getest is en hoofdstuk ${chapter('results')} wat eruit kwam. Hoofdstuk ${chapter('end')} zegt wat daaruit volgt.`))),
         part('chapter', 'method', t('How it was tested', 'Hoe het getest is'),
-          p(t(`Everyone who came by saw one version, chosen by chance. Table ${tableNo('versions')} gives the versions.`, `Iedereen die langskwam zag één versie, door het toeval gekozen. Tabel ${tableNo('versions')} geeft de versies.`)),
+          p(say(t(`Everyone who came by saw one version, chosen by chance. Table ${tableNo('versions')} gives the versions`, `Iedereen die langskwam zag één versie, door het toeval gekozen. Tabel ${tableNo('versions')} geeft de versies`),
+            goes.length > 1 ? t(`Version ${goes[0].best} then went once more: other people saw either that one or version ${a.id}`, `Versie ${goes[0].best} ging daarna nog een keer: andere mensen zagen die, of versie ${a.id}`) : '')),
           table('versions', t('The versions', 'De versies'), [t('Version', 'Versie'), t('What it is', 'Wat het is')], exp.variants.map(v => [name(v.id), v.description || v.copy])),
           facts([
             [t('Goal', 'Doel'), s.goal(m)],
-            [t('Planned', 'Gepland'), t(`${s.num(d.perVariant)} ${per} for each version, in about ${this.days(d)}`, `${s.num(d.perVariant)} ${per} per versie, in ongeveer ${this.days(d)}`)],
-            [t('Counted', 'Geteld'), some ? t(`${s.and(seen.map(x => `${s.num(x.units)} for version ${x.version}`))}, in ${s.count(days, 'day|days', '')}`, `${s.and(seen.map(x => `${s.num(x.units)} voor versie ${x.version}`))}, in ${s.count(days, '', 'dag|dagen')}`) : t(`Nothing yet, after ${s.count(days, 'day|days', '')}`, `Nog niets, na ${s.count(days, '', 'dag|dagen')}`)],
+            [t('Planned', 'Gepland'), exp.quick ? t(`At most ${s.count(this.goDays(d), 'day|days', '')} each time, with whoever came by`, `Hoogstens ${s.count(this.goDays(d), '', 'dag|dagen')} per keer, met wie er langskwam`) : t(`${s.num(d.perVariant)} ${per} for each version, in about ${this.days(d)}`, `${s.num(d.perVariant)} ${per} per versie, in ongeveer ${this.days(d)}`)],
+            [t('Counted', 'Geteld'), some && exp.quick ? s.and(seen.map(x => t(`${s.num(x.units)} for version ${x.version}`, `${s.num(x.units)} voor versie ${x.version}`))) : some ? t(`${s.and(seen.map(x => `${s.num(x.units)} for version ${x.version}`))}, in ${s.count(days, 'day|days', '')}`, `${s.and(seen.map(x => `${s.num(x.units)} voor versie ${x.version}`))}, in ${s.count(days, '', 'dag|dagen')}`) : t(`Nothing yet, after ${s.count(days, 'day|days', '')}`, `Nog niets, na ${s.count(days, '', 'dag|dagen')}`)],
             [t('Needed to win', 'Nodig om te winnen'), [
-              t(`A difference that can hardly be chance (${sure}% sure)`, `Een verschil dat bijna geen toeval kan zijn (${sure}% zeker)`), exp.guardrails.length ? t('No limit of the plan broken', 'Geen grens van het plan overschreden') : '', t('No less profit', 'Niet minder winst'),
+              exp.quick ? t('Clearly better than the current version, and better again with other people', 'Duidelijk beter dan de huidige versie, en opnieuw beter bij andere mensen') : t(`A difference that can hardly be chance (${sure}% sure)`, `Een verschil dat bijna geen toeval kan zijn (${sure}% zeker)`), exp.guardrails.length ? t('No limit of the plan broken', 'Geen grens van het plan overschreden') : '', t('No less profit', 'Niet minder winst'),
             ].filter(Boolean).join('\n')],
           ])),
         part('chapter', 'results', compared.length ? out.finding : some ? t('What was counted, without a verdict', 'Wat er geteld is, zonder oordeel') : t('Nothing was counted', 'Er is niets geteld'),
           compared.length ? [
-            p(units ? t(`Table ${tableNo('rates')} gives what people did with each version, and what it brought in.`, `Tabel ${tableNo('rates')} geeft wat mensen bij elke versie deden, en wat dat opleverde.`) : t(`Table ${tableNo('rates')} gives what people did with each version.`, `Tabel ${tableNo('rates')} geeft wat mensen bij elke versie deden.`)),
-            table('rates', t(`Result for every 100 ${per}`, `Uitkomst op elke 100 ${per}`), [t('Version', 'Versie'), cap(s.name(m.name)), ...(units ? [t('Profit', 'Winst')] : [])], [
+            goes.length ? [p(t(`Table ${tableNo('rates')} gives how many ${per} there were in each version, and how many of them became ${s.name(m.name)}.`, `Tabel ${tableNo('rates')} geeft hoeveel ${per} er bij elke versie waren, en hoeveel daarvan ${s.name(m.name)} werden.`)),
+              table('rates', cap(t(`${s.name(m.name)} out of ${per}`, `${s.name(m.name)} op ${per}`)), [t('Version', 'Versie'), ...(goes.length > 1 ? [t('The first time', 'De eerste keer'), t('With other people', 'Bij andere mensen')] : [t('What people did', 'Wat mensen deden')]), ...(units ? [t(`Profit for every 100 ${per}`, `Winst op elke 100 ${per}`)] : [])],
+                exp.variants.map((v, i) => [name(v.id), ...goes.map(go => took(go, v.id)), ...(units ? [s.money(units[i].perUnit * 100)] : [])])),
+              p(goes.length > 1 ? t(`Version ${goes[0].best} did clearly better than version ${a.id} the first time, so it went once more. ${compared.find(c => c.version === goes[0].best).again ? 'It did better again.' : 'It didn’t do better again.'}`, `Versie ${goes[0].best} deed het de eerste keer duidelijk beter dan versie ${a.id}, dus ging die nog een keer. ${compared.find(c => c.version === goes[0].best).again ? 'Die deed het opnieuw beter.' : 'Die deed het niet opnieuw beter.'}`)
+                : t(`Clearly better means at least one and a half times as good as version ${a.id}, or a difference that can hardly be chance.`, `Duidelijk beter is minstens anderhalf keer zo goed als versie ${a.id}, of een verschil dat bijna geen toeval kan zijn.`)),
+            ] : p(units ? t(`Table ${tableNo('rates')} gives what people did with each version, and what it brought in.`, `Tabel ${tableNo('rates')} geeft wat mensen bij elke versie deden, en wat dat opleverde.`) : t(`Table ${tableNo('rates')} gives what people did with each version.`, `Tabel ${tableNo('rates')} geeft wat mensen bij elke versie deden.`)),
+            goes.length ? null : table('rates', t(`Result for every 100 ${per}`, `Uitkomst op elke 100 ${per}`), [t('Version', 'Versie'), cap(s.name(m.name)), ...(units ? [t('Profit', 'Winst')] : [])], [
               [name(a.id), s.num(compared[0].control), ...(units ? [s.money(units[0].perUnit * 100)] : [])], ...compared.map((c, i) => [name(c.version), s.num(c.rate), ...(units ? [s.money(units[i + 1].perUnit * 100)] : [])])]),
-            ...compared.map(c => p(say(
+            ...(goes.length ? [] : compared).map(c => p(say(
               Math.abs(c.difference) < 0.005 ? t(`Versions ${a.id} and ${c.version} come out the same`, `Versie ${a.id} en versie ${c.version} komen op hetzelfde uit`)
                 : t(`For every 100 ${per} version ${c.version} comes out ${s.num(Math.abs(c.difference))} ${c.difference < 0 ? 'lower' : 'higher'} than version ${a.id}`, `Op elke 100 ${per} komt versie ${c.version} ${s.num(Math.abs(c.difference))} ${c.difference < 0 ? 'lager' : 'hoger'} uit dan versie ${a.id}`),
               t(`With ${sure}% certainty the real difference lies between ${s.num(c.interval[0])} and ${s.num(c.interval[1])}`, `Met ${sure}% zekerheid ligt het echte verschil tussen ${s.num(c.interval[0])} en ${s.num(c.interval[1])}`),
@@ -538,7 +583,7 @@ export class Writer extends Facts {
           ] : null]),
         part('conclusion', 'end', t('Conclusion and advice', 'Conclusie en advies'),
           p(say(out.answer, compared.length ? out.next : '')),
-          !compared.length ? null : p(say(t(`This holds for the people who came by between ${s.date(exp.startedAt)} and ${s.date(out.at)}`, `Dit geldt voor de mensen die tussen ${s.date(exp.startedAt)} en ${s.date(out.at)} langskwamen`), compared.some(c => !c.significant) ? t(`A difference smaller than about ${s.num(round(d.mde * 100))} for every 100 ${per} would not have shown`, `Een verschil kleiner dan ongeveer ${s.num(round(d.mde * 100))} op elke 100 ${per} zou niet te zien zijn geweest`) : '')),
+          !compared.length ? null : p(say(t(`This holds for the people who came by between ${s.date(exp.startedAt)} and ${s.date(out.at)}`, `Dit geldt voor de mensen die tussen ${s.date(exp.startedAt)} en ${s.date(out.at)} langskwamen`), goes.length ? t('With this few people only a big difference shows, so a small one may have stayed unseen', 'Met zo weinig mensen valt alleen een groot verschil op, dus een klein verschil kan gemist zijn') : compared.some(c => !c.significant) ? t(`A difference smaller than about ${s.num(round(d.mde * 100))} for every 100 ${per} would not have shown`, `Een verschil kleiner dan ongeveer ${s.num(round(d.mde * 100))} op elke 100 ${per} zou niet te zien zijn geweest`) : '')),
           p(met && met.chance != null && !out.open ? t(`Beforehand the team had given the new version a ${met.chance}% chance of winning.`, `Vooraf had het team de nieuwe versie ${met.chance}% kans gegeven om te winnen.`) : ''),
           actions(out.actions)),
       ],
@@ -567,7 +612,7 @@ export class Writer extends Facts {
         part('chapter', 'criteria', t('What was looked at', 'Waarnaar gekeken is'),
           facts([
             [t('The plan', 'Het plan'), s.some(stands.length, `Version ${f.version}: one requirement, limit or goal|Version ${f.version}: # requirements, limits and goals`, `Versie ${f.version}: één eis, grens of doel|Versie ${f.version}: # eisen, grenzen en doelen`)],
-            [t('Money', 'Geld'), this.moneyText(f)], ['Tests', this.testsText(f)], [this.team, this.teamText(f)],
+            [t('Money', 'Geld'), this.moneyText(f)], ['Tests', this.testsText(f)], [t('Tried out', 'Uitgeprobeerd'), f.tries && this.triedText(f.tries)], [this.team, this.teamText(f)],
             ...this.firstGroup(first), ...this.worth(f.idea && f.idea.saves), ...this.earns(f.model), ...this.learnt(f.taken),
           ])),
         part('chapter', 'good', t('What goes well', 'Wat goed gaat'),
@@ -610,7 +655,7 @@ export class Writer extends Facts {
     const stands = h.pitstop.numbers().map(x => ({ ...x, ...this.stand(x) })), of = (...states) => stands.filter(x => states.includes(x.state));
     const good = of('holds', 'better', 'guarded'), bad = of('broken', 'worse', 'close'), team = h.meeting.teamRecord();
     const tasks = h.tasks.list({ status: 'open' }), guesses = wishesOf(doc).filter(w => w.known === 'guess'), outside = h.activeAgents().filter(a => a.outside);
-    const looks = h.made.list().filter(m => m.step === 'lookback' && m.status === 'in_use').pop(), idea = h.made.idea(), model = this.modelAt(at), first = this.firstAt(at);
+    const looks = h.made.list().filter(m => m.step === 'lookback' && m.status === 'in_use').pop(), idea = h.made.idea(), model = this.modelAt(at), first = this.firstAt(at), tries = h.tries.record();
     const kept = [
       ...won.map(e => t(`${quoted(e.variants.find(v => v.id === e.result.winner).name)}, which won with real people`, `${quoted(e.variants.find(v => v.id === e.result.winner).name)}, die won bij echte mensen`)),
       ...h.made.inUse().filter(m => (h.workflow.known(m.step) || {}).seen).map(m => `${this.stepOf(m).name}: ${quoted(m.title)}`)];
@@ -644,12 +689,14 @@ export class Writer extends Facts {
             [t('Time', 'Tijd'), t(`${s.date(start)} to ${s.date(at)}: ${s.count(days, 'day|days', '')}`, `${s.date(start)} tot ${s.date(at)}: ${s.count(days, '', 'dag|dagen')}`)],
             [t('Budget', 'Budget'), limit == null ? t('No limit was agreed', 'Er was geen grens afgesproken') : limit === 0 ? t('Nothing: no money was to be spent', 'Niets: er zou geen geld uitgegeven worden') : t(`At most ${s.money(limit)} a day, so at most ${s.money(limit * days)} in all`, `Hoogstens ${s.money(limit)} per dag, dus hoogstens ${s.money(limit * days)} in totaal`)],
             [t('Money out', 'Geld eruit'), money.measured ? s.money(Math.abs(money.out)) : t('Not measured', 'Niet gemeten')], [t('Money in', 'Geld erin'), money.measured ? s.money(money.in) : t('Not measured', 'Niet gemeten')], [t('Profit', 'Winst'), money.measured ? s.money(money.profit) : t('Unknown', 'Onbekend')],
+            [t('To try things out', 'Om dingen uit te proberen'), tries && tries.total != null && this.triedText(tries)],
           ])),
         part('chapter', 'lessons', t('What was learned', 'Wat er geleerd is'),
           ul([
             ...ended.map(e => `${quoted(e.title)}: ${this.outcome(e).answer.replace(/^\p{L}+: /u, '')}.`),
             team.resolved ? say(s.some(team.resolved, 'One of the team’s forecasts has been checked|# of the team’s forecasts have been checked', 'Eén voorspelling van het team is nagekeken|# voorspellingen van het team zijn nagekeken'), team.skill == null ? '' : team.skill > 0 ? t('They were better than a guess of fifty percent each time', 'Ze waren beter dan elke keer vijftig procent zeggen') : t('They were no better than a guess of fifty percent each time', 'Ze waren niet beter dan elke keer vijftig procent zeggen')) : '',
-            ended.length ? '' : t('No test was finished, so nothing has been shown with real people.', 'Er is geen test afgerond, dus er is niets aangetoond bij echte mensen.'),
+            ...h.tries.list({ open: false }).map(x => this.triedLesson(x)),
+            ended.length || tries ? '' : t('No test was finished, so nothing has been shown with real people.', 'Er is geen test afgerond, dus er is niets aangetoond bij echte mensen.'),
             ...this.takenAt(at).map(({ apart: a }) => say(t(`${cap(subjectWords(a.of, s.lang))} was taken apart, to learn from`, `${cap(subjectWords(a.of, s.lang))} is ontleed, om van te leren`), a.core ? t(`It comes down to this: ${quoted(a.core)}`, `Het komt hierop neer: ${quoted(a.core)}`) : '',
               a.use.some(x => x.what === 'keep') ? t(`This business could use ${s.and(a.use.filter(x => x.what === 'keep').map(x => quoted(x.text)))}`, `Dit bedrijf kon ${s.and(a.use.filter(x => x.what === 'keep').map(x => quoted(x.text)))} gebruiken`) : '')),
           ]), this.askedPeople(),

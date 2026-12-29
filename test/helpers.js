@@ -72,15 +72,20 @@ const chance = (x, i) => (Array.isArray(x) ? x[i] ?? x[x.length - 1] : x);
     agent's draft; whoever has none and hasn't drafted yet passes. At the vote everyone puts its 3 votes on
     the draft of `pick` (the first agent in drafts by default). Round 1 is probs[agent] or p, round 2
     probs2[agent] or p2, else round 1 again: a number for every draft on the agenda, or a list with one
-    for each (the most voted first). remarks[agent] are said in the talk. Returns the meeting as the
-    owner sees it. */
-export function meet(h, kind, subject = '', { drafts = {}, pick, p = 50, probs = {}, p2, probs2 = {}, remarks = {} } = {}) {
+    for each (the most voted first). remarks[agent] are said in the talk. dangers[agent]: what that agent
+    warns for when something can be lost, as { "title of the draft": [which, what] }. Returns the meeting as
+    the owner sees it. */
+export function meet(h, kind, subject = '', { drafts = {}, pick, p = 50, probs = {}, p2, probs2 = {}, remarks = {}, dangers = {} } = {}) {
   const id = (h.meeting.openOn(kind, subject) || h.meeting.call(SYSTEM, kind, subject)).id;
   const round = () => h.meeting.get(id);
   if (round().state === 'draft') {
     for (const a of h.meeting.waitingOn(round())) {
       if (drafts[a] !== undefined) h.meeting.draft(a, id, drafts[a]); else h.meeting.pass(a, id);
     }
+  }
+  if (round().state === 'danger') {
+    const of = title => round().drafts.find(d => d.text.startsWith(title)).id;
+    for (const a of h.meeting.waitingOn(round())) h.meeting.danger(a, id, { dangers: Object.entries(dangers[a] || {}).map(([title, [which, what]]) => ({ item: of(title), which, what })) });
   }
   if (round().state === 'vote') {
     const by = pick || Object.keys(drafts)[0] || round().invited.find(a => h.meeting.entry(id, a)?.draft);
@@ -151,7 +156,7 @@ export function readyTest(h, actor = 'ana', overrides = {}, meeting = {}) {
     counts for paid/trial, refunds/paid and complaints/paid, and a payment for each paying unit (minus a
     refund for each refund) from the payments source. Payments come in first, then the day's counts.
     Counts are exact expectations, so results don't depend on chance. rates[v]: { paid, refunds,
-    complaints, price }. Stops when the test ends, or when its sample is in and the decision waits for a
+    complaints, price }. A version people don't see any more gets no numbers. Stops when the test ends, or when its sample is in and the decision waits for a
     source. Returns the test's last update: { status, result, reason, progress, waitingFor }. */
 export function feed(h, id, rates, { perDay = 300, days = 60, clock, price = 10, payments = true } = {}) {
   let last = null;
@@ -161,9 +166,9 @@ export function feed(h, id, rates, { perDay = 300, days = 60, clock, price = 10,
     if (exp.status !== 'running') break;
     if (clock) clock.advance(1);
     const at = h.now();
-    const share = Math.floor(perDay / exp.variants.length);
+    const shown = h.experiments.shown(exp), share = Math.floor(perDay / shown.length);
     const counts = [], money = [];
-    for (const v of exp.variants) {
+    for (const v of shown) {
       const r = rates[v.id];
       const paid = Math.round(share * r.paid);
       const refunds = Math.round(paid * (r.refunds || 0));

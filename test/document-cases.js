@@ -1,10 +1,12 @@
 /* Every kind of moment a project document can be about. Each case makes a business that is at that moment, with
    its documents in English (en) or Dutch (nl), and returns it. */
 import { atPitStop, working, started, clock } from './business.js';
-import { workspace, readyTest, designTest, feed, makes, model, version, apart, BOXES, FACTS, DAY } from './helpers.js';
+import { workspace, readyTest, designTest, testSpec, meet, feed, makes, model, version, apart, BOXES, FACTS, DAY } from './helpers.js';
+import { canLose, small } from './stakes.js';
 import { BOX_PARTS } from './boxful.js';
 import { after, beach } from './groups.js';
 import { OWNER } from '../src/harness.js';
+import { LIBRARY } from '../src/workflow.js';
 
 /* ---- a business from the app ---- */
 
@@ -90,6 +92,77 @@ const builds = (lang, found, first) => {
   makes(h, 'pitstop');
   c.advance(1);
   h.documents.close(OWNER, { note: 'It works, and it runs by itself now.' });
+  return h;
+};
+
+/* ---- the owner said what they can miss ---- */
+
+const TEAM3 = ['ana', 'ben', 'cas'];
+const page = (title, name, copy, more = {}) => testSpec({ title, variants: [{ name: 'Current trial', copy: 'Start your free trial.' }, { name, copy }], stakes: small({ undo: 'Put the old page back.', days: 14 }), ...more });
+const PAGES = [page('A guided week', 'Guided first week', 'Plan your first week in five minutes.'), page('Only the list', 'List first', 'Your shopping list, in the order of your shop.'), page('Tonight', 'Dinner tonight', 'Know what you eat tonight in one minute.')];
+/** A test with little to lose, with the versions of up to three agents side by side. goes: what came in, a go at a time:
+    { "name of a version": rates as feed takes them, or how many trials pay }. days: how long numbers come in each time.
+    uncounted: nobody counts the complaints any more once it runs. */
+const short = (lang, goes = [], { pages = PAGES, days = 16, start = {}, uncounted = false } = {}) => {
+  const x = onLine(lang), { h, clock: c } = x;
+  canLose(h, 200, 6);
+  if (uncounted) {
+    h.data.setSource(OWNER, 'analytics', { provides: ['exposures', 'trial', 'paid', 'refunds'] });
+    h.data.addSource(OWNER, { id: 'support', kind: 'other', provides: ['complaints'] });
+  }
+  h.workflow.use(OWNER, 'quick-tests');
+  h.workflow.plug(OWNER, 'pitstop');
+  h.setPolicy(OWNER, { launchLevel: 0 });
+  meet(h, 'experiment', '', { drafts: Object.fromEntries(pages.map((p, i) => [TEAM3[i], p])) });
+  c.advance(1);
+  h.experiments.launch('ana', 'exp-1', start);
+  if (uncounted) h.data.setSource(OWNER, 'support', { status: 'off' });
+  for (const [n, go] of goes.entries()) {
+    if (n) c.advance(1);
+    const rate = v => { const r = go[v.name] ?? 0.04; return typeof r === 'number' ? { paid: r } : r; };
+    feed(h, 'exp-1', Object.fromEntries(h.experiments.get('exp-1').variants.map(v => [v.id, rate(v)])), { clock: c, days, perDay: 80 });
+  }
+  return x;
+};
+/** A test with much to lose: another price. The team judges it, and the owner decides. */
+const priced = lang => {
+  const x = onLine(lang), variants = [{ name: 'Five euros', price: 5, currency: 'EUR' }, { name: 'Six euros', price: 6, currency: 'EUR' }];
+  canLose(x.h);
+  readyTest(x.h, 'ana', { title: 'What a month may cost', hypothesis: 'Families who eat better pay a euro more.', variants,
+    stakes: small({ money: 60, hours: 12, undo: '', whose: 'customers', days: 40, worst: 'Families pay a euro too much and leave.', smaller: 'Nobody can say beforehand what they would pay: only a real price shows that.' }) },
+  { dangers: { ben: { 'What a month may cost': ['whose', 'Families who paid six will hear that others paid five'] } } });
+  x.h.experiments.launch('ana', 'exp-1', {});
+  return x;
+};
+/** Two or three offers go to people, in a workflow with or without a test. times: how many of the 20 people who saw one
+    said yes to the first offer, each time. cost: what each of them cost, each time. */
+const OFFERS = ['The whole week', 'Only the list', 'One dinner tonight'];
+const offers = (lang, times, { without = [], n = 2, cost = 4 } = {}) => {
+  const x = onLine(lang), { h, clock: c } = x;
+  h.workflow.use(OWNER, 'new-business');
+  h.workflow.plug(OWNER, 'pitstop');
+  for (const step of without) h.workflow.unplug(OWNER, step);
+  makes(h, 'customers');
+  canLose(h, 200, 6);
+  const v = meet(h, 'make', 'offer', { drafts: Object.fromEntries(OFFERS.slice(0, n).map((title, i) => [TEAM3[i], version(h, 'offer', { title, stakes: small({ money: 4 }) })])) });
+  for (const did of times) {
+    const t = h.tries.get('try-1');
+    if (t.state !== 'open') break;
+    c.advance(3);
+    h.tries.fill(OWNER, 'try-1', Object.fromEntries(t.go.ids.map(id => [id, { shown: 20, did: h.tries.title(t, id) === OFFERS[0] ? did : 1, cost }])), { done: true });
+  }
+  for (const [i, a] of TEAM3.entries()) if (h.meeting.get(v.id).state === 'learn') h.meeting.talk(a, v.id, { remarks: i ? [] : ['A week is what they come for.'] });
+  c.advance(1);
+  h.tick();
+  return x;
+};
+const ends = ({ h }) => { h.documents.close(OWNER, { note: 'I know what I wanted to know.' }); return h; };
+/** The same, after a test of the owner and a pit stop. */
+const stops = ({ h, clock: c }) => {
+  h.approvals.decide(OWNER, makes(h, 'pages', { stakes: small({ whose: 'customers', smaller: 'Everybody reads the same page.' }) }).approval, 'approve');
+  h.experiments.launch(OWNER, designTest(h).id, {});
+  feed(h, 'exp-1', paid(0.04, 0.07), { clock: c });
+  makes(h, 'pitstop');
   return h;
 };
 
@@ -320,6 +393,36 @@ export const CASES = {
     h.documents.close(OWNER, { note: 'Nobody needs it badly enough.' });
     return h;
   },
+  /* little to lose: a test with the versions of three agents is a week on its way, or its days are over and the last
+     numbers are missing, or nothing was counted at all */
+  tries: lang => short(lang, [{ 'List first': 0.1 }], { days: 8 }).h,
+  trying1: lang => { const { h, clock: c } = short(lang, [{ 'List first': 0.1 }], { days: 11 }); c.advance(5); h.tick(); return h; },
+  uncounted: lang => { const { h, clock: c } = short(lang); c.advance(8); h.tick(); return h; },
+  missed: lang => { const { h, clock: c } = short(lang, [{ 'List first': 0.1 }], { days: 9 }); c.advance(60); h.tick(); return h; },
+  /* the best one goes once more, and does better again, or not */
+  second: lang => { const x = short(lang, [{ 'List first': 0.1 }]); x.clock.advance(1); feed(x.h, 'exp-1', { A: { paid: 0.04 }, B: { paid: 0.07 }, C: { paid: 0.07 }, D: { paid: 0.07 } }, { clock: x.clock, days: 8, perDay: 80 }); return x.h; },
+  twice: lang => short(lang, [{ 'List first': 0.1 }, { 'List first': 0.07 }]).h,
+  luck: lang => short(lang, [{ 'List first': 0.1 }, { 'List first': 0.02 }]).h,
+  /* nothing stands out, one version by itself or next to others, or what stands out breaks a limit */
+  flat: lang => short(lang, [{ 'List first': 0.045 }]).h,
+  single: lang => short(lang, [{ 'Guided first week': 0.045 }], { pages: PAGES.slice(0, 1) }).h,
+  broke: lang => short(lang, [{ 'List first': { paid: 0.2, refunds: 0.3 } }], { days: 40 }).h,
+  /* the best one did better twice, but earns less, or nobody counted what the plan sets a limit to */
+  less: lang => short(lang, [{ 'List first': { paid: 0.1, price: 2 } }, { 'List first': { paid: 0.1, price: 2 } }]).h,
+  loose: lang => short(lang, [{ 'List first': 0.1 }, { 'List first': 0.1 }], { uncounted: true }).h,
+  /* a start that costs more than the team counted on, and a test with much to lose */
+  dear: lang => short(lang, [], { start: { dailySpend: 20 } }).h,
+  price: lang => { const { h, clock: c } = priced(lang); h.approvals.decide(OWNER, h.approvals.list({ status: 'pending' })[0].id, 'approve', 'We tell everyone about it first.'); c.advance(8); h.tick(); return h; },
+  priceasks: lang => priced(lang).h,
+  /* real people chose the offer, or none of them; with a test after it or without, and it cost more than was agreed */
+  chosen: lang => offers(lang, [9, 7], { without: ['pages', 'test', 'pitstop', 'growth'] }).h,
+  chose: lang => ends(offers(lang, [9, 7])),
+  chosenone: lang => ends(offers(lang, [1, 1], { n: 3 })),
+  toomuch: lang => stops(offers(lang, [9, 7], { cost: 60 })),
+  within: lang => stops(offers(lang, [9, 7])),
+  /* a plan with as many steps as a workflow can hold, for an owner who said what they can miss, and one with seven */
+  moststeps: async lang => { const { h } = await working({ ...speaks(lang), canLose: 200, tryHours: 8 }, clock()); h.workflow.use(OWNER, 'take-apart'); for (const { id } of LIBRARY) if (!h.workflow.has(id) && h.workflow.get().steps.length < 12) h.workflow.plug(OWNER, id); h.tick(); return h; },
+  sevensteps: async lang => { const { h } = await working({ ...speaks(lang), canLose: 200, tryHours: 8 }, clock()); h.workflow.use(OWNER, 'take-apart'); h.tick(); return h; },
   /* a business from before there were documents: they are all made at once, afterwards */
   before: lang => before(() => ran(lang, paid(0.04, 0.07)).h),
 };

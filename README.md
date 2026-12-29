@@ -14,7 +14,7 @@ owner's data sources (payments, analytics, ads), never from the agents. Profit i
 out in those sources. A version that makes less profit per customer than the current one can't win, and
 a test without measured profit ends undecided: nobody wins, and nobody's forecast is scored.
 
-It combines seven methods:
+It combines eight methods:
 
 | Method | In the harness |
 | --- | --- |
@@ -25,6 +25,7 @@ It combines seven methods:
 | ***Projectmanagement*** and ***Rapportagetechniek*** | A project goes through six phases, and at every milestone the harness makes the document that belongs there, from the project proposal to the final report. Which ones follows the book by Roel Grit. How they are written, for readers with little time, follows the one by Rien Elling and others. See [Project documents](#project-documents). |
 | ***Business Model Generation*** and ***Value Proposition Design*** | How it all fits together and earns money, after the first book by Alexander Osterwalder, Yves Pigneur and others, as an extra step. Every agent drafts another model, the harness does the sums, and you find out what has to be true for it to work. See [The business model](#the-business-model). What people need follows both books: what they want to get done, what bothers them and what they hope for, with what the business gives for it next to it. See [What they need](#what-they-need). |
 | **Startup Secrets**, **Startup School** and ***Zero to One*** | Start small, and end as the only one, after Michael Skok's course at the Harvard i-lab, Y Combinator's lessons and the book by Peter Thiel with Blake Masters. It is the first step of the marketing and sales funnel. The team looks for the lowest hanging fruit, the smallest group in which everybody needs the same, and what people do when you ask them decides who that is. Then the team captures that group completely: it fits them, new ones come by themselves, and one brings the next. Then the group next to it, over and over. See [The lowest hanging fruit](#the-lowest-hanging-fruit). |
+| ***Antifragile*** and ***Skin in the Game*** | When to try and when to judge, after two books by Nassim Nicholas Taleb. When little can be lost, several ideas go to real people side by side, and what they do decides. When much can be lost, the team looks first at what happens when it goes wrong, and you decide. It is no step of its own: it is part of every decision that has stakes. See [What can be lost](#what-can-be-lost). |
 
 Around these sit the parts a business needs:
 
@@ -46,7 +47,8 @@ Around these sit the parts a business needs:
   time, the design says so and what could be detected instead. Agents never see interim results, and
   nobody decides: the test decides itself when the owner's data reaches the planned sample. Guardrails
   come from every binding rate in the PvE, like `refunds/paid <= 5%`, and stop a version that breaks one.
-  Profit per customer has the last word.
+  Profit per customer has the last word. When little can be lost with it, a test needn't be sure first: several
+  versions run side by side for two weeks, and the best one goes once more. See [What can be lost](#what-can-be-lost).
 - **Launch checks.** False urgency, confirmshaming, pre-ticked boxes, hidden fees, hard cancelling,
   tracking without consent, and an AI that doesn't say it is one are blocked. Different prices for
   different people, and anything that may reach minors, go to the owner.
@@ -64,7 +66,7 @@ Around these sit the parts a business needs:
   and works by the same rules as the others. See [Agents from outside](#agents-from-outside).
 - **Earned autonomy.** The team's level comes from its answers in meetings: how many were scored, and
   how surely they beat the best fixed guess. The level decides what the team may launch, spend and change
-  without asking.
+  without asking. What has little to lose it may try at any level.
 - **The owner's controls.** A queue of approvals, a stop button, a budget that holds even for the owner,
   and one report page that works on a phone.
 
@@ -76,7 +78,7 @@ Needs Node.js 22.13 or later.
 npm install
 npm test
 node bin/harness.js demo
-npm run bench     # simulations that measure the harness's rules, about six minutes
+npm run bench     # simulations that measure the harness's rules, about seven minutes
 ```
 
 The demo runs a simulated meal-planning business for about four months, with three scripted agents: ana forecasts
@@ -122,9 +124,10 @@ yours, blue the team's, pink real people, green a good result and red a problem.
    opportunity cost it saves people. Or [take apart](#taking-a-business-apart) a business you know, and start from
    what you learned. For the plan,
    Claude asks one question at a time, with answers to tap, and fills it in beside the conversation: the
-   problem you solve, who has it, what they want, what you offer, what must always be true, what it may cost
-   and what should get better. The details come last. That plan is the PvE, with the UI kit your pages will be
-   built from. What customers want is a guess until you have asked a few of them.
+   problem you solve, who has it, what they want, what you offer, what must always be true, what it may cost, what
+   you can afford to lose on trying things out, and what should get better. The details come last. That plan is
+   the PvE, with the UI kit your pages will be built from. What customers want is a guess until you have asked a
+   few of them.
    The harness checks each draft; you agree when it says what you want. Changing it later makes a new
    version.
 2. **You plug the steps together.** Claude proposes the ones that fit your business. *Change the steps*
@@ -143,13 +146,17 @@ yours, blue the team's, pink real people, green a good result and red a problem.
    passes. The drafts open together without names and everyone votes; the draft
    with the most votes and one drawn at random go on the agenda. Each estimates the chance that each
    works, they talk about the gap, estimate again, and the team goes ahead with the one it gives the
-   better chance. The page shows every meeting.
+   better chance. When little can be lost there is no vote: real people see the versions, what they do decides, and the
+   agents meet afterwards about what it taught them. See [What can be lost](#what-can-be-lost). The page shows every
+   meeting.
 5. **They go on by themselves** until they need you. Every answer goes through the harness's own rules. An
    answer the harness refuses goes back to Claude once, with the reason.
 6. **You do what the agents can't:**
+   - Show the versions that are with real people now, and fill in how many saw each one and how many did what it asks.
    - Read what a step made, when it waits for you: say yes, ask for a change, write it yourself, or go on
-     without it. All of it can be copied, and changed later.
-   - Try an idea from the leverage map once, and fill in what you measured before and after. Ask the people
+     without it. All of it can be copied, and changed later. When much can be lost with it, what happens when it goes
+     wrong stands first.
+   - Try the ideas from the leverage map once, and fill in what you measured before and after. Ask the people
      who need it what they would do with what they get back, and fill that in too.
    - Find out what has to be true for your business model to work, and fill in what you heard or saw.
    - Ask a few people of each small group the team found to take one small step, and fill in how many did. The one
@@ -179,7 +186,7 @@ yours, blue the team's, pink real people, green a good result and red a problem.
 | Tests | The running test and the ones that ended: the versions, how far each is, the result |
 | Numbers | A day to fill in, files, and the profit per week |
 | Team | Who is on the team, the agents you brought along, the steps they take, what they made, their meetings, what the team may do alone, and the full log |
-| Plan | The plan, with how it stands next to your numbers and what is still a guess, to change or copy; what is settled in detail; who comes first; the business model; what you learn from other businesses; the project documents, and closing the project; pausing everything; deleting the business |
+| Plan | The plan, with how it stands next to your numbers and what is still a guess, to change or copy; what is settled in detail; what you can miss on trying things out; who comes first; the business model; what you learn from other businesses; the project documents, and closing the project; pausing everything; deleting the business |
 
 What you type is saved as rows from two sources, `typed-counts` and `typed-money`, under the same rules as
 any import: changing a day adds the difference.
@@ -199,7 +206,7 @@ The browser test needs Playwright, and is skipped without it.
 
 ### The version for feedback
 
-An extra version of the app is there to say at every stage what has to change. An example business walks past all 34
+An extra version of the app is there to say at every stage what has to change. An example business walks past all 35
 screens, from the start page to the last project document. On each one, and in a business of your own, you say what is
 good, unclear, should change or doesn't work, and point at the part you mean. Claude reads your notes in the chat
 where the app is made, changes the app, and answers with each note. The app itself has nothing of it.
@@ -221,14 +228,15 @@ harness pve import my-business-pve.md --id business
 harness source add payments --kind payments --provides payment,refund,fee
 harness source add analytics --kind analytics --provides exposures,trial,paid,refunds,complaints
 harness import payments.csv --source payments
+harness stakes 200 --hours 4            # what you can miss in all on trying things out, and your own hours a week
 harness status
 ```
 
 `harness init` creates `harness.db` in the current folder, and keeps the [project documents](#project-documents)
 in `documents` next to it. Use `--db <file>` or `HARNESS_DB` to point at another workspace.
 [examples/business.pve.md](examples/business.pve.md) shows the PvE format, including the problem, the customers'
-wishes, and metrics: `refunds/paid <= 5%` is a limit, `paid/trial: increase` is a goal, and `daily_spend <= 150`
-is the business budget.
+wishes, and metrics: `refunds/paid <= 5%` is a limit, `paid/trial: increase` is a goal, `daily_spend <= 150` is the
+business budget, and `to_lose <= 200` is what you can miss in all on [trying things out](#what-can-be-lost).
 
 ## The PvE, from problem to details
 
@@ -313,6 +321,10 @@ learn*, which works at once.
 | `pitstop` Pit stop | [The PvE next to your numbers](#the-pve-from-problem-to-details), and the advice to go on, change it or stop | After every test | Yes: you decide |
 | `growth` Watch for growth | [Organic growth](#organic-growth): flagged, researched, funded | Beside the other steps | |
 
+Once you said what you can miss on trying things out, the last column changes for what customers get to see, for ideas
+and for tests. When little can be lost, real people decide and nothing waits for your yes. When much can be lost it
+always does, also where you said that it needn't. See [What can be lost](#what-can-be-lost).
+
 | Ready-made workflow | |
 | --- | --- |
 | `test-and-learn` | understand, test, growth (the default) |
@@ -357,6 +369,113 @@ harness made back made-2 --note "Say what it costs first."
 - **No step is a way around the harness.** The PvE always comes first, the team decides in meetings, only
   real-world data and profit decide a test, and the launch checks, the budget and the stop button hold,
   whatever the steps are. Only the owner changes them: agents can read the workflow, not write it.
+
+## What can be lost
+
+Some things you only find out by trying, and some you should never find out that way. What you can lose says which of the
+two it is, so the harness asks for it in every decision that has stakes. It isn't a step you plug in: it is part of every
+step.
+
+| | Little can be lost: try | Much can be lost: judge |
+| --- | --- | --- |
+| Who decides | Real people, by what they do | You, because the loss is yours |
+| When | Afterwards. What worked stays, and the rest goes | Beforehand. What happens when it goes wrong comes first, and only then how likely that is |
+| How many | Several side by side. Most may fail, because each costs little, and one that hits can bring a lot | One, and only when nothing smaller would show the same |
+| What the agents do | Make different ones, look for danger, and say afterwards what it taught them | Look for danger, vote, estimate and talk, and advise you |
+
+Little can be lost only when **all four** are true:
+
+1. **You know the most it can cost, and you can miss that**, even if every try fails. One try may cost at most a tenth of
+   what you can miss in all.
+2. **It can be undone.**
+3. **The loss is yours**, and not your customers' or somebody else's.
+4. **It shows within 14 days** what it did.
+
+That isn't the same as how important something is. *Does anybody want this?* can be the most important question you have,
+and it costs next to nothing to ask.
+
+### How a decision goes
+
+1. **You say what you can miss in all** on trying things out, and how many hours a week you have for it. Both become
+   limits in the PvE, `to_lose <= 200` and `try_hours <= 4`, so only you change them. €0 is fine: then the team tries
+   what costs nothing. As long as you haven't said it, everything is decided beforehand, the way it always was.
+2. **Every agent says what can be lost with its own draft**: the most it can cost, your hours, how to undo it, who pays
+   when it goes wrong, when it shows what it did, and what happens then. The harness adds what it knows itself, like the
+   days a test runs, and works out the rest: no agent gets to say that its own idea is small.
+3. **Every agent looks for danger in all of the drafts.** One who sees one is enough to hold a draft back, and you read
+   why.
+4. **With little to lose, real people see the drafts side by side**, next to what you use now. You show them, and fill in
+   how many saw each one and how many did what it asks. What people say they would do doesn't count.
+5. **The best one goes once more, to other people**, because luck looks like success. When it does better again, it
+   stays. With nothing in use yet the best two go once more, and both times together decide. The rest is dropped.
+6. **The agents say what it taught them**, also what nobody was looking for. The next steps read that, so the team
+   doesn't look in the same place twice.
+7. **With much to lose, the team makes it smaller first**: one Saturday at the market, before a lease of five years. A
+   draft that can't be made smaller says why. Then the team judges in a [meeting](#meetings). Of two drafts, the one that
+   can do the least harm goes ahead, and only between equals the one with the better chance. You decide, whatever the
+   team's level is.
+
+| | With little to lose | With much to lose |
+| --- | --- | --- |
+| What customers read: an offer, a page, posts, ads, customer service, a step of your own | Up to four versions side by side. Ten people for each is a start | You say yes before anybody sees it |
+| An idea from the [leverage map](#the-leverage-map) | Several ideas, each tried once. What you measure decides about each | You try the one that the team picked, or you don't |
+| An A/B test | It starts by itself, or once you say that what it needs is ready. The new versions run next to what you use now for 14 days, and the best one goes once more, as long again | You say yes to the start, and it runs until enough people came to be sure |
+| Spending | Several ways side by side. What comes in decides | You say yes |
+| The plan, and a [pit stop](#the-pve-from-problem-to-details) | | Always yours |
+
+An analysis, a funnel or a look back has no stakes: nobody loses anything when it is wrong, so the team decides on those
+as before.
+
+- **What is gone** is what the tries cost, less what they brought in. What runs now counts for the most it can still
+  cost. When nothing is left, everything is decided beforehand again, until a try earns something back or you say that
+  you can miss more.
+- **You are the boss.** Show people one that was held back, leave one out, use one before people decided, stop, or ask
+  for others and say what should be different.
+- **Everything else holds.** The limits in the PvE, the launch checks, the budget and the stop button count for a try
+  too. In a test the numbers stay hidden until it is over, and a version that makes less profit can't win.
+- **A meeting goes on the way it began**, and a business from before goes on as it was. The app asks it once what you can
+  afford to lose, and you can leave that open.
+
+```sh
+harness stakes                                # the four questions, and what is left of what you can miss
+harness stakes 200 --hours 4                  # what you can miss in all, and your own hours a week for it
+harness try                                   # what is with real people now
+harness try try-1                             # the versions, how to show them, and what was held back
+harness try try-1 A                           # read one of them in full
+harness try try-1 let C                       # show people one that was held back; or: leave A, or use B
+harness try try-1 A --shown 20 --did 6 --saw "Two people asked for the list only"
+harness try try-1 done                        # everybody saw them: now what they did decides
+harness try try-1 stop --note "Say what it costs first."
+harness try try-1 others --note "Shorter, and with a price in it."
+```
+
+In the app, every decision says what can be lost with it, and what happens when it goes wrong stands first. What is with
+real people stands on *Today*: a card with the versions, what to do with them, and a place to fill in what people did.
+
+### Where trying and judging come from
+
+From two books, in the harness's words. The numbers are the chapters, of *Antifragile* unless it says otherwise:
+
+| What they teach | The harness |
+| --- | --- |
+| Trial and error pays when each mistake costs little, the most you can lose is known, and what you can win has no end (*12*). That is convex tinkering | The four questions |
+| You don't have to know beforehand what will work. You have to see it when it is there, keep it, and drop the rest (*12, 13*) | Real people decide. The agents don't vote on what little can be lost with |
+| How often you try counts for more than how much goes into each try (*15*) | The drafts of several agents at once, each for at most a tenth of what you can miss |
+| An error shows where you needn't look any more, so every try is worth more than the one before (*4, 13*) | The agents say what it taught them, and the next steps read it |
+| First rule out what can ruin you, and look for what you can win after that (*11*; *Skin in the Game, 19*) | What can't be undone is held back, and what you can miss is a limit in the PvE |
+| Decide on what being wrong would do to you, and not on how sure you are (*17*) | One agent who sees a danger is enough, and less harm goes before a better chance |
+| One big shock does more damage than many small ones that add up to the same (*18*) | Make it smaller first |
+| A small chance of ruin that you take again and again turns into certainty (*Skin in the Game, 19*) | The limit is for all tries together, and not for each |
+| Whoever doesn't pay for the mistake shouldn't be the one who decides (*23*; *Skin in the Game, introduction*) | With much to lose you decide, and a loss for your customers never counts as small |
+| What people do says what they want, and what they say doesn't (*Skin in the Game, 18*) | You fill in what they did |
+| With too many changes in a row nothing gets the time to prove itself (*Skin in the Game, 8*) | The best one goes once more before it stays |
+| Take more risk with what you won, and less after a loss (*Skin in the Game, 19*) | What a try brings in, you can miss again. What it cost is gone |
+
+*Antifragile* (Random House, 2012, ISBN 978-1-4000-6782-4) and *Skin in the Game* (Random House, 2018, ISBN
+978-0-425-28462-9) are by Nassim Nicholas Taleb. Nothing here is copied from them, and the harness has no ties with him.
+The numbers in the rules are the harness's own: a tenth for one try, 14 days, four at the same time, and to do clearly
+better than what you use now, half as well again with at least three people. They stand in `src/stakes.js` and
+`src/tries.js`. [BENCHMARKS.md](BENCHMARKS.md) measures what they bring and what they cost.
 
 ## The leverage map
 
@@ -417,7 +536,9 @@ Plug in the step `leverage`, or use the workflow `zero`:
 
 1. **The team finds one change.** Every agent drafts an idea with its test sheet: what happens today, what
    becomes possible, who needs it and what opportunity cost it saves them, what already does the work, the first
-   test, whose permission it takes, and who would pay to repeat it. The team picks one in a [meeting](#meetings).
+   test, whose permission it takes, and who would pay to repeat it. The team picks one in a [meeting](#meetings). Once
+   you said what you can miss, you try several of them side by side, once each: see
+   [What can be lost](#what-can-be-lost).
 2. **The first test costs €0.** An agent's draft is refused when its test names any amount of money. It takes
    some of your time, at most one working day, and the sheet says how much.
 3. **What it may cost later stands apart.** Each cost has its own line, with an amount or *nobody knows how much
@@ -1028,11 +1149,17 @@ meeting.
    Every agent's round 1 gets a Brier score, and so does the team's answer. Spending the owner turns
    down, or that the stop button refuses, is never spent, so its forecast isn't scored.
 
+**What can be lost changes how a meeting goes on**, once the PvE says what you can miss. After the drafts, every agent
+names what could go badly wrong in each of them (*look for danger*). When little can be lost with some of them, there
+is no vote and no estimate. Real people see those, what they do decides, and then every agent seals what it taught
+them (*what it taught*). Only when much can be lost with all of them does the meeting go on with 2 to 7, and you
+decide. See [What can be lost](#what-can-be-lost).
+
 Rewriting a test that hasn't launched is a meeting too: the rewrite the team picks cancels the forecast
 on the old versions, unscored, and its own meeting forecasts the new ones. A suspended agent doesn't hold
 a meeting up; the owner can stop waiting at any stage (`harness close`), go on without one agent (`harness
 excuse`) or cancel a meeting (`harness cancel`). `harness meetings` lists them, `harness meeting <id>` shows one as the owner sees it, and the
-report has them all. Agents use `meeting_draft`, `meeting_vote`, `meeting_estimate`, `meeting_talk` and
+report has them all. Agents use `meeting_draft`, `meeting_danger`, `meeting_vote`, `meeting_estimate`, `meeting_talk` and
 `meeting_reestimate`; `status` tells each agent which meetings wait for it, and at which stage.
 
 ## Connect an agent
@@ -1071,7 +1198,7 @@ workflow, the team's level and what the team may do alone. Its tools:
 | The PvE | `pve_list`, `pve_get`, `pve_trace` (gaps, and what is thin), `pve_check` (next to the owner's numbers), `pve_propose` |
 | Work | `task_create`, `task_complete` (drafts the report), `tasks` |
 | Understanding | `understand_guide`, `understand_save`, `understand_get`, `findings`, `finding_add` |
-| Meetings | `meeting_get`, `meeting_draft` (or pass), `meeting_vote`, `meeting_estimate`, `meeting_talk`, `meeting_reestimate`, `meeting_open` (a forecast question of its own), `track_record` |
+| Meetings | `meeting_get`, `meeting_draft` (or pass), `meeting_danger`, `meeting_vote`, `meeting_estimate`, `meeting_talk`, `meeting_reestimate`, `meeting_open` (a forecast question of its own), `track_record` |
 | Pages | `ui_kit` (before designing anything customers see) |
 | A/B tests | `experiment_design`, `experiment_revise`, `experiment_launch`, `experiment_assign`, `experiment_get`, `launch_check` |
 | Real-world data, read only | `money`, `sources` |
@@ -1082,7 +1209,8 @@ workflow, the team's level and what the team may do alone. Its tools:
 An agent that isn't always there can do its part of a meeting in three visits instead of five: its draft; its
 votes, with an estimate for every draft along with them; and what it found, with its second estimate. The
 second estimate is worth more after the others had their say, so an agent that can wait for that does better
-to.
+to. Looking for danger is a visit of its own, after the draft. When real people decide, what it taught the agent is
+the only one after that.
 
 ## Agents from outside
 
@@ -1093,7 +1221,7 @@ own. There are three ways in:
 
 | How it takes part | For | Where |
 | --- | --- | --- |
-| **You pass its questions on.** Three times in a meeting you copy a question, paste it in the app it lives in, and bring the answer back | An agent in ChatGPT, Gemini, Copilot, Grok or any other app | In the app |
+| **You pass its questions on.** Three or four times in a meeting you copy a question, paste it in the app it lives in, and bring the answer back | An agent in ChatGPT, Gemini, Copilot, Grok or any other app | In the app |
 | **It works there by itself**, from the instructions it was made with, on your Claude | A custom GPT, a Gem, or any agent whose instructions you have | In the app |
 | **It connects by itself**, over MCP, with a key of its own | An agent that can use MCP, on your computer or anywhere else | On the command line |
 
@@ -1155,6 +1283,9 @@ harness beachhead                       how to find the lowest hanging fruit: se
 harness made asked <id> <group> --asked 10 --yes 4   what people did when you asked them; or: made narrow|pick|onward|only <id>
 harness made needs <id> <group> [<side> heard|seen|wrong|guess --said "…"]   what they need, and what you found out about it
 harness made others <step>              the drafts the team didn't pick; and: made choose <step> <draft>
+harness stakes [<amount> --hours 4]     what you can miss in all on trying things out: see What can be lost
+harness try [<id>]                      what is with real people now; and: try <id> A --shown 20 --did 6, try <id> done
+harness try <id> use|leave|let <A>      or you decide yourself; and: try <id> stop, try <id> others --note "…"
 harness made decide <id> go_on|change|own|stop   at a pit stop; with change, --only 1,3 takes over some of the changes
 harness docs [<id>|<kind>]              the project documents: see Project documents; and: docs save|folder|on|off|language
 harness docs close [--note "…"]         end the project: everything stops, and the final report is made
@@ -1201,10 +1332,13 @@ last 50 scored answers. Each agent also has a record of its own, from its sealed
 and the owner to see; it gates nothing. The owner can change these numbers with `harness policy set`
 (`levels`, `confidence`), and cap the team's level with `harness cap`.
 
-Always the owner's, at every level: changing the business PvE; what customers want, in any PvE; relaxing, removing or rewording a
-requirement or constraint; changing what counts as success or the scope; different prices for different
-people; anything that may reach minors; confirming a declared deadline or stock count; and spending
-above the business budget.
+What has little to lose needs no level. The team may try it from the start, within what you can miss in all: see
+[What can be lost](#what-can-be-lost).
+
+Always the owner's, at every level: what has much to lose, once the PvE says what you can miss; changing the
+business PvE; what customers want, in any PvE; relaxing, removing or rewording a requirement or constraint;
+changing what counts as success or the scope; different prices for different people; anything that may reach
+minors; confirming a declared deadline or stock count; and spending above the business budget.
 
 ## Benchmarks
 
@@ -1224,6 +1358,10 @@ model is involved, so the numbers measure the harness's rules. In short, from
   two weeks after the change. A steady channel that swings 10% a week is flagged by mistake about once
   in eleven years, and one that swings 20% about 0.6 times a year; a dashboard rule that alerts on a week
   20% above the last does so 6 and 14 times a year.
+- When little can be lost, trying several versions at once beats one full test at a time, the more so when a version is a
+  big hit now and then. With 40 visitors a day and one hit in a hundred versions, half as many people
+  again buy in the middle shop after a year, and with full tests nothing changed. The price: with 10 visitors a day and
+  never a hit, 30% of the shops end worse off, against 7%.
 - The benchmarks found two flaws in the first version, both fixed: a fixed guess could earn autonomy
   (always saying 30% reached level 2 in 59% of runs, now never), and a test could be blamed for refunds
   the product already had (9.2% of such tests stopped, now 3.5%).
@@ -1269,6 +1407,15 @@ model is involved, so the numbers measure the harness's rules. In short, from
 - **Agents on one model think alike.** Drafting and estimating in private stops agents from copying
   each other, not from sharing the same blind spots. A meeting is worth more with agents on different
   models, or with different instructions, like the demo's three. An agent from outside can bring both.
+- **What can be lost is what somebody sees.** The harness holds an agent to what it said about its draft, and to what
+  the others notice. A danger that nobody sees isn't held back, and agents on one model miss the same things. So read
+  what goes to your customers before you show it, also when little can be lost with it.
+- **With few people, trying makes mistakes.** Ten people for each version say little, and going twice takes out only
+  part of the luck. That is why it holds only for what you can miss and undo. With hardly any visitors, and no idea
+  among them that makes a big difference, more shops end worse off this way than with full tests (see
+  [BENCHMARKS.md](BENCHMARKS.md)).
+- **Tries count what you fill in.** Who saw a version, and what it cost, isn't held against your sources. A quick A/B
+  test does take its numbers from there.
 - **One try is one try.** Two numbers say whether an idea from the leverage map is worth going on with, not that
   it works for everyone: that is what the tests with real people are for. The harness refuses a first test that
   names an amount of money, and can't tell whether one that names none is really free.
@@ -1325,7 +1472,9 @@ model is involved, so the numbers measure the harness's rules. In short, from
   and estimate again. In each, every agent that runs on Claude asks it one question, on your account, two at a
   time. From an agreed plan to a launch request that is about 30 questions with three agents and 120 with
   twelve, so a run takes minutes and uses your Claude usage. Every step that makes something is another
-  meeting: about 15 questions with three agents. Agents that work around the clock need a
+  meeting: about 15 questions with three agents. When real people decide it is less: about 20 until a test can start, and
+  9 for a step, of which 3 come afterwards, about what it taught them. When much can be lost it is a little more, because
+  every agent looks for danger too. Agents that work around the clock need a
   server: the MCP server here, or a script with an API key (not built yet).
 - **The agents can't act outside the harness.** They analyse, write, vote, forecast and plan. What a step
   makes is text: you put the page online, post what the content plan says and place the ads. You build a
@@ -1340,7 +1489,7 @@ model is involved, so the numbers measure the harness's rules. In short, from
 - **The app's own agents are of one model.** They all run on Claude, with no roles. They draft and estimate in
   private, but they share blind spots (see above). An agent you bring along from another app has others.
 - **An agent in another app is handwork.** A page in Claude can't reach other apps, and they can't reach the page,
-  so you are the messenger. A question is long, about 6,000 to 8,500 characters in the tests, because it holds all
+  so you are the messenger. A question is long, about 6,000 to 9,000 characters in the tests, because it holds all
   that the agent needs: it sees nothing else. This is tested with stand-ins for those apps, not yet with each app
   itself. The rest of the team waits for the answer, or goes on without the agent when you say so.
 - **Looking something up is up to Claude too.** It chooses what to search for, can't open a page you name, and takes
@@ -1360,6 +1509,8 @@ src/pve.js            programmes of requirements: metrics, changes, Markdown, tr
 src/meeting.js        meetings: drafts, the vote, sealed estimates, the reveal, talk, the team's decision, scores
 src/workflow.js       the workflow: the library of steps, the owner's order, what comes next, sharing
 src/made.js           what the team makes in a step, and the owner's answer to it
+src/stakes.js         what can be lost with a draft: the four questions, and whether that is little or much
+src/tries.js          what is with real people: side by side, once more, what it taught, and what is left to miss
 src/pitstop.js        the pit stop: the PvE next to the numbers, what is settled, the team's advice
 src/leverage.js       the leverage map, the test sheet of an idea, the opportunity cost it saves, and what a trial says
 src/model.js          the business model: its nine parts, how it earns, its sums and what has to be true
@@ -1392,6 +1543,7 @@ app/agents.js         the app: the PvE interview and the agents' steps
 app/outside.js        the app: agents from outside, the question to pass on and reading the answer
 app/words.js          the app: everything the owner reads, in the plan's own words
 app/numbers.js        the app: the numbers the owner types in or brings in from a file
+app/stakes.js         the app: what can be lost with a decision, the versions side by side, and what the owner can miss
 app/views.js          the app: what each part of the page shows
 app/documents.js      the app: the project documents, taking them along, and closing the project
 app/map.js            the app: the leverage map, the ideas on it, an idea's test sheet and what it is worth

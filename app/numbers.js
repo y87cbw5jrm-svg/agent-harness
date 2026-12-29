@@ -106,6 +106,9 @@ const part = k => { const [, day, scope, p, metric, who] = k.split('|'); return 
 
 const startOf = day => new Date(`${day}T00:00:00`).getTime();
 
+/** Whether a day belongs to the first go of a test whose best version goes once more: those numbers are decided on. */
+const inFirst = (h, exp, day) => { const q = h.experiments.second(exp); return !!q && day < localDay(q.at); };
+
 /** Whether a test was running at some moment of that day, where the owner is. */
 export function ranOn(h, exp, day) {
   const from = Math.max(startOf(day), Date.parse(exp.startedAt)), to = Math.min(startOf(addDays(day, 1)), Date.parse(h.now()) + 1);
@@ -136,9 +139,9 @@ export function dayForm(h, day) {
   const put = (id, cell, text) => { values[id] = cell ? text(cell.total) : ''; };
   const inMoney = c => show(Math.abs(c) / 100);
   const ran = live(h).filter(e => ranOn(h, e, day));
-  const tests = ran.filter(e => day >= countsFrom(e)).map(exp => {
+  const tests = ran.filter(e => day >= countsFrom(h, e)).map(exp => {
     const ask = asked(h, exp);
-    const versions = exp.variants.map(v => ({ id: v.id, name: v.name }));
+    const versions = h.experiments.shown(exp).map(v => ({ id: v.id, name: v.name }));
     /* Money paid back is asked too, so say which of the two is the number of refunds. */
     const fields = ask.counts.map(m => ({ id: m, label: `${cap(nameOf(h, m))}${ask.pays && /refund/.test(m) ? ' (how many)' : ''}`, money: false }));
     if (ask.pays) {
@@ -162,9 +165,9 @@ export function dayForm(h, day) {
   for (const [m] of rest) put(`rest||${m}`, at(key(day, 'rest', '', m)), inMoney);
   for (const [c] of FROM) put(`from|${c}|${NEW_PEOPLE}`, at(key(day, 'from', c, NEW_PEOPLE)), show);
   /* A finished test keeps the numbers it was decided on, so they aren't asked again. */
-  const closed = h.store.all('experiment').filter(e => !LIVE.includes(e.status) && [...cells.keys()].some(k => k.startsWith(`typed|${day}|${e.id}|`))).map(e => e.title);
+  const closed = h.store.all('experiment').filter(e => (!LIVE.includes(e.status) || inFirst(h, e, day)) && [...cells.keys()].some(k => k.startsWith(`typed|${day}|${e.id}|`))).map(e => e.title);
   /* Nobody counts yet in a test that waits until it is clear what people do. */
-  const early = ran.filter(e => day < countsFrom(e)).map(e => ({ title: e.title, wait: e.design.wait, from: countsFrom(e) }));
+  const early = ran.filter(e => day < countsFrom(h, e) && !inFirst(h, e, day)).map(e => ({ title: e.title, wait: e.design.wait, from: countsFrom(h, e) }));
   return {
     day, tests, early, closed, rest: rest.map(([id, label]) => ({ id, label })), from: FROM.map(([id, label]) => ({ id, label })), values,
     filled: [...cells.keys()].some(k => k.startsWith(`typed|${day}|`)), counted: FROM.some(([c]) => values[`from|${c}|${NEW_PEOPLE}`] !== ''),
@@ -179,7 +182,7 @@ export function openDays(h) {
   for (const e of live(h)) {
     const ask = asked(h, e);
     if (!ask.counts.length && !ask.pays) continue;
-    for (let d = countsFrom(e); d < today; d = addDays(d, 1)) if (!done.has(`${d}|${e.id}`) && ranOn(h, e, d)) out.add(d);
+    for (let d = countsFrom(h, e); d < today; d = addDays(d, 1)) if (!done.has(`${d}|${e.id}`) && ranOn(h, e, d)) out.add(d);
   }
   return [...out].sort();
 }
@@ -225,20 +228,20 @@ export function oddities(h, day, values) {
   return form.tests.flatMap(t => {
     const exp = h.experiments.get(t.id);
     const units = exp.objective.metric.per || 'exposures';
-    const usual = Math.ceil(exp.design.dailyTraffic / exp.variants.length);
+    const usual = Math.ceil(exp.design.dailyTraffic / h.experiments.shown(exp).length);
     return t.versions.filter(v => n[`${t.id}|${v.id}|${units}`] > Math.max(20, usual * 5))
       .map(v => `${n[`${t.id}|${v.id}|${units}`].toLocaleString('en-US')} ${nameOf(h, units)} for version ${v.id} in one day is far more than the ${usual.toLocaleString('en-US')} the team expected.`);
   });
 }
 
 /** The tests these numbers would finish, tried out on a copy: a result doesn't change afterwards, so the
-    owner gets to look once more. */
+    owner gets to look once more. again: they would decide which version goes once more. */
 export function wouldEnd(h, day, values) {
-  const copy = copyOf(h);
-  return saveDay(copy, day, values).ended.map(id => ({ id, title: h.experiments.get(id).title }));
+  const { ended, again } = saveDay(copyOf(h), day, values);
+  return [...ended, ...again].map(id => ({ id, title: h.experiments.get(id).title, ...(again.includes(id) ? { again: true } : {}) }));
 }
 
-/** Saves a day the owner filled in. Only what changed is added. Returns { added, ended, growth }. */
+/** Saves a day the owner filled in. Only what changed is added. Returns { added, ended, again, growth }. */
 export function saveDay(h, day, values) {
   const today = localDay(h.now());
   need(/^\d{4}-\d{2}-\d{2}$/.test(day) && !Number.isNaN(startOf(day)), 'Choose a day.');
@@ -283,6 +286,7 @@ export function saveDay(h, day, values) {
     return {
       added: counts.length + paid.length,
       ended: [...new Set(done.flatMap(r => r.experiments).filter(e => ['concluded', 'undecided', 'stopped'].includes(e.status)).map(e => e.experiment))],
+      again: [...new Set(done.flatMap(r => r.experiments).filter(e => e.again).map(e => e.experiment))],
       growth: done.flatMap(r => r.growth || []),
     };
   });
@@ -408,7 +412,7 @@ export function exampleFile(h) {
   const cur = h.policy().currency;
   const lines = ['at,metric,value,currency,unit,experiment,version'];
   if (exp) {
-    for (const v of exp.variants) for (const m of h.experiments.metricsNeeded(exp)) lines.push(`${day},${m},0,,,${exp.id},${v.id}`);
+    for (const v of h.experiments.shown(exp)) for (const m of h.experiments.metricsNeeded(exp)) lines.push(`${day},${m},0,,,${exp.id},${v.id}`);
     lines.push(`${day},payment,6.00,${cur},customer-1,${exp.id},${exp.variants[0].id}`);
   } else lines.push(`${day},payment,6.00,${cur},,,`, `${day},cost,-2.50,${cur},,,`);
   return lines.join('\n');
@@ -427,6 +431,6 @@ export function sourcesView(h) {
 export function lateFiles(h, id) {
   const exp = h.experiments.get(id);
   const needs = new Set(h.experiments.metricsNeeded(exp));
-  if (Date.parse(h.now()) - Date.parse(exp.startedAt) < (2 + (exp.design.wait || 0)) * DAY) return [];
+  if (Date.parse(h.now()) - Date.parse(h.experiments.since(exp).at) < (2 + (exp.design.wait || 0)) * DAY) return [];
   return h.data.sources().filter(s => s.status === 'active' && s.id !== COUNTS && s.id !== MONEY && !s.fresh && (s.kind === 'payments' || s.provides.some(m => needs.has(m)))).map(s => s.note || s.id);
 }

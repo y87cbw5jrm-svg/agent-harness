@@ -32,6 +32,11 @@
    - looseNeed: what a group needs, as a model writes it in a hurry: under another name, one thing in a list, a list
      in one line, and "left alone" where nothing is given.
    - pit: what the team advises at a pit stop: go_on, unless it says change or stop.
+   - canLose: n: the plan says that the owner can miss n in all for trying things out, so little to lose means that
+     real people decide. tryHours: n: and how many hours a week they have for it.
+   - muchToLose: [ids]: what these agents draft can't be undone, and customers pay for it when it goes wrong.
+   - danger: ben sees a danger in the draft that has this in it.
+   - hastyStakes: what can be lost, as a model writes it in a hurry: signs in the amounts, "our own loss" for us.
    - loose: the plan and the advice of a pit stop as a model writes them when it doesn't look closely: wishes
      without an id or with one twice, "Go on" for go_on, a change without its wrapping, ids with "business:".
    - wordy: names and sentences as long as a real model tends to write them.
@@ -313,8 +318,8 @@ function made(t, me, urgent, paid, { pit, loose, loss, all, big, hasty }) {
   };
 }
 
-/* The drafts in a vote prompt: "- draft-xxxx (yours): …" up to the next one. */
-function drafts(t) {
+/** The drafts in a vote prompt: "- draft-xxxx (yours): …" up to the next one. */
+export function drafts(t) {
   const part = t.slice(t.indexOf('The drafts:'));
   return [...part.matchAll(/^- (draft-[0-9a-f]+)[^\n]*\n([\s\S]*?)(?=^- draft-|^The PvE:)/gm)].map(m => ({ id: m[1], body: m[2] }));
 }
@@ -338,6 +343,11 @@ function settled(t, me) {
   return { estimates: agenda(t).map(i => ({ item: i.id, probability: i.top ? second(me) : 10 })), moved: theirs[0] || 'none' };
 }
 
+/* What can be lost with a draft: a little, a lot, or a little in a hurry. */
+const LITTLE = { money: 0, hours: 2, undo: 'Take it down the same day.', whose: 'us', days: 7, worst: 'A few people see something that isn’t for them.', smaller: '' };
+const MUCH = { ...LITTLE, undo: '', whose: 'customers', worst: 'Families count on a dinner that isn’t there, and they don’t come back.', smaller: 'One family can’t show whether it still works for ten.' };
+const HASTY = { ...LITTLE, money: '€0', hours: 'about 2 hours', whose: 'Our own loss', days: '7 days', smaller: null };
+
 /* What wordy adds to a text, by its field. */
 const MORE = {
   title: ' that fits around school, work and sports practice', name: ' for the whole family',
@@ -357,10 +367,13 @@ const LONG_NAMES = { trial: 'families who started a free trial', paid: 'families
 const longer = v => (Array.isArray(v) ? v.map(longer) : v && typeof v === 'object'
   ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === 'metricNames' ? LONG_NAMES : typeof x === 'string' ? x + (MORE[k] || '') : longer(x)])) : v);
 
-export function fakeClaude({ lensMissing = false, passAnalysis = 0, urgentCopy = false, uiKit = false, offKit = false, budget = 150, wordy = false, wait = 0, steps = null, urgentStep = false, language = 'English', passMake = 0, paidTest = false, paidIdeas = 0, lossModel = false, bigGroup = false, looseNeed = false, web = 'found', allBears = false, paidBack = 0, pit = 'go_on', loose = false } = {}) {
+export function fakeClaude({ lensMissing = false, passAnalysis = 0, urgentCopy = false, uiKit = false, offKit = false, budget = 150, wordy = false, wait = 0, steps = null, urgentStep = false, language = 'English', passMake = 0, paidTest = false, paidIdeas = 0, lossModel = false, bigGroup = false, looseNeed = false, web = 'found', allBears = false, paidBack = 0, pit = 'go_on', loose = false, canLose = null, tryHours = null, muchToLose = [], danger = '', hastyStakes = false } = {}) {
   const ui = uiKit ? { off: offKit } : null;
   const words = language === 'Dutch' ? { paid: 'betalende klanten', trial: 'proefperiodes', refunds: 'terugbetalingen' } : { paid: 'paying customers', trial: 'trials', refunds: 'refunds' };
-  const draft = { ...DRAFT, ...(loose ? LOOSE : {}), constraints: [{ text: `Advertising costs at most €${budget} a day.`, metric: `daily_spend <= ${budget}`, from: ['owner'] }, ...(uiKit ? [KIT] : [])] };
+  const draft = { ...DRAFT, ...(loose ? LOOSE : {}), constraints: [{ text: `Advertising costs at most €${budget} a day.`, metric: `daily_spend <= ${budget}`, from: ['owner'] }, ...(uiKit ? [KIT] : []),
+    ...(canLose == null ? [] : [{ text: `Trying things out may cost at most €${canLose} in all.`, metric: `to_lose <= ${canLose}`, from: ['owner'] }]),
+    ...(tryHours == null ? [] : [{ text: `There are at most ${tryHours} hours a week to try things out.`, metric: `try_hours <= ${tryHours}`, from: ['owner'] }])] };
+  const lose = (t, me) => (t.includes('"stakes": {"money"') ? { stakes: muchToLose.includes(me) ? MUCH : hastyStakes ? HASTY : LITTLE } : {});
   let analyses = 0;
   const analysisCalls = {}, makeCalls = {};
   const calls = [];
@@ -389,7 +402,7 @@ export function fakeClaude({ lensMissing = false, passAnalysis = 0, urgentCopy =
       const refusedBefore = t.includes('refused by the harness');
       if (!refusedBefore) makeCalls[me] = (makeCalls[me] || 0) + 1;
       if (makeCalls[me] <= passMake) return { pass: true };
-      return made(t, me, urgentStep && me === 'ana' && !refusedBefore, paidTest && me === 'ana' && !refusedBefore, { pit, loose, loss: lossModel && me === 'ana' && !refusedBefore, big: bigGroup && me === 'ana' && !refusedBefore, hasty: looseNeed, all: allBears && me === 'ana' && !refusedBefore });
+      return { ...made(t, me, urgentStep && me === 'ana' && !refusedBefore, paidTest && me === 'ana' && !refusedBefore, { pit, loose, loss: lossModel && me === 'ana' && !refusedBefore, big: bigGroup && me === 'ana' && !refusedBefore, hasty: looseNeed, all: allBears && me === 'ana' && !refusedBefore }), ...lose(t, me) };
     }
     if (t.includes('Wicked Problems analysis')) {
       const refusedBefore = t.includes('refused by the harness');
@@ -401,11 +414,16 @@ export function fakeClaude({ lensMissing = false, passAnalysis = 0, urgentCopy =
     }
     if (t.includes('design one A/B test')) {
       if (me === 'cas') return { pass: true };
-      return design(me, urgentCopy, ui, wait);
+      return { ...design(me, urgentCopy, ui, wait), ...lose(t, me) };
     }
     if (t.includes('draft your own rewrite of the test')) {
       return { hypothesis: 'If new users are guided to make a first plan, with the price shown from the start, then more of them pay. Traffic is a guess.', variants: built(VERSIONS, ui && { off: false }) };
     }
+    if (t.includes('Task: look for danger.')) {
+      const bad = danger && me === 'ben' && drafts(t).find(d => d.body.includes(danger));
+      return { dangers: bad ? [{ item: bad.id, which: 'whose', what: 'Children with an allergy eat what the plan says.' }] : [] };
+    }
+    if (t.includes('Task: say what it taught you.')) return { remarks: { ana: ['The one with fewer words did better, so leave things out first.'], cas: ['Few people saw it, so luck can explain a part of it.'] }[me] || [] };
     if (t.includes('Task: vote.')) {
       const list = drafts(t);
       const best = list.find(d => /Start with a guided first week|Guided week/.test(d.body)) || list.slice().sort((a, b) => b.body.length - a.body.length)[0];

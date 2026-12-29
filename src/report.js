@@ -1,6 +1,6 @@
 /* The owner's view as one static HTML page. It opens with profit, the gold standard, and the sources it
-   comes from; then organic growth, the small group that is captured now, what waits for you, the workflow with what
-   the team made in its steps, the team and its level, the PvEs next to the numbers and with their gaps, experiments, the team's meetings,
+   comes from; then organic growth, the small group that is captured now, what waits for you, what can be lost and what
+   real people decided, the workflow with what the team made in its steps, the team and its level, the PvEs next to the numbers and with their gaps, experiments, the team's meetings,
    findings and recent activity. */
 import { OWNER, TEAM, money, perUnit, plural, and, sentence } from './util.js';
 import { formatMetric, wishesOf } from './pve.js';
@@ -14,6 +14,8 @@ import { modelLines, reallyText } from './model.js';
 import { apartLines, pagesOf, partsOf, subjectName, withoutText } from './apart.js';
 import { BEACH, COURSE, STRETCHES, beachLines, courseName, farText, fillIn, groupLines, hangText, isText, roadText, saysOf, sizeText, standingOf, yardText } from './beachhead.js';
 import { NEED_KNOWN, askFirst, needRows } from './needs.js';
+import { cash, hoursText, stakesRows, whyText } from './stakes.js';
+import { FILL, howTo, measures, recordText, roomText } from './tries.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const num = (x, d = 3) => (x == null || !Number.isFinite(x) ? '–' : x.toFixed(d));
@@ -28,7 +30,7 @@ const KNOWN_AS = { heard: ['customers said so', 'green'], seen: ['the numbers sh
 const MATTERS = { high: 'Matters most', normal: 'Matters', low: 'Matters less' };
 const STATE = {
   draft: 'grey', withdrawn: 'grey', underpowered: 'amber', awaiting_approval: 'amber', running: 'blue', paused: 'amber', concluded: 'green', undecided: 'amber', stopped: 'red',
-  vote: 'blue', round1: 'blue', talk: 'blue', round2: 'blue', answered: 'blue', resolved: 'green', void: 'grey',
+  danger: 'blue', vote: 'blue', round1: 'blue', talk: 'blue', round2: 'blue', trying: 'blue', learn: 'blue', answered: 'blue', resolved: 'green', void: 'grey',
   flagged: 'amber', researched: 'blue', funded: 'green', faded: 'grey', closed: 'grey',
 };
 /* Where a step of the workflow is, and what became of what the team made. */
@@ -36,10 +38,11 @@ const STEP = { done: ['done', 'green'], now: ['now', 'blue'], waiting: ['waits f
 const MADE = { waiting: ['waits for you', 'amber'], trying: ['you try it once', 'amber'], in_use: ['in use', 'green'], failed: ['tried, and dropped', 'grey'], sent_back: ['being made again', 'blue'], replaced: ['replaced', 'grey'], dropped: ['put aside', 'grey'] };
 /* With small groups to choose from there is nothing to try: the owner asks people. */
 const ASKING = { trying: ['you ask a few people', 'amber'], failed: ['no group hangs low', 'grey'], sent_back: ['the team looks for others', 'blue'] };
-const stepOf = s => (s.state === 'waiting' && s.made && s.made.review ? ['you decide', 'amber'] : (s.step === BEACH && ASKING[s.state]) || STEP[s.state]);
+const stepOf = s => (s.tries ? ['with real people', 'blue'] : s.state === 'waiting' && s.made && s.made.review ? ['you decide', 'amber'] : (s.step === BEACH && ASKING[s.state]) || STEP[s.state]);
 /** What became of what the team made in a step. */
 const madeOf = s => (s.made.decision ? `${s.made.decision.by === OWNER ? 'you' : 'the team'} decided to ${ADVICE_ON[s.made.decision.what]}` : s.made.group ? (s.made.alone ? `“${s.made.group}” is yours, and you are the only one` : s.made.won ? `“${s.made.group}” is yours, completely` : `you capture “${s.made.group}” first`) : ((s.step === BEACH && ASKING[s.made.status]) || MADE[s.made.status])[0]);
 const HOW = { votes: 'most votes', draw: 'drawn at random', only: 'the only draft' };
+const MONEY_OUT = 'Money that went out', TRIED_SHOWN = 10;
 const who = x => (x === TEAM ? 'the team' : x === OWNER ? 'you' : x);
 /** What an agent is called, where it comes from if the owner brought it along, and when it was last here. */
 const agentName = a => `<b>${esc(a.name || a.id)}</b>${a.outside || a.seenAt ? `<br><span class="sub">${[
@@ -90,7 +93,7 @@ export function renderReport(h) {
   const experiments = h.store.all('experiment');
   const rounds = h.meeting.all();
   const toScore = h.meeting.toScore();
-  const toTry = h.made.list({ status: 'trying' }), toFind = h.toFindOut(), first = h.made.beachNow(), again = !!first && first.again;
+  const toTry = h.made.list({ status: 'trying' }), sides = h.tries.list({ open: true }), room = h.tries.room(), toFind = h.toFindOut(), first = h.made.beachNow(), again = !!first && first.again;
   const findings = h.understand.findings();
   const analyses = h.store.all('analysis');
   const events = h.store.events({ limit: 40 });
@@ -109,7 +112,7 @@ export function renderReport(h) {
   ${stop.on ? `<div class="banner">Stopped since ${when(stop.at)}: ${esc(stop.reason)}. Nothing launches or spends until you run <code>harness resume</code>.</div>` : ''}
   <div class="grid">
     <div class="card stat"><b>${m.measured ? money(m.profit, cur) : 'Unknown'}</b><span class="mut">profit, last ${m.days} days</span></div>
-    <div class="card stat"><b>${approvals.length + toTry.length + (again ? 1 : 0) + (toFind ? 1 : 0) + toScore.length}</b><span class="mut">waiting for you</span></div>
+    <div class="card stat"><b>${approvals.length + toTry.length + sides.length + (again ? 1 : 0) + (toFind ? 1 : 0) + toScore.length}</b><span class="mut">waiting for you</span></div>
     <div class="card stat"><b>${level.level} · ${esc(level.name)}</b><span class="mut">the team's level</span></div>
     <div class="card stat"><b>${experiments.filter(e => e.status === 'running').length}</b><span class="mut">experiments running</span></div>
     <div class="card stat"><b>${trace.gaps.length}</b><span class="mut">PvE items with gaps</span></div>
@@ -186,12 +189,38 @@ export function renderReport(h) {
   /* The small groups side by side: what counts, and each group with how it hangs and what there is to know about it. */
   const groupsText = m => `${sheetTable(beachLines(m, cur, h.now(), { you: true, groups: false }))}${standingOf(m).map(g => `<details><summary><b>${g.n + 1}. ${esc(g.name)}</b>. ${esc(hangText(g, m.beach.measure, { you: true }))}</summary>${sheetTable([...groupLines(g, { you: true }), ['They said', g.counts.note && `“${g.counts.note}”`]])}</details>`).join('')}`;
   const madeText = id => `<div class="made">${h.made.get(id).apart ? takenText(h.made.get(id)) : `${h.made.get(id).review ? pitText(h.made.get(id)) : ''}${h.made.get(id).sheet ? sheetTable(sheetLines(h.made.get(id), cur, { you: true })) : ''}${h.made.get(id).model ? modelTable(h.made.get(id)) : ''}${h.made.get(id).beach ? groupsText(h.made.get(id)) : ''}${h.made.get(id).parts.map((p, i, all) => `${all.length > 1 ? `<h4>${esc(p.name)}</h4>` : ''}<p>${esc(p.text)}</p>`).join('')}`}</div>`;
+  /* What can be lost with something, by the four questions, and what happens when it goes wrong. */
+  const stakeTable = (s, why) => `<table class="sheet"><tbody>${stakesRows(s, why, cur, { you: true }).map(([what, text, small]) => `<tr><th>${esc(what)}</th><td>${esc(text)}${small ? '' : ` ${badge('much', 'amber')}`}</td></tr>`).join('')}<tr><th>When it goes wrong</th><td>${esc(cap(sentence(s.worst)))}</td></tr></tbody></table>`;
+  /* What waits for you because much can be lost with it. */
+  const lossOf = a => {
+    const x = a.type === 'made' ? h.made.get(a.subject) : a.type === 'spend' ? h.spend.get(a.subject) : a.type === 'launch' ? h.experiments.get(a.subject) : null;
+    return x && x.why && x.stakes ? stakeTable(x.stakes, x.why) : '';
+  };
+  /* One of the versions side by side, in full. */
+  const versionText = ({ draft: d, why }) => `<div class="made">${d.sheet ? sheetTable(sheetLines(d, cur, { you: true })) : ''}${d.amount ? `<p>${esc(cash(d.amount, cur))}, for ${esc(sentence(low(d.purpose)))}</p>` : ''}${(d.parts || []).map((p, i, all) => `${all.length > 1 ? `<h4>${esc(p.name)}</h4>` : ''}<p>${esc(p.text)}</p>`).join('')}${d.stakes ? `<h4>What can be lost with it</h4>${stakeTable(d.stakes, why)}` : ''}</div>`;
+  /* Versions that real people see now: what each says, what people did, what is held back, and what to fill in. */
+  const sideCard = t => {
+    const T = h.tries, { go } = t, was = t.goes.at(-1), cmd = `harness try ${t.id}`, [, example, what] = FILL[t.how], first = go.again && was;
+    const ids = [...(t.now && t.how === 'count' ? ['now'] : []), ...go.ids], of = id => (id === 'now' ? { title: t.now.title, draft: { parts: t.now.parts } } : { title: T.title(t, id), ...T.version(t, id) });
+    const row = id => {
+      const { title, draft: { stakes: s } } = of(id), before = first && ((was.did || {})[id] || null);
+      return `<tr><td class="n"><b>${esc(id)}</b></td><td>“${esc(title)}”${id === 'now' ? '<div class="sub">What you use now</div>' : ''}${before ? `<div class="sub">The first time: ${esc(T.didText(t, before, { bare: true }))}</div>` : ''}</td><td>${esc(T.didText(t, (go.did || {})[id]))}</td><td>${s ? esc([s.money ? cash(s.money, cur) : '', s.hours ? hoursText(s.hours) : ''].filter(Boolean).join(' and ') || 'nothing') : '–'}</td></tr>`;
+    };
+    return `<div class="card"><p>${badge('to fill in', 'amber')}<b>${esc(t.name || MONEY_OUT)}</b> <span class="id">${esc(t.id)}</span></p><p>${esc(T.says(t, { you: true }))}</p>
+    ${was && !go.again ? `<p class="sub">Before these: ${esc(T.whyText(was.why, { you: true }))}</p>` : ''}${[...howTo(t), ...measures(t)].map(x => `<p class="sub">${esc(x)}</p>`).join('')}
+    <div class="scroll"><table><thead><tr><th></th><th>${{ count: 'Version', measure: 'Idea', money: 'Money for' }[t.how]}</th><th>${esc(cap(what))}</th><th>Can cost at most</th></tr></thead><tbody>${ids.map(row).join('')}</tbody></table></div>
+    ${ids.map(id => `<details><summary class="sub"><span class="id">${esc(id)}</span>“${esc(of(id).title)}”, in full</summary>${versionText(of(id))}</details>`).join('')}
+    ${T.waiting(t).length ? `<p class="sub">${plural(T.waiting(t).length, 'more version')} wait until these are done.</p>` : ''}
+    ${t.held.length ? `<p class="sub">Held back, because much can be lost:</p><ul>${t.held.map(v => `<li>“${esc(T.title(t, v.id))}”: ${esc(whyText(v.why || [], cur, { you: true }).join(' '))}${go.again ? '' : ` <span class="sub">${t.kind === 'spend' ? 'Spend it' : 'Show it to people'} anyway: <code>${esc(cmd)} let ${esc(v.id)}</code>. When it goes wrong, that is your loss.</span>`}</li>`).join('')}</ul>` : ''}
+    <p class="sub">Fill in ${esc(what)}: <code>${esc(cmd)} ${esc(go.ids[0])} ${esc(example)}</code>. All of it filled in? Then ${esc(what)} decides: <code>${esc(cmd)} done</code></p></div>`;
+  };
   parts.push(`<section><h2>Waiting for you</h2>${approvals.map(a => `<div class="card">
     <p>${badge(a.type.replace('_', ' '), 'amber')}<b>${esc(a.summary)}</b></p>
     <p class="sub">Asked by ${esc(a.requestedBy)}, ${when(a.createdAt)}</p>
-    ${a.type === 'made' && h.made.get(a.subject).review ? '' : `<ul>${a.reasons.map(r => `<li>${esc(r)}</li>`).join('')}</ul>`}${a.type === 'made' ? madeText(a.subject) : ''}
+    ${a.type === 'made' && h.made.get(a.subject).review ? '' : `<ul>${a.reasons.map(r => `<li>${esc(r)}</li>`).join('')}</ul>`}${lossOf(a)}${a.type === 'made' ? madeText(a.subject) : ''}
     <p class="sub">${a.type === 'made' && h.made.get(a.subject).review ? `<code>harness made decide ${esc(a.subject)} go_on|change|stop</code>, or have the team look again: <code>harness reject ${esc(a.id)} --note "…"</code>`
     : `<code>harness approve ${esc(a.id)}</code> or <code>harness reject ${esc(a.id)} --note "…"</code>`}</p></div>`).join('')}
+    ${sides.map(sideCard).join('')}
     ${toTry.filter(m => m.beach).map(m => `<div class="card"><p>${badge('to ask', 'amber')}<b>${esc(m.title)}</b> <span class="id">${esc(m.id)}</span></p>
     <p class="sub">${esc(yardText(m.beach.measure, m.beach.groups.length === 1))}.</p>${madeText(m.id)}
     <p class="sub">First ask each of them how it goes now, and only then for that step. What to ask, and where to fill in what they said: <code>harness made needs ${esc(m.id)} &lt;group&gt;</code></p>
@@ -208,7 +237,24 @@ export function renderReport(h) {
     ${toScore.map(r => `<div class="card"><p>${badge('to score', 'amber')}<b>${esc(r.question)}</b> <span class="id">${esc(r.id)}</span></p>
     <p class="sub">${r.decision ? `The team went ahead at ${r.decision.chance}%${r.decision.work ? `: ${esc(r.decision.work.kind)} ${esc(r.decision.work.id)}` : ''}. ` : ''}No test answers this forecast, so you score it when you know: it builds the team's record.</p>
     <p class="sub"><code>harness resolve ${esc(r.id)} yes|no</code></p></div>`).join('')}
-    ${approvals.length || toTry.length || again || toFind || toScore.length ? '' : '<p class="mut">Nothing. The agents are working within what they may do alone.</p>'}</section>`);
+    ${approvals.length || toTry.length || sides.length || again || toFind || toScore.length ? '' : '<p class="mut">Nothing. The agents are working within what they may do alone.</p>'}</section>`);
+
+  /* What can be lost says who decides: what the owner can miss, and what became of everything real people decided. */
+  const ended = [
+    ...h.tries.list({ open: false }).map(t => ({ at: t.end.at, id: t.id, name: t.name || MONEY_OUT, round: t.round, text: h.tries.says(t, { you: true }), rows: h.tries.rows(t).flatMap(r => [`“${r.title}”: ${r.text}`, ...r.saw.map(x => `Nobody was looking for this: ${sentence(x)}`)]) })),
+    ...h.experiments.quick({ ended: true }).map(e => ({ at: e.result ? e.result.decidedAt : e.stop.at, id: e.id, name: e.title, round: e.quick.round, text: e.result ? e.result.summary : `${e.stop.by === OWNER ? 'You stopped it' : 'It was stopped'}: ${sentence(e.stop.reason)}`, rows: [] })),
+  ].sort((a, b) => b.at.localeCompare(a.at));
+  const triedItem = x => {
+    const taught = (h.store.get('round', x.round) || {}).taught || [];
+    return `<div class="item"><p><b>${esc(x.name)}</b> <span class="id">${esc(x.id)}</span> <span class="sub">${esc(x.at.slice(0, 10))}</span></p><p>${esc(x.text)}</p>${x.rows.length || taught.length ? `<details><summary class="sub">${esc(and([x.rows.length ? 'every version' : '', taught.length ? 'what it taught the team' : ''].filter(Boolean)).replace(/^./, c => c.toUpperCase()))}</summary>${x.rows.length ? `<ul>${x.rows.map(r => `<li>${esc(r)}</li>`).join('')}</ul>` : ''}${taught.length ? `${x.rows.length ? '<p class="sub">What it taught the team</p>' : ''}<ul>${taught.map(r => `<li>${esc(sentence(r.text))}</li>`).join('')}</ul>` : ''}</details>` : ''}</div>`;
+  };
+  const record = h.tries.record();
+  if (h.pve.root()) parts.push(`<section><h2>What can be lost</h2><div class="card">
+    ${room ? `<p>${esc(roomText(room, cur, { you: true }))}</p>
+    <p class="sub">With little to lose the team shows several versions to real people, side by side, and what these people do decides. With much to lose the team looks for something smaller first, and you decide. When you can miss more or less: <code>harness stakes &lt;amount&gt; --hours &lt;a week&gt;</code>. How it works: <code>harness stakes</code>.</p>`
+    : `<p>You haven’t said yet what you can afford to lose on trying things out, so everything is decided beforehand.</p><p class="sub">Say it with <code>harness stakes &lt;amount&gt; --hours &lt;a week&gt;</code>. 0 is a fine amount: then only what is free is tried. From then on real people decide where little can be lost, and you decide where much can. Until then everything goes on as it does now.</p>`}
+    ${record ? `<p>${esc(recordText({ ...record, total: null }, cur, { you: true }))}</p>` : ''}</div>
+    ${ended.length ? `<div class="card">${ended.slice(0, TRIED_SHOWN).map(triedItem).join('')}${ended.length > TRIED_SHOWN ? `<p class="sub">And ${ended.length - TRIED_SHOWN} before these.</p>` : ''}</div>` : ''}</section>`);
 
   const flow = h.workflow.view(OWNER);
   const stay = h.made.inUse().filter(x => !h.workflow.has(x.step));
@@ -218,15 +264,15 @@ export function renderReport(h) {
     ${flow.steps.map(s => {
       const how = s.parts ? [s.repeat, s.waitsForOwner ? 'waits for your yes' : null, s.customersReadIt ? 'customers read it' : null].filter(Boolean).join(', ') : '';
       return `<div class="item"><p>${badge(...stepOf(s))}<b>${esc(s.name)}</b> <span class="id">${esc(s.step)}</span></p>
-      <p class="sub">${esc(s.what)}${how ? ` ${esc(how[0].toUpperCase() + how.slice(1))}.` : ''}</p>${s.takesApart ? `<p class="sub">It takes apart: ${esc(s.takesApart)}</p>` : ''}${s.ownerSays ? `<p class="sub">You told the team: ${esc(s.ownerSays)}</p>` : ''}
+      <p class="sub">${esc(s.what)}${how ? ` ${esc(how[0].toUpperCase() + how.slice(1))}.` : ''}${s.decides ? ` ${esc(s.decides)}.` : ''}</p>${s.takesApart ? `<p class="sub">It takes apart: ${esc(s.takesApart)}</p>` : ''}${s.ownerSays ? `<p class="sub">You told the team: ${esc(s.ownerSays)}</p>` : ''}
       ${s.made ? `<details><summary class="sub"><span class="id">${esc(s.made.id)}</span>“${esc(s.made.title)}”, ${esc(madeOf(s))}</summary>${madeText(s.made.id)}</details>${more(s).map(x => `<details><summary class="sub"><span class="id">${esc(x.id)}</span>“${esc(x.title)}”, about ${esc(subjectName(x.apart.of, { you: true }))}, in use too</summary>${madeText(x.id)}</details>`).join('')}` : ''}</div>`;
     }).join('')}
     <p class="sub" style="margin-top:12px"><b>Next.</b> ${esc(flow.next)}</p>
     ${stay.length ? `<p class="sub">Still in use, from steps that are out of the workflow: ${stay.map(x => `“${esc(x.title)}” (<code>harness made ${esc(x.id)}</code>)`).join(', ')}.</p>` : ''}
     <p class="sub">Plug steps in, take them out and move them with <code>harness workflow</code>. The plan always comes first, the team decides in meetings, and only real numbers decide a test, whatever the steps are.</p></div></section>`);
 
-  const can = [level.limits.dailySpend ? `spend up to ${money(level.limits.dailySpend, level.limits.currency)} a day` : null,
-    level.limits.launchAlone ? 'launch tests' : null, level.limits.changePvesBelowBusinessAlone ? 'add to and tighten PvEs below the business one' : null].filter(Boolean);
+  const can = [room ? `try with real people what has little to lose${room.most ? `, at most ${cash(room.most, cur)} at a time` : ', as long as it costs nothing'}` : null, level.limits.dailySpend && !room ? `spend up to ${money(level.limits.dailySpend, level.limits.currency)} a day` : null,
+    level.limits.launchAlone && !room ? 'launch tests' : null, level.limits.changePvesBelowBusinessAlone ? 'add to and tighten PvEs below the business one' : null].filter(Boolean);
   parts.push(`<section><h2>Project documents</h2><div class="card scroll"><table><thead><tr><th>Phase</th><th>Document</th><th>About</th><th>Date</th></tr></thead><tbody>
     ${h.documents.phases('en').flatMap(p => p.kinds.map(k => {
     const newest = k.docs.slice(-3).reverse(), older = k.docs.length - newest.length;
@@ -280,12 +326,13 @@ export function renderReport(h) {
       ${v.result.comparisons.map(c => `<tr><td>${esc(c.version)}</td><td class="n">${c.rate}%</td><td class="n">${c.control}%</td><td class="n">${c.difference > 0 ? '+' : ''}${c.difference}</td>
       <td class="n">${c.interval[0]} to ${c.interval[1]}</td><td class="n">${c.pValue}</td><td>${guards(c)}</td><td class="n">${profit(c)}</td></tr>`).join('')}</tbody></table></div>` : ''}
       <p><b>${esc(v.result.summary)}</b></p>` : '';
-    const progress = v.progress ? `<p class="sub">Progress: ${v.progress.map(p => `${esc(p.version)} ${p.units.toLocaleString('en-US')} of ${p.planned.toLocaleString('en-US')}`).join(' · ')}. Interim numbers stay out of this page.${v.waitingForData ? ` The planned sample is reached; the decision waits for up-to-date data from ${v.waitingForData.map(esc).join(', ')}.` : ''}</p>` : '';
+    const day = v.sideBySide && v.sideBySide.day;
+    const progress = v.progress ? `${v.sideBySide && v.sideBySide.first ? `<p>${esc(v.sideBySide.first)}</p>` : ''}<p class="sub">${day ? `${h.experiments.over(h.experiments.get(e.id)) ? 'Its days are over. It ends as soon as the numbers of its last days are in.' : `Day ${day.n} of ${day.of}.`} People so far` : 'Progress'}: ${v.progress.map(p => `${esc(p.version)} ${p.units.toLocaleString('en-US')}${day ? '' : ` of ${p.planned.toLocaleString('en-US')}`}`).join(' · ')}. Interim numbers stay out of this page.${v.waitingForData ? ` The planned sample is reached; the decision waits for up-to-date data from ${v.waitingForData.map(esc).join(', ')}.` : ''}</p>` : '';
     return `<div class="card"><p>${badge(e.status.replace('_', ' '), STATE[e.status])}<b>${esc(e.title)}</b> <span class="id">${esc(e.id)}</span></p>
       <p class="sub">${esc(e.hypothesis)}</p>
       <p class="sub">Objective ${esc(v.objective.ref)} <code>${esc(v.objective.metric)}</code> · guardrails ${v.guardrails.map(g => `<code>${esc(g.metric)}</code>`).join(' ') || 'none'} ·
-      ${v.design.perVersion.toLocaleString('en-US')} per version, ${esc(daysText(v.design))} · designed by ${esc(who(e.createdBy))}${v.meeting ? ` in ${esc(v.meeting.id)}` : ''} · launched by ${esc(e.launch ? who(e.launch.by) : '–')}</p>
-      ${v.advice ? `<p>${badge('advice', 'amber')}${esc(v.advice)}</p>` : ''}${v.stop ? `<p>${badge('stopped', 'red')}${esc(v.stop.reason)}</p>` : ''}${progress}${result}</div>`;
+      ${v.sideBySide ? `a quick test: versions ${esc(and(v.sideBySide.versions))}${v.sideBySide.go > 1 ? ' once more, with other people' : ' side by side'}, at most ${plural(v.design.maxDays + (v.design.wait || 0), 'day')} each time` : `${v.design.perVersion.toLocaleString('en-US')} per version, ${esc(daysText(v.design))}`} · designed by ${esc(who(e.createdBy))}${v.meeting ? ` in ${esc(v.meeting.id)}` : ''} · launched by ${esc(e.launch ? who(e.launch.by) : '–')}</p>
+      ${v.advice ? `<p>${badge('advice', 'amber')}${esc(v.advice)}</p>` : ''}${v.stop ? `<p>${badge('stopped', 'red')}${esc(v.stop.reason)}</p>` : ''}${progress}${result}${v.stakes ? `<details><summary class="sub">What can be lost with it</summary>${stakeTable(v.stakes, e.why)}</details>` : ''}</div>`;
   }).join('') : '<p class="mut">None yet.</p>'}</section>`);
 
   const meetingCard = r => {
@@ -293,7 +340,7 @@ export function renderReport(h) {
     const d = v.decision;
     const [label, tone] = v.state === 'void' ? [v.replaced ? 'replaced' : 'cancelled', 'grey']
       : v.state === 'resolved' ? [`scored: ${v.outcome}`, 'green']
-        : v.state === 'closed' ? ['not going ahead', 'amber']
+        : v.state === 'closed' ? (d && d.tried && !d.failed ? (d.goes ? ['real people decided', 'green'] : ['nothing stood out', 'grey']) : d && d.goes && !d.failed ? ['went ahead', 'green'] : ['not going ahead', 'amber'])
           : v.state === 'answered' ? [d ? 'went ahead' : 'answered', d ? 'green' : 'blue']
             : [STAGES[v.state], 'blue'];
     const main = d ? d.item : v.answer ? Object.keys(v.answer)[0] : null;
@@ -303,10 +350,10 @@ export function renderReport(h) {
       v.excused ? `went on without ${esc(and(v.excused))}` : null,
       v.work && v.progress.drafted + v.progress.passed ? `${plural(v.progress.drafted, 'draft')}${v.progress.passed ? `, ${v.progress.passed} passed` : ''}` : null,
       main && v.answer ? `the team: ${v.answer[main].round1}% → ${v.answer[main].round2}%` : null,
-      d && d.work ? `made ${esc(d.work.kind)} ${esc(d.work.id)}` : null,
+      d && d.work ? `${d.tried && v.state === 'trying' ? 'with real people:' : 'made'} ${['made', 'try'].includes(d.work.kind) ? '' : `${esc(d.work.kind)} `}${esc(d.work.id)}` : null,
       v.outcome ? `team Brier ${num(v.groupScore.round1)} → ${num(v.groupScore.round2)}` : null,
     ].filter(Boolean);
-    const drafts = (v.drafts || []).map(x => `<li><span class="id">${esc(x.id)}</span>${x.votes != null ? `<b>${plural(x.votes, 'vote')}</b> · ` : ''}${esc(x.text)}${x.draftedBy ? ` <span class="sub">(${x.draftedBy} drafted the same)</span>` : ''}</li>`).join('');
+    const drafts = (v.drafts || []).map(x => `<li><span class="id">${esc(x.id)}</span>${x.votes != null ? `<b>${plural(x.votes, 'vote')}</b> · ` : ''}${esc(x.text)}${x.draftedBy ? ` <span class="sub">(${x.draftedBy} drafted the same)</span>` : ''}${x.stakes ? `<div class="sub">${x.stakes === 'small' ? 'Little can be lost with it.' : `Much can be lost with it. ${esc(x.because.join(' '))}`}</div>` : ''}</li>`).join('');
     const agenda = v.work ? (v.agenda || []).map(i => `<li><span class="id">${esc(i.id)}</span>${esc(HOW[i.how] || i.how)}: ${esc(i.forecast)}</li>`).join('') : '';
     const estimates = (v.round1 || []).map(x => `<p class="sub" style="margin-top:8px">${v.work ? `On ${esc(x.item)}: ` : ''}${x.spread.low}% to ${x.spread.high}%, median ${x.spread.median}%</p>
       <ul>${x.estimates.map(e => `<li><b>${e.probability}%</b>${e.agent ? ` (${esc(e.agent)})` : ''}: ${esc(e.reason)}${evidence(e.evidence)}</li>`).join('')}</ul>`).join('');
@@ -316,11 +363,12 @@ export function renderReport(h) {
       ${d ? `<p>${esc(d.why)}</p>` : ''}
       ${drafts ? `<details><summary class="sub">The drafts, without names</summary><ul>${drafts}</ul>${agenda ? `<p class="sub">On the agenda</p><ul>${agenda}</ul>` : ''}</details>` : ''}
       ${estimates ? `<details><summary class="sub">Estimates, without names${remarks ? ', and the talk' : ''}</summary>${estimates}${remarks ? `<p class="sub" style="margin-top:8px">The talk</p><ul>${remarks}</ul>` : ''}</details>` : ''}
+      ${v.happened ? `<details><summary class="sub">${v.state === 'trying' ? 'With real people now' : 'What people did'}${v.taught && v.taught.length ? ', and what it taught the team' : ''}</summary><ul>${v.happened.map(x => `<li>${esc(x)}</li>`).join('')}</ul>${v.taught && v.taught.length ? `<p class="sub" style="margin-top:8px">What it taught the team</p><ul>${v.taught.map(x => `<li>${esc(sentence(x.text))}</li>`).join('')}</ul>` : ''}</details>` : ''}
       ${v.note ? `<p class="sub">${esc(v.note)}</p>` : ''}</div>`;
   };
   const recent = rounds.slice().reverse().slice(0, MEETINGS_SHOWN);
   parts.push(`<section><h2>Meetings</h2>
-    <p class="mut">No agent owns a piece of work: the team does. Every analysis, test design, rewrite, PvE change, spending request and task report is decided in a meeting of all the agents. Each drafts its own version in private; the drafts open without names and the team votes; the draft with the most votes and one drawn at random go on the agenda. Everyone estimates the chance that each works, talks about the gap, and estimates again. The team goes ahead with the draft it gives the better chance, and the forecast is scored when reality answers it.</p>
+    <p class="mut">No agent owns a piece of work: the team does. Every analysis, test design, rewrite, PvE change, spending request and task report is decided in a meeting of all the agents. Each drafts its own version in private; the drafts open without names and the team votes; the draft with the most votes and one drawn at random go on the agenda. Everyone estimates the chance that each works, talks about the gap, and estimates again. The team goes ahead with the draft it gives the better chance, and the forecast is scored when reality answers it.${room ? ' That is how it goes when much can be lost, and then you have the last word. First everyone looks for danger in the drafts, and those with little to lose go to real people at once: what they do decides, and afterwards the team says what it taught.' : ''}</p>
     ${recent.length ? recent.map(meetingCard).join('') : '<p class="mut">None yet.</p>'}
     ${rounds.length > recent.length ? `<p class="sub">And ${plural(rounds.length - recent.length, 'earlier meeting')}: <code>harness meetings</code>.</p>` : ''}</section>`);
 

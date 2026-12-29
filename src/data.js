@@ -199,8 +199,8 @@ export class Data {
       need(!problems.length, `Nothing was imported: ${plural(problems.length, 'row')} can't be read. ${problems.slice(0, 5).map(p => `Row ${p.row}: ${p.reason}`).join(' ')}`);
       this.h.log(actor, 'data.imported', sourceId, { batch, added, duplicates, experiments: [...touched], note: clean(note, 300) });
       const expired = this.h.experiments.expire();
-      const ids = expired.map(e => e.experiment);
-      const experiments = [...expired, ...this.h.experiments.updateAll([...touched].filter(id => !ids.includes(id)))];
+      const seen = expired.map(e => e.experiment), ids = expired.filter(e => !e.again).map(e => e.experiment); /* one that goes once more hasn’t ended */
+      const experiments = [...expired, ...this.h.experiments.updateAll([...touched].filter(id => !seen.includes(id)), seen)];
       const growth = this.h.growth.check();
       return { source: sourceId, batch, added, duplicates, experiments, ...(ids.length ? { expired: ids } : {}), ...(growth.length ? { growth } : {}) };
     });

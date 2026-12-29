@@ -16,6 +16,18 @@ export const PHASES = [
   { n: 6, en: 'Aftercare', nl: 'Nazorg' },
 ];
 
+/* What people did with a version they got to see, for the step it belongs to: one of them, or more. tries.js has the
+   same in English for the team. */
+const DID = {
+  offer: { en: 'said yes|said yes', nl: 'zei ja|zeiden ja' },
+  pages: { en: 'pressed the button|pressed the button', nl: 'drukte op de knop|drukten op de knop' },
+  content: { en: 'came because of it|came because of it', nl: 'kwam daardoor|kwamen daardoor' },
+  ads: { en: 'came because of it|came because of it', nl: 'kwam daardoor|kwamen daardoor' },
+  service: { en: 'got an answer from it|got an answer from it', nl: 'kreeg er antwoord van|kregen er antwoord van' },
+};
+const ANY = { en: 'did what it asks|did what it asks', nl: 'deed wat het vraagt|deden wat het vraagt' };
+export const didWords = (step, n, lang) => (DID[step] || ANY)[lang].split('|')[n === 1 ? 0 : 1];
+
 /** The documents, in the order of the project. en and nl: what it is called, and which question it answers.
     when: the milestone it belongs to. */
 export const KINDS = {

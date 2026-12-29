@@ -8,18 +8,19 @@ import { MemoryStore } from '../src/store-memory.js';
 import { readShared } from '../src/workflow.js';
 import { fileName, toArchive, toBody, toMarkdown, toWord } from '../src/document-files.js';
 import {
-  appState, startBusiness, findIdeas, takeApart, interviewTurn, agree, reopen, keepPlan, questionsAfter, run, nextStep, retryLaunch, retryWork, lookAgain, dropTest, goOn, shownToAll,
+  appState, saveApp, startBusiness, findIdeas, takeApart, interviewTurn, agree, reopen, keepPlan, questionsAfter, run, nextStep, retryLaunch, retryWork, lookAgain, dropTest, goOn, shownToAll, hidden, canMiss,
   turns, questionFor, askOnceMore, handIn, speaksLike, writeIn,
 } from './agents.js';
 import { docsView, newDocs } from './documents.js';
 import { addOutside, bringBack, called, changeOutside, inMeeting, placeOf, takeOff } from './outside.js';
 import { crew, icon, me, sprite } from './art.js';
-import { plain, planCopy, brief, afterBrief, story, turnOf, whereText, whenText, testView, onDay, localDay, madeList } from './words.js';
+import { plain, planCopy, brief, afterBrief, againBrief, story, turnOf, whereText, whenText, testView, onDay, localDay, madeList } from './words.js';
 import { decidedBy, leftToAsk, readAsked, readBeach, readCounts, readSmaller, wentText } from './beachhead.js';
 import { alongView, apartView, apartWay, newApart, readSubject, readTaken, seenNow, subjectField, subjectNow, takenField } from './apart.js';
 import { fieldOf, mapView, mapWay, newMap, pickedView, readSheet, readWorth, worthField } from './map.js';
 import { countOf, countView, modelField, readModel } from './model.js';
 import { readFound } from './needs.js';
+import { readMiss, readSide, wouldDecide } from './stakes.js';
 import { parseNumber, typeIn, typesIn, keepTyping, saveDay, wouldEnd, oddities, savedText, importFile, expectFile, exampleFile, openDays } from './numbers.js';
 import { Saver, SaveConflict } from './persist.js';
 import { TABS, blocksView, chatView, draftView, editorView, flowStrip, homeList, howView, permission, profitText, profitView, tabBar, waitingCount } from './views.js';
@@ -900,6 +901,28 @@ function askedPeople(id, n, sure) {
   toast(`Saved. Now ask ${and(leftToAsk(h.made.get(id)))}.`);
 }
 
+/** What people did with the versions that stand side by side. A part of it can be saved while it goes on. What the numbers
+    decide is shown before it counts. note: what should be different, when none of them wins. */
+function besides(id, sure) {
+  const t = h.tries.get(id);
+  if (sure) {
+    const { rows, after } = ui.found, note = field(`side-${id}-note`), was = t.name;
+    if (!act(() => { h.tries.fill(OWNER, id, rows, { done: true }); if (note && after.state === 'done' && !after.end.best) h.tries.again(OWNER, id, note); })) return;
+    forget(`side-${id}-`);
+    const { state, end, go } = h.tries.get(id);
+    toast(state === 'open' ? (go.again ? 'Saved. The best one goes once more, to other people.' : 'Saved. The next ones go to people now.') : end.best && t.kind === 'make' ? `Saved. The team works from “${h.tries.title(t, end.best).replace(/[.]$/, '')}” now.` : note ? `Saved. The team makes others for “${was}”.` : 'Saved. The team knows it now.');
+    toTop();
+    return;
+  }
+  const x = readSide(h, t, { field, number: parseNumber }, true);
+  if (x.at) { missing(x.at, x.text); return; }
+  try { ui.found = wouldDecide(h, id, x.rows); } catch (e) { toast(message(e), true); return; }
+  toast('');
+  ui.asking = `side:${id}`;
+  render();
+  $('panel').querySelector('.card.you .primary')?.focus();
+}
+
 /** What the owner sees the group do that the team captures now, once a week. */
 function countedPeople(id) {
   const x = readCounts(h.made.get(id), { field, number: parseNumber });
@@ -987,7 +1010,12 @@ const ticked = id => typed[id] ?? $(id)?.checked ?? false;
 /** Where the cursor goes in a question with buttons to tap: the one that is chosen, or else the first. */
 const tapOf = id => (document.querySelector(`input[name="${id}"]:checked`) || document.querySelector(`input[name="${id}"]`))?.id;
 /** Something has to be filled in first: say what, and put the cursor there. */
-function missing(id, text) { toast(text, true); $(id)?.focus(); }
+function missing(id, text) {
+  const at = $(id), shut = at && at.closest('details:not([open])');
+  if (shut) { ui.opened[shut.id] = true; shut.open = true; }
+  toast(text, true);
+  at?.focus();
+}
 
 const ACTIONS = {
   open: d => openBusiness(d.id),
@@ -1269,7 +1297,7 @@ const ACTIONS = {
     ui.asking = d.id;
     render();
     const [what, about, how] = d.id.split(':');
-    $({ close: 'close-ask', change: `change-${about}`, write: `w-${about}-title`, file: 'file-from', wish: `wish-${about}-how`, must: `must-${about}-${how}-how`, check: `check-${about}-holds`, count: tapOf(`count-${about}-same`), small: `small-${about}-name`, group: `group-${about}`, others: `others-${about}`, need: document.querySelector(`[id^="${d.id.replaceAll(':', '-')}-"]`)?.id, outside: how ? `out-${about}-name` : `b-ask-outside:${about}:hand` }[what] || 'b-never-mind')?.focus();
+    $({ close: 'close-ask', change: `change-${about}`, afresh: `afresh-${about}`, write: `w-${about}-title`, file: 'file-from', miss: 'miss-money', wish: `wish-${about}-how`, must: `must-${about}-${how}-how`, check: `check-${about}-holds`, count: tapOf(`count-${about}-same`), small: `small-${about}-name`, group: `group-${about}`, others: `others-${about}`, need: document.querySelector(`[id^="${d.id.replaceAll(':', '-')}-"]`)?.id, outside: how ? `out-${about}-name` : `b-ask-outside:${about}:hand` }[what] || 'b-never-mind')?.focus();
   },
   'never-mind': () => { ui.asking = ''; ui.odd = []; render(); },
   'send-back': d => {
@@ -1293,6 +1321,31 @@ const ACTIONS = {
   'copy-brief': d => copy(brief(h, d.id)),
   'copy-after': d => copy(afterBrief(h, d.id)),
   shown: d => act(() => shownToAll(h, d.id)),
+  'copy-split': d => copy(againBrief(h, d.id)),
+  'split-done': d => act(() => hidden(h, d.id)),
+  /* what real people decide, and what the owner can miss for it */
+  'side-copy': d => { const t = h.tries.get(d.id), draft = d.n === 'now' ? t.now : h.tries.version(t, d.n).draft; copy([draft.title, ...draft.parts.map(p => (draft.parts.length > 1 ? `${p.name}\n${p.text}` : p.text))].join('\n\n')); },
+  'side-save': d => {
+    const x = readSide(h, h.tries.get(d.id), { field, number: parseNumber }, false);
+    if (x.at) missing(x.at, x.text);
+    else if (act(() => h.tries.fill(OWNER, d.id, x.rows))) { forget(`side-${d.id}-`); render(); toast('Saved. Go on when more people have seen them.'); }
+  },
+  'side-done': d => besides(d.id, d.sure === 'yes'),
+  'side-in': d => act(() => h.tries.letIn(OWNER, d.id, d.n)),
+  'side-leave': d => { if (act(() => h.tries.leave(OWNER, d.id, d.n))) forget(`side-${d.id}-${d.n}-`); },
+  'side-use': d => { const name = h.tries.title(h.tries.get(d.id), d.n); if (act(() => h.tries.use(OWNER, d.id, d.n))) { forget(`side-${d.id}-`); toast(`The team works from “${name.replace(/[.]$/, '')}” now.`); toTop(); } },
+  afresh: d => {
+    const at = `afresh-${d.id}`, note = field(at), { name } = h.tries.get(d.id);
+    if (!note) missing(at, 'Say what should be different, so the team can make others.');
+    else if (act(() => h.tries.again(OWNER, d.id, note))) { delete typed[at]; toast(`Saved. The team makes others for “${name}”.`); toTop(); }
+  },
+  'side-stop': d => { if (act(() => h.tries.stop(OWNER, d.id, field(`side-${d.id}-stop`)))) { forget(`side-${d.id}-`); toTop(); } },
+  'can-miss': () => {
+    const x = readMiss({ field, number: parseNumber });
+    if (x.at) missing(x.at, x.text);
+    else if (act(() => canMiss(h, x))) { forget('miss-'); toast('Saved. From the next meeting on, what can be lost decides who judges.'); }
+  },
+  'miss-later': () => { if (act(() => saveApp(h, { ...appState(h), missLater: true }), { start: false })) toast('You find it under Plan, whenever you like.'); },
   /* the numbers */
   'type-in': () => act(() => typeIn(h)),
   'expect-file': () => {
@@ -1339,12 +1392,13 @@ function pickDay(day) {
 }
 
 /** What numbers did: a finished test shows on the first tab, and the team goes on with what it means. */
-function counted(ended, idle) {
-  if (ended.length) { ui.tab = 'today'; toast(`“${h.experiments.get(ended[0]).title}” is finished.`); }
+function counted(ended, idle, again = []) {
+  const [id] = [...ended, ...again];
+  if (id) { ui.tab = 'today'; toast(ended.length ? `“${h.experiments.get(id).title}” is finished.` : `The best version of “${h.experiments.get(id).title}” goes once more.`); }
   render();
   persist();
   keepTyped();
-  if (ended.length) toTop();
+  if (id) toTop();
   if (idle && nextStep(h).kind !== 'wait') work();
 }
 
@@ -1359,7 +1413,7 @@ function fillIn(day, sure) {
   try {
     if (!sure) {
       ui.odd = oddities(h, day, values);
-      if (!ui.odd.length) ui.odd = wouldEnd(h, day, values).map(t => `These numbers finish “${t.title}”. Look at them once more: its result won’t change after this.`);
+      if (!ui.odd.length) ui.odd = wouldEnd(h, day, values).map(t => (t.again ? `These numbers decide which version of “${t.title}” goes once more. Look at them again: you can’t change them after this.` : `These numbers finish “${t.title}”. Look at them once more: its result won’t change after this.`));
     }
     if (!ui.odd.length) r = saveDay(h, day, values);
   } catch (e) {
@@ -1370,8 +1424,8 @@ function fillIn(day, sure) {
   const rest = openDays(h);
   ui.day = rest.length ? null : day;
   ui.note.day = savedText(h, day, r) + (rest.length ? ' Now the next one.' : '');
-  counted(r.ended, idle);
-  if (!r.ended.length) $('day-form')?.scrollIntoView({ block: 'start' });
+  counted(r.ended, idle, r.again);
+  if (!r.ended.length && !r.again.length) $('day-form')?.scrollIntoView({ block: 'start' });
 }
 
 function bringIn() {
@@ -1391,7 +1445,8 @@ function bringIn() {
   ui.note.file = `Brought in ${r.added.toLocaleString('en-US')} ${r.added === 1 ? 'row' : 'rows'}.${r.duplicates ? ` ${r.duplicates.toLocaleString('en-US')} were here already.` : ''}`;
   ui.file = null;
   delete typed['import-text'];
-  counted((r.experiments || []).filter(x => ['concluded', 'undecided', 'stopped'].includes(x.status)).map(x => x.experiment), idle);
+  const on = f => (r.experiments || []).filter(f).map(x => x.experiment);
+  counted(on(x => ['concluded', 'undecided', 'stopped'].includes(x.status)), idle, on(x => x.again));
 }
 
 /* The version for feedback lays a layer over this page, which gets hold of the state here. Whoever builds the app itself

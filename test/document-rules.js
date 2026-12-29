@@ -84,6 +84,7 @@ export function faults(d, theirs = []) {
     wrong(words(s) <= 32, `a sentence has ${words(s)} words: “${s}”`);
     wrong((s.match(/: /g) || []).length < 2, `a sentence has two colons: “${s}”`);
   }
+  for (const s of ps.flatMap(b => sentences(b.text))) wrong(!/^[a-z]/.test(s), `a sentence starts with a small letter: “${s}”`);
 
   /* One language, and nothing that only a computer understands. */
   const labels = [...ps.map(b => own(b.text)), ...d.parts.flatMap(p => [p.heading, ...p.sections.map(s => s.heading)]).map(own), ...tables.flatMap(b => [own(b.caption), ...b.head]), ...blocks.filter(b => b.type === 'facts' && b.part.role !== 'appendix').flatMap(b => b.rows.map(r => r[0])), d.reader, d.question];

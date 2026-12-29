@@ -6,7 +6,8 @@ import { need, fail, clean, dayOf, plural, and, sentence, OWNER, SYSTEM, TEAM, A
 import { VALUE } from './leverage.js';
 import { Pve } from './pve.js';
 import { Tasks } from './tasks.js';
-import { Meeting } from './meeting.js';
+import { Tries } from './tries.js';
+import { Meeting, SEALING } from './meeting.js';
 import { Understand } from './understand.js';
 import { Experiments, ENDED, daysText } from './experiments.js';
 import { Data, SOURCE_KINDS, FRESH_DAYS } from './data.js';
@@ -42,6 +43,7 @@ export class Harness {
     this.spend = new Spend(this);
     this.approvals = new Approvals(this);
     this.workflow = new Workflow(this);
+    this.tries = new Tries(this);
     this.made = new Made(this);
     this.pitstop = new PitStop(this);
     this.documents = new Documents(this);
@@ -77,7 +79,10 @@ export class Harness {
     });
     /* Every kind of agent work is decided in a meeting of all the agents (meeting.js): each drafts its
        own, the team picks one, estimates, talks and estimates again, and the pick becomes the team's.
-       When it is time for which work is the owner's to say, in the workflow (workflow.js). */
+       When it is time for which work is the owner's to say, in the workflow (workflow.js). stakes says which work
+       can cost somebody something, and what the harness knows about that itself: with little to lose the drafts are
+       tried side by side, and otherwise the owner decides (stakes.js). An analysis, a report on a task and the
+       rewrite of a test lose nobody anything by themselves, and a change to the plan is the owner's to decide anyway. */
     const cur = () => this.policy().currency;
     const winsB = d => `The chance that version B (${d.variants[1].name}) beats the control`;
     this.meeting.on('analysis', {
@@ -89,15 +94,19 @@ export class Harness {
       link: work => ({ analysis: work.id }),
     });
     this.meeting.on('experiment', {
-      question: () => this.experiments.forMeeting(),
-      check: input => this.experiments.check(input),
+      question: (_subject, stakes) => this.experiments.forMeeting(stakes),
+      /* With little to lose, a test needn't be large enough to be sure: the best one goes twice instead. */
+      check: (input, _subject, round) => this.experiments.check(input, { few: !!(round && round.stakes) }),
+      stakes: (_subject, d) => this.experiments.stakes(d),
+      high: d => need(d.status === 'draft', `This test can’t reach a decision in time. ${d.advice}`),
+      tries: (round, safe, aside) => this.experiments.sideBySide(round, safe, aside),
       summary: d => {
         const price = v => (v.price != null ? ` at ${v.price} ${v.currency}` : '');
         const shown = v => `"${v.name}"${v.copy ? ` (“${v.copy.slice(0, 70)}”)` : ''}${price(v)}`;
-        return `${d.title}: ${d.variants.slice(1).map(shown).join(', ')} against "${d.variants[0].name}"${price(d.variants[0])}, on ${d.objective.ref}, ${d.design.perVariant} per version, ${daysText(d.design)}`;
+        return `${d.title}: ${d.variants.slice(1).map(shown).join(', ')} against "${d.variants[0].name}"${price(d.variants[0])}, on ${d.objective.ref}, ${d.stakes ? 'and being sure would take ' : ''}${d.design.perVariant} per version, ${daysText(d.design)}`;
       },
       forecast: winsB,
-      adopt: d => this.experiments.adopt(d),
+      adopt: (d, _round, why) => this.experiments.adopt(d, why),
       link: work => this.meeting.linkTo(work.id),
     });
     this.meeting.on('revision', {
@@ -118,12 +127,13 @@ export class Harness {
       link: work => (work.waiting ? { proposal: work.id } : null),
     });
     this.meeting.on('spend', {
-      question: growth => this.spend.forMeeting(growth),
+      question: (growth, stakes) => this.spend.forMeeting(growth, stakes),
       check: (input, growth) => this.spend.check(input, growth),
       summary: d => `${d.amount} ${cur()} for one day${d.growth ? `, from ${d.growth}'s fund` : ''}: ${d.purpose}`,
       forecast: () => 'The chance that it earns back more than it costs',
       floor: 0.5,
-      adopt: (d, round) => this.spend.adopt(d, round),
+      stakes: (growth, d) => this.spend.stakes(growth, d),
+      adopt: (d, round, why) => this.spend.adopt(d, round, { why }),
       never: work => (this.spend.get(work.id).status === 'refused' ? 'The money was never spent, so there is nothing to score.' : null),
       notYet: work => {
         const s = this.spend.get(work.id);
@@ -139,13 +149,14 @@ export class Harness {
       adopt: (d, round) => this.tasks.adopt(round.work.subject, d),
     });
     this.meeting.on('make', {
-      question: step => this.made.forMeeting(step),
+      question: (step, stakes) => this.made.forMeeting(step, stakes),
       check: (input, step) => this.made.check(input, step),
       summary: d => `${d.title}: ${d.sheet ? `${d.sheet.before} → ${d.sheet.after}. ` : ''}${d.model ? `${modelText(d, cur())} ` : ''}${d.apart ? `${apartText(d)} ` : ''}${d.beach ? `${beachText(d, cur(), this.now())} ` : ''}${d.review ? `${sentence(`Advice: ${ADVICE_ON[d.review.advice]}`)} ${d.review.changes.map(c => c.text).join(' ')} ` : ''}${d.parts.map(p => p.text).join(' ')}`,
       /* An idea with a test sheet is tried in the real world, and that answers its forecast. What people do in
          small groups answers which one hangs lowest, and what the owner decides answers the advice of a pit stop. */
       forecast: d => (d.sheet ? 'The chance that the first test shows it helps' : d.beach ? `The chance that “${d.beach.groups[0].name}” turns out to hang lowest, once people in every group were asked` : d.review ? 'The chance that the owner follows this advice' : 'The chance that the owner uses it without changes'),
-      adopt: (d, round) => this.made.adopt(d, round.work.subject),
+      stakes: (step, d) => this.made.stakes(step, d),
+      adopt: (d, round, why) => this.made.adopt(d, round.work.subject, why),
       link: (work, d) => (d.sheet || d.beach ? { trial: work.id } : work.waiting ? { made: work.id } : null),
       never: (work, d) => (d.sheet || d.beach || work.waiting ? null : 'This step doesn’t wait for the owner’s yes, so nothing answers this forecast.'),
     });
@@ -491,7 +502,7 @@ export class Harness {
     const experiments = this.experiments.list(actor).filter(e => !ENDED.includes(e.status));
     const m = this.data.money({ days: 28 });
     const flow = this.workflow.view(actor), beach = this.made.beachNow();
-    const unclassed = this.growth.channels().filter(c => c.kind === 'unknown').map(c => c.channel);
+    const unclassed = this.growth.channels().filter(c => c.kind === 'unknown').map(c => c.channel), room = this.tries.room(), tried = this.tries.lessons({ you: actor === OWNER });
     const base = {
       workspace: (this.workspace() || {}).name,
       stopped: this.stopState(),
@@ -504,16 +515,18 @@ export class Harness {
         ...(unclassed.length ? { channelsWithoutAClass: unclassed, note: `Only organic channels are watched for growth. The owner classes these: harness channel <name> organic|paid` } : {}),
       },
       sources: this.data.sources().map(s => ({ id: s.id, kind: s.kind, status: s.status, provides: s.provides, lastImport: s.lastImport, fresh: s.fresh })),
-      workflow: { name: flow.name, steps: flow.steps.map(({ step, name, state, made }) => ({ step, name, state, ...(made ? { made } : {}) })), next: flow.next },
+      workflow: { name: flow.name, steps: flow.steps.map(({ step, name, state, tries, made }) => ({ step, name, state, ...(tries ? { tries } : {}), ...(made ? { made } : {}) })), next: flow.next },
       pves: this.pve.list(),
       ...(beach ? { beachhead: { made: beach.id, group: beach.group.name, ...(beach.group.size === null ? {} : { size: beach.group.size }), did: countsText(beach.group.counts), far: farText(beach, m.currency), ...(beach.won ? {} : { course: courseText(beach.course, { you: actor === OWNER }) }), says: saysOf(beach, { you: actor === OWNER }).join('. '), ...(roadText(beach) ? { goes: roadText(beach, { you: actor === OWNER }) } : {}), ...(actor === OWNER && !beach.won && askFirst(beach.group.need) ? { ask_first: needNext(beach.id, beach.group) } : {}), ...(actor === OWNER && beach.again ? { again: `It is a week since you filled this in: ${fillIn(beach.id, beach.group.n)}` } : {}) } } : {}),
+      ...(room ? { canLose: { inAll: room.total, lostSoFar: room.lost, runningNow: room.open, left: room.left, mostForOne: room.most, ownerHoursAWeek: room.hours, currency: m.currency, ...(actor === OWNER ? {} : { alone: 'What has little to lose needs nobody’s yes: it goes to real people, and what they do decides.' }) } } : {}),
+      ...(tried.length ? { tried } : {}),
       ui: this.uiSummary(),
       seats: this.teamSeats(),
       gaps: trace.summary,
       openFindings: findings,
       experiments,
     };
-    const meetings = this.meeting.list(actor).filter(r => ['draft', 'vote', 'round1', 'talk', 'round2'].includes(r.state));
+    const meetings = this.meeting.list(actor).filter(r => SEALING.includes(r.state));
     if (actor === OWNER) {
       const find = this.toFindOut();
       return {
@@ -526,7 +539,7 @@ export class Harness {
         })),
         meetings,
         documents: { made: this.documents.all().length, fresh: this.documents.news().map(d => ({ id: d.id, name: d.name, title: d.title, day: d.day })), closed: !!this.documents.closed() },
-        toTry: this.made.list({ status: 'trying' }).map(m => (m.beach ? { made: m.id, title: m.title, ask: `${yardText(m.beach.measure, m.beach.groups.length === 1)}.`, groups: standingOf(m).map(g => ({ group: g.n + 1, name: g.name, ask_first: needNext(m.id, g), say: g.say, so_far: groupText(g, m.beach.measure) })), next: `When you have asked them: harness made asked ${m.id} <group> --asked <number> --yes <number> --paid <number>` } : { made: m.id, title: m.title, measure: m.sheet.measure, ask: VALUE.ask, next: `When you have tried it: harness made tried ${m.id} --before <number> --after <number>`, worth: `When the people who need it told you: harness made worth ${m.id} heard --source "who said it"` })),
+        toTry: [...this.tries.list({ open: true }).map(t => ({ try: t.id, title: t.name || 'Spending', now: this.tries.says(t, { you: true }), versions: t.go.ids.map(id => ({ version: id, title: this.tries.title(t, id), so_far: this.tries.didText(t, t.go.did[id]) })), next: `Fill in what people did: harness try ${t.id}` })), ...this.made.list({ status: 'trying' }).map(m => (m.beach ? { made: m.id, title: m.title, ask: `${yardText(m.beach.measure, m.beach.groups.length === 1)}.`, groups: standingOf(m).map(g => ({ group: g.n + 1, name: g.name, ask_first: needNext(m.id, g), say: g.say, so_far: groupText(g, m.beach.measure) })), next: `When you have asked them: harness made asked ${m.id} <group> --asked <number> --yes <number> --paid <number>` } : { made: m.id, title: m.title, measure: m.sheet.measure, ask: VALUE.ask, next: `When you have tried it: harness made tried ${m.id} --before <number> --after <number>`, worth: `When the people who need it told you: harness made worth ${m.id} heard --source "who said it"` }))],
         ...(find ? { toFindOut: find } : {}),
         toScore: this.meeting.toScore()
           .map(r => ({ meeting: r.id, question: r.question, next: `When you know the answer: harness resolve ${r.id} yes|no` })),
@@ -552,10 +565,10 @@ export class Harness {
   /** What an agent does now, in words: its meetings, then the step of the owner's workflow that is due. */
   nextFor(meetings) {
     if (!this.pve.root()) return 'There is no PvE yet. The owner writes it, and nothing starts before it.';
-    const step = this.workflow.next();
+    const step = this.workflow.next(), room = this.tries.room();
     return [
       this.stopped() ? 'The owner stopped everything: nothing launches or spends until the owner goes on.' : '',
-      meetings.length ? `Meetings waiting for you come first: ${and(meetings.map(r => `${r.id} (${r.stage})`))}. Draft your own version, vote, estimate, talk and estimate again.` : 'No meeting waits for you.',
+      meetings.length ? `Meetings waiting for you come first: ${and(meetings.map(r => `${r.id} (${r.stage})`))}. Draft your own version, ${room ? 'look for danger in all of them, ' : ''}vote, estimate, talk and estimate again${room ? ', and say afterwards what real people taught you' : ''}.` : 'No meeting waits for you.',
       step.wait ? `The workflow waits. ${step.text}` : `Then the next step of the workflow. ${step.text}`,
       step.wait ? 'Meanwhile, work on the team’s open tasks, on findings and on gaps in the PvE.' : '',
       'Nobody here owns a piece of work: whatever a step makes, every analysis, test design, PvE change, spending request and task report is decided in a meeting, and what the team picks is the team’s. Every task, experiment and euro must serve an item in the PvE. Only real-world data from the owner’s sources counts as progress, and profit is the gold standard.',

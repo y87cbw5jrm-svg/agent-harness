@@ -16,7 +16,7 @@
     "test": "node --test --test-reporter=spec test/*.test.js",
     "demo": "node bin/harness.js demo",
     "app": "node app/build.js --check",
-    "bench": "node bench/ab.js 1000 && node bench/autonomy.js 2000 && node bench/growth.js 1000"
+    "bench": "node bench/ab.js 1000 && node bench/autonomy.js 2000 && node bench/growth.js 1000 && node bench/tries.js 4000"
   },
   "engines": {
     "node": ">=22.13"

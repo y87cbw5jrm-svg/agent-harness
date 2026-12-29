@@ -64,7 +64,7 @@ export async function atPitStop(faults = {}, { now = clock(), share = { A: 0.08,
 }
 
 /* What an owner should never have to read: ids, metric code and command lines. */
-export const CODE = /\b(?:exp|task|round|analysis|finding|growth|approval|draft|remark|estimate|made|own|step)-[0-9a-f]+\b|\b[a-z][a-z0-9-]*:[WRCP]\d\b|[<>]=|\b[a-z]+\/[a-z]+ (?:goes|[<>=])|\bharness [a-z]+ |\bundefined\b|\bnull\b|\bNaN\b|\[object/;
+export const CODE = /\b(?:exp|task|round|analysis|finding|growth|approval|draft|remark|estimate|made|own|step|try)-[0-9a-f]+\b|\b[a-z][a-z0-9-]*:[WRCP]\d\b|[<>]=|\b[a-z]+\/[a-z]+ (?:goes|[<>=])|\bharness [a-z]+ |\bundefined\b|\bnull\b|\bNaN\b|\[object/;
 const texts = x => (typeof x === 'string' ? [x] : Array.isArray(x) ? x.flatMap(texts) : x && typeof x === 'object' ? Object.entries(x).flatMap(([k, v]) => (['id', 'ref', 'meeting', 'to', 'at', 'status', 'kind', 'experiment', 'test', 'step', 'when'].includes(k) ? [] : texts(v))) : []);
 
 /** Everything the page says about a business, checked for code. */

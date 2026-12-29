@@ -29,6 +29,10 @@
    learned. What these people need is a guess as well, side by side (needs.js), until they say it or the owner sees
    it. When it turns out to be something else, the team makes again what it made on that guess.
 
+   Once the plan says what the owner can miss, what customers see is tried first, when little can be lost with it: the
+   versions of several agents run side by side, and what people do decides which one the team works from (tries.js). What
+   can cost more always waits for the owner's yes, whatever the step says.
+
    A pit stop (pitstop.js) comes with advice: go on, change the PvE, or stop. The owner doesn't use it but
    decides on it, and what the owner decides is carried out at once: the changes the owner takes over make
    one new version of the PvE, and stop pauses everything. */
@@ -41,6 +45,7 @@ import { BEACH, aimText, beachLines, beachText, carriedCounts, carriedNeeds, che
 import { hasNeed, learnNeed, needKept, needOf, restsOn, sideIn, turned } from './needs.js';
 import { ADVICE_ON } from './pitstop.js';
 import { SECTIONS } from './pve.js';
+import { reasonsOf } from './stakes.js';
 
 const DAY = 86400000;
 /** Whether what a step makes goes with the business model and is made for the beachhead: the offer does, and
@@ -194,6 +199,12 @@ export class Made {
     return foundOut(this.list({ step: MODEL }));
   }
 
+  /** What a step makes goes with this now: the business model (goesWith) and the small group it is for (aims). */
+  fits(s) {
+    const model = follows(s) ? this.model() : null, aims = this.aimOf(s);
+    return { ...(model ? { goesWith: model.id } : {}), ...(aims ? { aims } : {}) };
+  }
+
   /** Whether something the team made has had its time, because of what it was made for: see passed. */
   outgrown(m) {
     return !!this.passed(m);
@@ -232,6 +243,7 @@ export class Made {
       for (const r of this.h.meeting.linkedTo('made', m.id)) this.h.meeting.void(SYSTEM, r.id, note, { replaced: true });
       this.update(this.settle(m, false, note, 'replaced'), { gone: why });
     }
+    this.h.tries.letGo();
   }
 
   /** Where an agent starts its own business model. By turns, so that the drafts of one meeting differ. */
@@ -251,29 +263,43 @@ export class Made {
   }
 
   /** Whether a step has something to make now: { due, why }, { waiting } for the owner's yes or { trying }
-      while the owner tries it, and what it made last. Something new is due after every test, or a week after
+      while the owner tries it, and what it made last. side: several versions run side by side with real people, and
+      trying is that try. Something new is due after every test, or a week after
       the last one came into use, when the step says so, and when an idea didn't hold. A beachhead that is
       captured asks for the next group. early: it needs a test that has ended, and there is none yet. */
   state(step, rounds = this.h.workflow.rounds()) {
-    const last = this.onFrom(step);
-    if (!last) return step.needsTest && !rounds ? { due: false, early: true } : { due: true, why: 'new' };
-    if (last.status === 'waiting') return { due: false, waiting: last.id, made: last.id };
-    if (last.status === 'trying') return { due: false, trying: last.id, made: last.id };
+    const last = this.onFrom(step), side = this.h.tries.on(step.id);
+    if (side) return { due: false, trying: side.id, side: true, ...(last ? { made: last.id } : {}) };
+    /* The last try, when nothing came out of it and nothing else came since. The team makes others when it has nothing yet or
+       the owner asked for them. An owner who stopped it without a word goes on without. */
+    const none = this.h.tries.fruitless(step.id), asked = none && none.end.by === OWNER;
+    if (none && (asked ? !!none.end.note : !last)) return { due: true, why: 'tried', tried: none.id, ...(last ? { made: last.id } : {}) };
+    if (!last && !asked) return step.needsTest && !rounds ? { due: false, early: true } : { due: true, why: 'new' };
+    if (last && last.status === 'waiting') return { due: false, waiting: last.id, made: last.id };
+    if (last && last.status === 'trying') return { due: false, trying: last.id, made: last.id };
+    /* A week, or a round, also counts from the versions that were tried: the owner had those to show. */
+    const again = () => {
+      if (step.repeat === 'round') return this.h.workflow.has('test') && Math.max(last ? last.round : 0, none ? none.rounds : 0) < rounds ? { due: true, why: 'again' } : { due: false };
+      if (step.repeat !== 'week') return { due: false };
+      const from = [last && (last.usedAt || last.createdAt), none && none.at].filter(Boolean).sort().at(-1), next = dayOf(new Date(Date.parse(dayOf(from)) + 7 * DAY).toISOString());
+      return dayOf(this.h.now()) >= next ? { due: true, why: 'again' } : { due: false, next };
+    };
+    if (!last || asked) return { ...again(), ...(last ? { made: last.id } : {}) };
     if (step.apart && step.of && !this.list({ step: step.id }).some(m => m.status !== 'replaced' && sameSubject(m.apart.of, step.of))) return { due: true, why: 'subject', made: last.id };
     if (last.status === 'sent_back' || last.status === 'failed') return { due: true, why: last.status, made: last.id };
     if (step.beach) return last.status === 'in_use' && this.seeks(last) ? { due: true, why: 'won', made: last.id } : { due: false, made: last.id };
     const passed = this.passed(last);
     if (passed) return { due: true, why: passed, made: last.id };
-    if (step.repeat === 'round') {
-      const due = this.h.workflow.has('test') && last.round < rounds;
-      return { due, made: last.id, ...(due ? { why: 'again' } : {}) };
-    }
-    if (step.repeat === 'week') {
-      const next = dayOf(new Date(Date.parse(dayOf(last.usedAt || last.createdAt)) + 7 * DAY).toISOString());
-      const due = dayOf(this.h.now()) >= next;
-      return { due, made: last.id, ...(due ? { why: 'again' } : { next }) };
-    }
-    return { due: false, made: last.id };
+    return { ...again(), made: last.id };
+  }
+
+  /** What is at stake in what a step makes: null when nobody sees it, or else what the harness knows about it by itself
+      (stakes.js). Small groups are laid side by side already, and what they do decides (beachhead.js). The first test of an
+      idea costs no money, and takes the minutes that are on its sheet. */
+  stakes(stepId, d) {
+    const s = this.h.workflow.step(stepId);
+    if (!s || !(s.seen || s.sheet)) return null;
+    return s.sheet && d ? { free: true, hours: Math.round((d.sheet.minutes / 60) * 100) / 100 } : {};
   }
 
   /** An agent's version is its draft in the team's meeting on the step: the team's pick counts. The owner's
@@ -287,6 +313,7 @@ export class Made {
       const d = this.check({ serves: last ? last.serves : [], ...input, sheet: input.sheet || (last && last.sheet && { ...last.sheet, saves: savesOf(last) }), model: input.model || (last && last.model) || {}, apart: input.apart || (last && last.apart) || {}, beach: input.beach || (last && last.beach) || {} }, s, { owner: true });
       const open = this.h.meeting.openOn('make', s.id);
       if (open) this.h.meeting.void(SYSTEM, open.id, 'The owner made it, so the team doesn’t have to.', { changed: true });
+      this.h.tries.stopOn(s.id, 'The owner made one, so nobody has to try these.');
       if (last && ['waiting', 'trying'].includes(last.status)) this.settle(last, false, 'The owner changed it.', 'replaced');
       const m = this.insert(d, s, OWNER, input.chosen ? { chosen: true } : {});
       const tested = last && last.status === 'in_use' && last.trial && JSON.stringify(last.sheet.measure) === JSON.stringify(m.sheet.measure);
@@ -377,9 +404,9 @@ export class Made {
   }
 
   insert(d, s, by, more = {}) {
-    const root = this.h.pve.root(), model = follows(s) ? this.model() : null, aims = this.aimOf(s);
+    const root = this.h.pve.root();
     const id = `made-${this.h.store.next('made')}`;
-    const m = { id, step: s.id, name: s.name, ...d, ...(d.model ? { learned: carried(d.model, this.found()) } : {}), ...(d.apart ? { apart: this.whole(d.apart) } : {}), ...(d.beach ? { counts: carriedCounts(d.beach, this.groupsTried()), ...this.carriedNeeds(d.beach) } : {}), ...(model ? { goesWith: model.id } : {}), ...(aims ? { aims } : {}), by, ...more, status: 'made', round: this.h.workflow.rounds(), pveVersion: root ? root.version : null, createdAt: this.h.now(), ...(s.review ? { facts: this.h.pitstop.facts() } : {}) };
+    const m = { id, step: s.id, name: s.name, ...d, ...(d.model ? { learned: carried(d.model, this.found()) } : {}), ...(d.apart ? { apart: this.whole(d.apart) } : {}), ...(d.beach ? { counts: carriedCounts(d.beach, this.groupsTried()), ...this.carriedNeeds(d.beach) } : {}), ...this.fits(s), by, ...more, status: 'made', round: this.h.workflow.rounds(), pveVersion: root ? root.version : null, createdAt: this.h.now(), ...(s.review ? { facts: this.h.pitstop.facts() } : {}) };
     this.h.store.insert('made', id, m, m.createdAt);
     this.h.log(by, 'made.saved', id, { step: s.id, name: s.name, title: d.title, ...more });
     return m;
@@ -419,38 +446,48 @@ export class Made {
     return now;
   }
 
+  /** Real people decided for this version (tries.js), or the owner did before they had: the team works from it. */
+  adoptTried(d, stepId, tried, trial, by) {
+    const m = this.insert(d, this.stepOf(stepId), TEAM, { tried });
+    return this.putInUse(trial ? this.update(m, { trial }) : m, by);
+  }
+
   /** The team's meeting picked this version. It is in use at once, or waits for the owner's yes. Advice to
-      change the PvE or to stop always waits: the owner may only leave going on to the team. */
-  adopt(d, stepId) {
+      change the PvE or to stop always waits: the owner may only leave going on to the team. why: what makes its stakes
+      high, as in weigh (stakes.js), and then it always waits, whatever the step says. */
+  adopt(d, stepId, why = null) {
     const s = this.h.workflow.step(stepId);
     need(s, 'The owner took this step out of the workflow.', 'conflict');
-    const m = this.insert(d, s, TEAM);
-    if (!s.ask && !(s.review && m.review.advice !== 'go_on')) {
+    const m = this.insert(d, s, TEAM, why ? { why } : {});
+    if (!s.ask && !why && !(s.review && m.review.advice !== 'go_on')) {
       this.accept(m, s, TEAM);
       return { kind: 'made', id: m.id, note: s.sheet ? `The owner tries ${m.id}, “${m.title}”, once.` : s.beach ? `The owner asks a few people of each group in ${m.id}, “${m.title}”.` : s.review ? `${m.id}: the team goes on with the plan as it is.` : `${m.id}, “${m.title}”, is in use.` };
     }
     const approval = this.h.approvals.request(TEAM, {
       type: 'made', subject: m.id,
       summary: s.sheet ? `Try “${m.title}” once, at no cost (${s.name})` : s.beach ? `Ask a few people of ${m.beach.groups.length === 1 ? 'one group' : `each of ${m.beach.groups.length} groups`}, for nothing: “${m.title}” (${s.name})` : s.review ? `${s.name}: the team advises to ${ADVICE_ON[m.review.advice]}. “${m.title}”` : `Use “${m.title}” (${s.name})`,
-      reasons: s.sheet ? [`You try it once before the team builds on it: about ${m.sheet.minutes} minutes of your time, and no money.`,
+      reasons: [...(why ? reasonsOf(m.stakes, why, this.h.policy().currency) : []), ...(s.sheet ? [`You try it once before the team builds on it: about ${m.sheet.minutes} minutes of your time, and no money.`,
         sentence(`${VALUE.name}: ${this.saves(m, { you: true })}`)]
         : s.beach ? [beachText(m, this.h.policy().currency, this.h.now()), `You ask them yourself, one by one: about ${timeText(m.beach.minutes)} of your time, and no money. What they do decides which group the team captures first.`]
         : s.review ? ['You decide: go on, change the plan or stop.', ...m.review.changes.map((c, i) => `${i + 1}. ${c.text} Why: ${c.why}`)]
-          : [...(m.model ? [modelText(m, this.h.policy().currency)] : m.apart ? [apartText(m)] : []), `“${s.name}” waits for your yes before the team works from it.`],
+          : [...(m.model ? [modelText(m, this.h.policy().currency)] : m.apart ? [apartText(m)] : []), ...(why ? [] : [`“${s.name}” waits for your yes before the team works from it.`])])],
     });
     this.update(m, { status: 'waiting', approval: approval.id });
     return { kind: 'made', id: m.id, waiting: approval.id, note: s.review ? `${m.id}: the team advises to ${ADVICE_ON[m.review.advice]}, and the owner decides.` : `${m.id}, “${m.title}”, waits for the owner’s yes.` };
   }
 
   /** What the team's meeting on a step decides. */
-  forMeeting(stepId) {
+  forMeeting(stepId, stakes = false) {
     const s = this.h.workflow.step(stepId);
     need(s && s.type === 'make', `"${stepId}" isn't a step the team makes something in now.`, 'not_found');
     const last = this.onFrom(s);
     const other = s.apart && s.of && last && !sameSubject(last.apart.of, s.of), { currency } = this.h.policy(), now = this.h.now(), why = last ? this.passed(last) : '';
     /* What a step makes for customers is for the beachhead alone, when there is one. */
     const aim = this.aimOf(s), beach = aim || s.model || s.review || s.beach ? this.aimed() : null, group = beach && beach.beach.groups[beach.focus.n];
-    const before = !last ? ''
+    /* What real people did with the versions that were tried here, and what the team learned from it. */
+    const taught = this.h.tries.lessons({ step: s.id, last: 3 }), t = this.h.tries.last(s.id), others = this.state(s).why === 'tried' ? (t.end.by === OWNER && t.end.note ? `The owner wants others than in ${t.id}: ${sentence(t.end.note)}` : `Nothing came out of ${t.id}: make others, with what it taught.`) : '';
+    const before = others ? others
+      : !last ? ''
       : other ? `What was taken apart before this, ${subjectName(last.apart.of)} (${last.id}), is something else: this one starts from nothing.`
       : s.beach ? [last.status === 'sent_back' ? sentence(`The owner sent ${last.id} back: ${last.note}`) : last.status === 'failed' ? `No group in ${last.id} hangs low. Find others, with what these people did.` : '',
           group && isWon(beach) ? `“${group.name}” is captured completely (${beach.id}). Now find who comes next, for the next beachhead: again the smallest group in which everybody needs the same, right next to them, who need nearly the same as they did.${group.next.length ? ` The team named then: ${group.next.map(x => (x.why ? `${x.name} (${x.why})` : x.name)).join('; ')}.` : ''} Take along what worked.${beach.beach.only ? ` It goes on like this until the business is the only one in this: ${beach.beach.only}. Keep that in "only", unless what people did says something else.` : ''}` : ''].filter(Boolean).join(' ')
@@ -476,6 +513,7 @@ export class Made {
       question: s.sheet ? 'Which change does the owner try first, at no cost?' : s.model ? 'Which business model does the team work from?' : s.review ? 'What does the team advise the owner at this pit stop: go on, change the plan or stop?' : s.apart ? questionOf(s.of) : s.beach ? 'Which minimum viable segment does this business capture now, and who comes after them?' : `What does the team make in “${s.name}”?`,
       context: [
         s.task, s.apart ? `What to take apart: ${subjectText(s.of)}` : '', `Its parts: ${s.parts.join('; ')}.`, before,
+        taught.length ? `What was tried in this step, newest first: ${taught.join(' ')}` : '',
         ...learnt.map(m => `${m.by === OWNER ? 'The owner' : 'The team'} took ${subjectName(m.apart.of)} apart (${m.id}). ${apartText(m)} ${lessons(m.apart)}`),
         learnt.length ? 'Learn from how it works, and copy no name, text or picture of it. The plan leads.' : '',
         idea ? `The team builds on ${idea.id}, the change “${idea.sheet.before} → ${idea.sheet.after}”. ${sentence(`${VALUE.name}: ${this.saves(idea)}`)} ${s.beach ? 'The fruit hangs lowest where this saves each of them the most.' : 'Say what people get back from it. A price leaves them clearly better off: it takes a share of what the change is worth to them, and never all of it. A number that is still a guess is no promise, so customers don’t read it.'}` : '',
@@ -492,7 +530,7 @@ export class Made {
         s.review ? 'The owner decides on the advice.' : '',
         s.review && this.model() ? `Hold the business model against the facts too. Ask of it: ${QUESTIONS.join(' ')}` : '',
         s.seen ? 'Customers will read it: no urgency or scarcity, and no shaming.' : '',
-        s.ask && !s.review ? `It waits for the owner’s yes before ${s.sheet ? 'the owner tries it' : s.beach ? 'the owner asks anybody' : 'the team works from it'}.` : '',
+        stakes ? `When little can be lost with ${s.sheet ? 'an idea, the owner tries it next to those of the others, and what was measured decides' : 'a version, real people see it next to those of the others, and what they do decides'}. When more can be lost, the owner decides.` : s.ask && !s.review ? `It waits for the owner’s yes before ${s.sheet ? 'the owner tries it' : s.beach ? 'the owner asks anybody' : 'the team works from it'}.` : '',
         s.sheet ? 'What the owner measures decides whether the team builds on it.' : '',
       ].filter(Boolean).join(' '),
       ...(facts ? { facts: `The facts. The business: ${facts.project.join(' ')} The plan next to the numbers: ${facts.innovation.join(' ')} The team: ${facts.team.join(' ')}` } : {}),

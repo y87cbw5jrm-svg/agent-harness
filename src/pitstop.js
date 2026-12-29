@@ -20,6 +20,8 @@ import { VALUE, savesOf, savesText } from './leverage.js';
 import { modelText, reallyText } from './model.js';
 import { apartText, lessons, subjectName } from './apart.js';
 import { holdText, saysOf } from './beachhead.js';
+import { TO_LOSE, TRY_HOURS } from './stakes.js';
+import { recordText } from './tries.js';
 
 const DAY = 86400000;
 /** How far back the numbers go: four weeks, next to the four weeks before. */
@@ -67,7 +69,7 @@ export class PitStop {
   judge(ref, section, item, data) {
     const m = item.metric;
     if (item.ui) return { state: 'guarded', by: 'launch' };
-    const measured = !m ? null : m.name === 'daily_spend' && !m.per ? this.spent(m, data) : m.goal ? this.goal(m, data) : this.limit(m, data);
+    const measured = !m ? null : m.name === 'daily_spend' && !m.per ? this.spent(m, data) : [TO_LOSE, TRY_HOURS].includes(m.name) && !m.per ? this.missed(m) : m.goal ? this.goal(m, data) : this.limit(m, data);
     if (measured && measured.state !== 'unknown') return measured;
     return (BINDING.has(section) && this.checked(ref)) || measured || { state: 'unknown', why: section === 'preferences' ? 'no_number' : 'unchecked' };
   }
@@ -141,6 +143,15 @@ export class PitStop {
     return { state: meets(m, Math.round(most * 100) / 100) ? 'holds' : 'broken', value: Math.round(most * 100) / 100, money: true, day, from: dayOf(iso(from)), to: lastDay(iso(to)) };
   }
 
+  /** What the owner can miss for trying things out, in money and in hours a week. Nothing starts that can go over it
+      without the owner's yes (tries.js), so it is over only when the owner said so. */
+  missed(m) {
+    const room = m.op.startsWith('<') ? this.h.tries.room() : null;
+    if (!room) return { state: 'unknown', why: 'by_hand' };
+    if (m.name === TRY_HOURS) return { state: 'guarded', by: 'budget' };
+    return meets(m, room.lost) ? { state: 'guarded', by: 'budget', lost: room.lost } : { state: 'broken', by: 'lose', value: room.lost, money: true };
+  }
+
   /** The last check of a requirement or constraint on a task that was done. */
   checked(ref) {
     const done = this.h.store.all('task').flatMap(t => (t.checks || []).filter(c => c.ref === ref && c.result !== 'not_run').map(c => ({ ...c, task: t.id, at: c.at || t.completedAt })));
@@ -181,7 +192,7 @@ export class PitStop {
     const root = this.h.pve.root();
     need(root, 'There is no business PvE yet, so there is nothing to hold against the numbers.', 'not_found');
     const known = k => wishesOf(root).filter(w => w.known === k).map(w => w.id);
-    const before = this.h.made.list({ step: PIT_STOP }).filter(m => m.decision).pop(), idea = this.h.made.idea(), model = this.h.made.model(), real = model && this.h.data.payers(), taken = this.h.made.apart(), beach = this.h.made.beachKept();
+    const before = this.h.made.list({ step: PIT_STOP }).filter(m => m.decision).pop(), idea = this.h.made.idea(), model = this.h.made.model(), real = model && this.h.data.payers(), taken = this.h.made.apart(), beach = this.h.made.beachKept(), tries = this.h.tries.record();
     return {
       at: this.h.now(), days: DAYS, version: root.version,
       money: { currency: now.currency, measured: now.measured, in: now.in, out: now.out, profit: now.profit, ...(earlier.length ? { was: sum(() => true) } : {}) },
@@ -191,6 +202,7 @@ export class PitStop {
       ...(idea ? { idea: { id: idea.id, title: idea.title, saves: savesOf(idea) } } : {}),
       ...(model ? { model: { id: model.id, title: model.title, model: model.model, learned: model.learned || {}, ...(real ? { real } : {}) } } : {}),
       ...(beach ? { beach } : {}),
+      ...(tries ? { tries } : {}),
       ...(taken.length ? { taken: taken.map(({ id, title, apart: { of, core, about, use } }) => ({ id, title, apart: { of, core, about: about.map(({ part, holds }) => ({ part, holds })), use } })) } : {}),
       team: { agents: this.h.activeAgents().length, called: called.length, right: called.filter(x => (x.p > 0.5) === x.yes).length, asked: asked.length, agreed: asked.filter(a => a.status === 'approved').length, open: this.h.tasks.list({ status: 'open' }).length },
       ...(before ? { before: { id: before.id, what: before.decision.what, at: before.decision.at } } : {}),
@@ -213,6 +225,7 @@ export class PitStop {
         ...(f.idea ? [sentence(`The team builds on the change “${f.idea.title}” (${f.idea.id}). ${VALUE.name}: ${savesText(f.idea.saves, cur)}`)] : []),
         ...(f.model ? [[`The team works from the business model “${f.model.title}” (${f.model.id}). ${modelText(f.model, cur)}`, reallyText(f.model.model, f.model.real, cur)].filter(Boolean).join(' ')] : []),
         ...(f.beach ? [`${holdText(f.beach, cur)} ${sentence(saysOf(f.beach).join('. '))}`] : []),
+        ...(f.tries ? [recordText(f.tries, cur)] : []),
         ...(f.taken || []).map(x => [`${cap(subjectName(x.apart.of))} was taken apart, to learn from (${x.id}).`, apartText(x), lessons(x.apart)].filter(Boolean).join(' ')),
       ],
       team: [
@@ -297,7 +310,7 @@ export function seenText(r, currency) {
   const worth = v => (r.n != null ? percent(v) : r.money ? amount(v, currency) : String(v));
   return r.state === 'unknown' ? WHY[r.why](r)
     : r.check ? `${r.check.evidence} (${r.check.by === 'person' ? 'checked by a person' : r.check.by === 'automated' ? 'an automated check' : 'checked by an agent'}, ${r.check.task})`
-      : r.state === 'guarded' ? (r.by === 'budget' ? 'nothing that goes over it can start' : 'pages outside it can’t launch')
+      : r.state === 'guarded' ? (r.by === 'budget' ? `${r.lost ? `${amount(r.lost, currency)} is gone so far, and ` : ''}nothing that goes over it can start` : 'pages outside it can’t launch')
         : `${r.n != null ? `${r.x} of ${r.n}, ` : ''}${worth(r.value)}${r.was != null ? ` against ${worth(r.was)} in the ${DAYS} days before` : ''}${r.day ? ` on the most expensive day, ${r.day}` : ''}${r.few ? ', with few people so far' : ''}`;
 }
 

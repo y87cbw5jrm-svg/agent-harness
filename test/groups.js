@@ -85,6 +85,15 @@ const bakers = () => group(NURSES, {
   name: BAKERS, who: 'Bakers in town who start at four and eat while their family sleeps.', same: 'A warm meal when they come home at noon', size: 30,
   need: { job: 'Eat well at noon, when the rest of the house is at work or at school', pains: [side('After eight hours on their feet they are too tired to cook', 'Meals they only have to warm up')], gains: [side('To sleep well in the afternoon', 'Light meals in the week')] },
   source: 'The list of shops in town',
+  signs: {
+    need: sign('yes', 'They come home at noon, and nobody has cooked.'),
+    reach: sign('partly', 'They are in six bakeries, and nobody has time for you before eleven.'),
+    open: sign('yes', 'They take bread from the shop home, and nothing else.'),
+    pay: sign('yes', 'They pay for their own food.'),
+    ready: sign('partly', 'Their plan has to be about meals that keep well.'),
+    tell: sign('yes', 'They know each other from the trade school, and they help each other out.'),
+  },
+  better: 'They have a warm meal at noon, and only have to warm it up.',
   say: 'What do you eat when you come home at noon? I make a plan with meals that keep well. Shall I make one for your next week? Then I need an address, and the day you want to start.',
   next: [{ name: 'Cleaners who start before six', why: 'They wait for the same bus.' }],
 });
