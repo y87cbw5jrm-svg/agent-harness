@@ -121,9 +121,9 @@ describe('the leverage map on the app page', { concurrency: 3, skip: noBrowser }
     await speed(page, 2);
     await page.click('#b-agree');
 
-    /* The idea, in the five rows of the sheet. The test costs nothing; what comes later stands apart. */
+    /* The idea, in the rows of the sheet, with what others don’t see right after the change. The test costs nothing; what comes later stands apart. */
     await wait('h2', 'Read the idea the team found');
-    assert.deepEqual(await page.locator('.sheet .paper section h3').allInnerTexts(), ['The change', 'The fit', 'The trial', 'The evidence', 'The outcome']);
+    assert.deepEqual(await page.locator('.sheet .paper section h3').allInnerTexts(), ['The change', 'What others don’t see', 'The fit', 'The trial', 'The evidence', 'The outcome']);
     assert.match(flat(await text('.sheet .paper')), /A list in any order becomes One walk through the shop .* The trial The first test Shop twice .* €0 and about 60 minutes of your time .* The outcome What came of it You fill this in after the trial\./);
     assert.doesNotMatch(await text('.sheet .paper'), PAID);
     assert.equal(flat(await text('.sheet .apart')), 'What it may cost later, only if it holds A map of every shop Nobody knows how much yet Someone who keeps the maps right €200 a month');

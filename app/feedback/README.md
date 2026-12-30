@@ -1,6 +1,6 @@
 # The version for feedback
 
-An extra version of the app, to say at every stage what has to change. An example business walks past all 35 stages,
+An extra version of the app, to say at every stage what has to change. An example business walks past all 37 stages,
 from the start page to the last project document. On every screen somebody can say what is good, what is unclear, what
 should change and what doesn't work, and point at the part they mean. Claude reads the notes in the chat where the
 app is made, changes the app, and answers with each note. It works in a business of your own as well.

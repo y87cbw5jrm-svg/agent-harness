@@ -8,7 +8,7 @@ import { MemoryStore } from '../src/store-memory.js';
 import { readShared } from '../src/workflow.js';
 import { fileName, toArchive, toBody, toMarkdown, toWord } from '../src/document-files.js';
 import {
-  appState, saveApp, startBusiness, findIdeas, takeApart, interviewTurn, agree, reopen, keepPlan, questionsAfter, run, nextStep, retryLaunch, retryWork, lookAgain, dropTest, goOn, shownToAll, hidden, canMiss,
+  appState, saveApp, startBusiness, findIdeas, takeApart, interviewTurn, agree, reopen, keepPlan, questionsAfter, run, nextStep, retryLaunch, retryWork, lookAgain, dropTest, goOn, shownToAll, hidden, canMiss, believes,
   turns, questionFor, askOnceMore, handIn, speaksLike, writeIn,
 } from './agents.js';
 import { docsView, newDocs } from './documents.js';
@@ -17,6 +17,7 @@ import { crew, icon, me, sprite } from './art.js';
 import { plain, planCopy, brief, afterBrief, againBrief, story, turnOf, whereText, whenText, testView, onDay, localDay, madeList } from './words.js';
 import { decidedBy, leftToAsk, readAsked, readBeach, readCounts, readSmaller, wentText } from './beachhead.js';
 import { alongView, apartView, apartWay, newApart, readSubject, readTaken, seenNow, subjectField, subjectNow, takenField } from './apart.js';
+import { beliefField, readFoundOut, readMine } from './edge.js';
 import { fieldOf, mapView, mapWay, newMap, pickedView, readSheet, readWorth, worthField } from './map.js';
 import { countOf, countView, modelField, readModel } from './model.js';
 import { readFound } from './needs.js';
@@ -441,7 +442,7 @@ function act(fn, { start = true, at = null } = {}) {
 /* How many ideas stay to look at again. */
 const IDEAS_KEPT = 12;
 
-const mapNow = () => ({ open: ui.map.open, view: ui.map.view, picks: ui.map.picks, words: ui.map.words, ideas: ui.map.ideas, fresh: ui.map.fresh });
+const mapNow = () => ({ open: ui.map.open, view: ui.map.view, picks: ui.map.picks, words: ui.map.words, wrong: ui.map.wrong, ideas: ui.map.ideas, fresh: ui.map.fresh });
 
 function drawMap() {
   if (!ui.map.open) return;
@@ -479,7 +480,7 @@ async function find() {
   drawMap();
   try {
     await claudeReady;
-    const ideas = sample ? await findIdeas(ask, { picks: m.picks, words: m.words, seen: m.ideas.map(x => x.title) }, { signal: busy.ctl.signal }) : [];
+    const ideas = sample ? await findIdeas(ask, { picks: m.picks, words: m.words, wrong: m.wrong, seen: m.ideas.map(x => x.title) }, { signal: busy.ctl.signal }) : [];
     if (m.busy !== busy) return;
     m.busy = null;
     if (ideas.length) Object.assign(m, { view: 'ideas', ideas: [...ideas, ...m.ideas].slice(0, IDEAS_KEPT), fresh: ideas.length });
@@ -1208,6 +1209,29 @@ const ACTIONS = {
       toast(h.made.remakes().length > due ? 'Saved. The team makes again what it made on that guess.' : 'Saved. The team knows it now.');
     }
   },
+  /* what others don't see, and what the owner found out about it */
+  'edge-save': () => {
+    const b = readMine({ field });
+    if (!b) missing('edge-most', 'Fill in what most people think about it.');
+    else if (act(() => believes(h, b), { at: e => `edge-${beliefField(e) || 'most'}` })) { forget('edge-'); toast('Saved. The team looks for what follows from it.'); }
+  },
+  'edge-out': () => { if (act(() => believes(h, null))) toast('Your plan doesn’t say it any more.'); },
+  'edge-later': () => { if (act(() => saveApp(h, { ...appState(h), edgeLater: true }), { start: false })) toast('You find it under Plan, whenever you like.'); },
+  'found-edge': d => {
+    const [from, which] = d.id.split(':'), x = readFoundOut(from, which, { field }), due = h.made.remakes('belief').length;
+    let now = null;
+    if (x.at) missing($(x.at) ? x.at : tapOf(x.at), x.text);
+    else if (act(() => { now = h.edge.found(OWNER, which, x.found); })) {
+      forget(`edge-${from}-${which}-`);
+      toast(now.corner === 'edge' ? 'That is your edge. The team makes everything from it now.' : h.made.remakes('belief').length > due ? 'Saved. The team makes again what it made on that.' : 'Saved. The team knows it now.');
+    }
+  },
+  'edge-heard': d => {
+    const at = `edge-${d.id}-said`;
+    if (!field(at)) missing(at, 'Write down what they said.');
+    else if (act(() => h.edge.heard(OWNER, field(at), { from: d.id }), { start: false })) { delete typed[at]; toast('Saved. The team uses their words from now on.'); }
+  },
+  'edge-unheard': d => { if (act(() => h.edge.unheard(OWNER, Number(d.n), { from: d.id }), { start: false })) toast('Taken out.'); },
   /* nobody is left to capture, or somebody after all */
   'only-one': d => { if (act(() => h.made.alone(OWNER, d.id, d.n === 'yes'))) { toast(d.n === 'yes' ? 'You are the only one.' : 'The team looks for who comes next.'); toTop(); } },
   'add-beach': () => { openSteps(); plugIn(BEACH); },
@@ -1297,7 +1321,7 @@ const ACTIONS = {
     ui.asking = d.id;
     render();
     const [what, about, how] = d.id.split(':');
-    $({ close: 'close-ask', change: `change-${about}`, afresh: `afresh-${about}`, write: `w-${about}-title`, file: 'file-from', miss: 'miss-money', wish: `wish-${about}-how`, must: `must-${about}-${how}-how`, check: `check-${about}-holds`, count: tapOf(`count-${about}-same`), small: `small-${about}-name`, group: `group-${about}`, others: `others-${about}`, need: document.querySelector(`[id^="${d.id.replaceAll(':', '-')}-"]`)?.id, outside: how ? `out-${about}-name` : `b-ask-outside:${about}:hand` }[what] || 'b-never-mind')?.focus();
+    $({ close: 'close-ask', change: `change-${about}`, afresh: `afresh-${about}`, write: `w-${about}-title`, file: 'file-from', miss: 'miss-money', wish: `wish-${about}-how`, must: `must-${about}-${how}-how`, check: `check-${about}-holds`, count: tapOf(`count-${about}-same`), small: `small-${about}-name`, group: `group-${about}`, others: `others-${about}`, belief: 'edge-most', edge: tapOf(`edge-${about}-${how}-is`), heard: `edge-${about}-said`, need: document.querySelector(`[id^="${d.id.replaceAll(':', '-')}-"]`)?.id, outside: how ? `out-${about}-name` : `b-ask-outside:${about}:hand` }[what] || 'b-never-mind')?.focus();
   },
   'never-mind': () => { ui.asking = ''; ui.odd = []; render(); },
   'send-back': d => {
@@ -1497,6 +1521,7 @@ document.addEventListener('input', e => {
   if (e.target === $('idea') && !e.target.value.trim() && picked) pick(null); /* other words, so another idea */
   if (!e.target.matches('[data-keep]')) return;
   if (e.target.id === 'map-words') ui.map.words = e.target.value;
+  if (e.target.id === 'map-wrong') ui.map.wrong = e.target.value;
   if (/^apart-/.test(e.target.id)) {
     const k = e.target.id.slice(6), a = ui.apart;
     if (k === 'look') a.look = { ...a.look, [a.kind]: e.target.checked }; else a[k] = e.target.value;

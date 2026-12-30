@@ -128,7 +128,13 @@ export const sheet = (more = {}) => ({
   way: 'inform', uses: ['knowledge', 'time'], before: 'A list in any order', after: 'A list in the order of the shop', minutes: 40,
   measure: { what: 'minutes in the shop for the same list', better: 'less', least: 10, percent: true },
   saves: { what: 'minutes in the shop', use: 'Eat with the children', amount: 10, every: 'week', worth: null, known: 'guess', source: 'one trip the owner timed' },
-  costs: [{ what: 'A map of every shop', amount: 12, every: 'month' }, { what: 'Someone who keeps the maps right', amount: null, every: 'month' }], ...more,
+  costs: [{ what: 'A map of every shop', amount: 12, every: 'month' }, { what: 'Someone who keeps the maps right', amount: null, every: 'month' }], belief: null, ...more,
+});
+
+/** Something about planning meals that most people get wrong, by whoever writes it down. */
+export const belief = (more = {}) => ({
+  most: 'Families want more recipes to choose from', instead: 'They are tired of choosing', saw: 'They save forty recipes and cook the same five.',
+  who: 'parents who gave up on every recipe app', test: 'They follow one plan without a choice for a week. If most people are right, they ask for more to choose from.', ...more,
 });
 
 /** A version of what a step of the workflow makes, with every part filled in. */

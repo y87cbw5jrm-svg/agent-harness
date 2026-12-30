@@ -9,10 +9,11 @@ import { buildApp } from '../app/build.js';
 import { PARTS, STAGES, OTHERS, stageBy, stageNow } from '../app/feedback/stages.js';
 import { answers, Example, POINTS } from '../app/feedback/example.js';
 import { letter, noteId, Notes } from '../app/feedback/notes.js';
-import { growthViews, localDay, todoView } from '../app/words.js';
+import { edgeNow, growthViews, localDay, todoView } from '../app/words.js';
 import { profitText } from '../app/views.js';
-import { todo } from '../app/agents.js';
+import { appState, interviewTurn, todo } from '../app/agents.js';
 import { Harness } from '../src/harness.js';
+import { ASK } from '../src/edge.js';
 import { standingOf } from '../src/beachhead.js';
 import { needRows } from '../src/needs.js';
 
@@ -120,13 +121,45 @@ describe('the example', () => {
     assert.deepEqual(await known('beach'), said, 'and it stays that way');
   });
 
+  it('starts from what the owner believes that most people would call wrong, and what people do shows step by step who is right', async () => {
+    const story = new Example({ ask: answers() }), at = async id => opened(story, stageBy(id)), belief = 'They are tired of choosing';
+    /* Claude asks it in the talk, as the last question. The owner's own words answer it, and the plan starts from it. */
+    let h = await at('misses'), app = appState(h);
+    assert.match(app.turns.at(-1).text, /^What do most people think about .+ that you believe is wrong\?/);
+    assert.match(ASK, /^What do most people think about .+ that you believe is wrong\?$/, 'it is the question of the harness');
+    assert.deepEqual([app.turns.at(-1).suggestions, app.draft.belief, app.ready, stageNow(h, newUi())], [['I don’t know yet'], null, false, 'misses']);
+    app = appState(await at('agree'));
+    assert.match(app.turns.at(-2).text, /I think they are tired of choosing/);
+    assert.deepEqual([app.draft.belief.instead, app.ready], [belief, true]);
+    /* The first idea to try follows from it, so what the owner measures shows more than whether it helps. The other could be anybody's. */
+    h = await at('try');
+    const t = h.tries.on('leverage');
+    assert.deepEqual(t.go.ids.map(id => h.tries.version(t, id).draft.sheet.belief?.instead || null).sort(), [belief, null].sort());
+    const stands = h => { const x = edgeNow(h); return [x.instead, x.corner, x.hand, !!x.again, x.said.length]; };
+    assert.deepEqual(stands(h), [belief, '', false, false, 0], 'nobody knows yet');
+    assert.deepEqual(stands(await at('edge')), [belief, 'edge', true, false, 1], 'tried at home it held, and four of five parents think otherwise');
+    /* Tried by hand it can be luck, so the test with visitors is about it too, and that one settles it. */
+    h = await at('approve');
+    assert.deepEqual([h.experiments.get('exp-1').sees, stands(h)[2]], [{ most: h.edge.now().most, instead: belief, versions: ['B'] }, true]);
+    h = await at('result');
+    assert.deepEqual([stands(h), h.edge.now().so.test], [[belief, 'edge', false, false, 1], 'exp-1']);
+    assert.deepEqual(stands(await at('only')), [belief, 'edge', false, true, 1], 'months later it is time to ask around again');
+  });
+
+  it('goes on without one, for an owner who doesn’t know it yet', async () => {
+    const ask = answers(), h = await opened(new Example({ ask }), stageBy('misses')), app = await interviewTurn(h, ask, 'I don’t know yet');
+    assert.deepEqual([app.ready, app.draft.belief, h.edge.now()], [true, null, null]);
+    assert.match(app.turns.at(-1).text, /The team keeps looking for what others don’t see\./);
+    assert.equal(stageNow(h, newUi()), 'agree');
+  });
+
   it('lets what people do decide while little can be lost, holds back what is dangerous, and asks the owner once much can be lost', async () => {
     const story = new Example({ ask: answers() }), at = async id => opened(story, stageBy(id));
     const names = (h, t) => t.go.ids.map(id => h.tries.title(t, id)).sort(), used = (h, step) => h.made.list({ step }).map(m => [m.title, m.status]);
     /* Two ideas: the owner tries both, and what they measure decides about each. */
     let h = await at('try'), t = h.tries.on('leverage');
-    assert.deepEqual([t.how, names(h, t)], ['measure', ['The list in the order of the shop', 'Two neighbours, one trip']]);
-    assert.deepEqual(used(await at('model'), 'leverage'), [['The list in the order of the shop', 'in_use']], 'one of them held');
+    assert.deepEqual([t.how, names(h, t)], ['measure', ['The dinners you know already', 'Two neighbours, one trip']]);
+    assert.deepEqual(used(await at('model'), 'leverage'), [['The dinners you know already', 'in_use']], 'one of them held');
     /* Three offers next to each other, and one that another agent sees a danger in. */
     h = await at('side'); t = h.tries.on('offer');
     assert.deepEqual([t.how, names(h, t), t.held.map(v => [v.draft.title, v.dangers.map(d => d.what)])], ['count', ['A week to see first', 'One dinner, at three o’clock', 'Seven dinners, five minutes'], [['Seven dinners without nuts', ['A child with an allergy gets a dinner with nuts in it.']]]]);

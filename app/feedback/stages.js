@@ -18,11 +18,13 @@ export const STAGES = [
   stage('subject', 'begin', 'apart', 'What to take apart', 'Is it easy to say which business, idea or model you mean?', 'apart.js: apartView', { open: 'subject' }),
   stage('pieces', 'begin', 'apart', 'A business in pieces', 'Do you see what holds the business up, and what you can use yourself?', 'apart.js: apartView, takenView', { open: 'pieces' }),
   stage('talk', 'plan', 'meet', 'Making the plan', 'Are the questions easy to answer? Is it clear what happens with your answers?', 'views.js: chatView, draftView · agents.js: interviewTurn', { point: 'asked' }),
+  stage('misses', 'plan', 'sees', 'What others miss', 'Is this question clear? Would you know what to answer?', 'views.js: chatView · agents.js: INTERVIEW', { point: 'misses' }),
   stage('agree', 'plan', 'plan', 'The finished plan', 'Would you agree on this plan? What do you still want to know first?', 'views.js: chatView, draftView, planBody', { point: 'planned' }),
   stage('steps', 'plan', 'steps', 'The steps', 'Do you see how the steps work together, and how you change them?', 'views.js: editorView', { point: 'agreed', open: 'steps' }),
   stage('working', 'make', 'team', 'The team at work', 'Do you see what the team is doing, and how long it takes?', 'views.js: todayView, flowStrip · agents.js: run', { point: 'agreed', open: 'work' }),
   stage('taken', 'make', 'apart', 'What they took apart', 'Is it clear what your own business learns from this one?', 'views.js: todayView · apart.js: takenView', { point: 'taken' }),
   stage('try', 'make', 'eye', 'Trying it yourself', 'Do you know what to do with each idea, and what to measure?', 'stakes.js: sideCard · map.js: sheetCard', { point: 'trying' }),
+  stage('edge', 'make', 'sees', 'Your edge, or not', 'Does this show you well enough who is right, and do you know what to do with it?', 'edge.js: edgeCard, checksView, following', { point: 'seen' }),
   stage('model', 'make', 'model', 'The business model', 'Do you understand how the business earns, and what is still a guess?', 'views.js: todayView · model.js: modelView', { point: 'model' }),
   stage('groups', 'make', 'beachhead', 'Lowest hanging fruit', 'Do you see what everybody in a group needs, and would you go and ask them?', 'views.js: todayView · beachhead.js: groupsView, branch', { point: 'groups' }),
   stage('asking', 'make', 'people', 'Asking a few people', 'Is it clear what to say to people, and what to fill in afterwards?', 'views.js: askCard · beachhead.js: askGroups, decidedView', { point: 'asking' }),
@@ -67,10 +69,14 @@ const WAITS = {
   stuck: 'trouble', blocked: 'trouble', stopped: 'trouble', paused: 'trouble',
 };
 
-/* What happened last, when that is what the first tab is about: the owner found out what the people in the first group
-   need, a group is captured, or nobody is left. A group that comes first from now on is about what they need too. */
-const NEWS = { 'made.needs': 'needs', 'made.won': 'won', 'made.alone': 'only' };
+/* What happened last, when that is what the first tab is about: the owner found out who is right about what others don't
+   see, or what the people in the first group need, a group is captured, or nobody is left. A group that comes first from now
+   on is about what they need too. */
+const NEWS = { 'edge.found': 'edge', 'edge.heard': 'edge', 'made.needs': 'needs', 'made.won': 'won', 'made.alone': 'only' };
 const newsOf = (h, last) => (last && last.type === 'made.used' && h.made.get(last.subject).beach ? 'needs' : last && NEWS[last.type]);
+
+/* In the talk about the plan: whether Claude asks now what others don't see. In another language it is the talk, as before. */
+const asksIt = app => (x => !!x && x.role === 'claude' && /most people/i.test(x.text))(app.turns.at(-1));
 
 /** The first tab: the stage of what is on top there. */
 function todayStage(h, ui) {
@@ -98,6 +104,6 @@ export function stageNow(h, ui, open = '') {
   if (open === 'editor') return 'steps';
   if (open === 'docs') return ui.docs.id ? 'doc' : 'docs';
   const app = appState(h);
-  if (!app.agreedAt) return app.draft && !app.problems.length && !ui.busy ? 'agree' : 'talk';
+  if (!app.agreedAt) return app.draft && !app.problems.length && !ui.busy ? 'agree' : asksIt(app) ? 'misses' : 'talk';
   return ui.tab === 'today' ? todayStage(h, ui) : ui.tab;
 }

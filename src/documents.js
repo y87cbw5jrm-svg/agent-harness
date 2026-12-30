@@ -182,7 +182,7 @@ export class Documents {
     };
     const flow = h.workflow.get(), steps = stepsOf(flow), first = h.pve.history(root.id)[0];
 
-    add('proposal', 'proposal:1', 'project', first.at, { doc: h.pve.at(root.id, 1), steps });
+    add('proposal', 'proposal:1', 'project', first.at, { doc: h.pve.at(root.id, 1), steps, at: first.at });
 
     /* The plan, when it asks for something else or the steps are different. A plan that changes again within
        the hour is written again, not added to. */
@@ -259,8 +259,8 @@ export class Documents {
       follows the idea until then. */
   propose({ doc }) {
     if (this.h.pve.root() || this.settings().off.includes('proposal')) return null;
-    const had = this.byKey('proposal:1');
-    return this.h.store.tx(() => this.make({ kind: 'proposal', key: 'proposal:1', subject: 'project', at: this.h.now(), about: { doc, steps: stepsOf(this.h.workflow.get()) }, open: true, ...(had ? { again: had } : {}) }));
+    const had = this.byKey('proposal:1'), at = this.h.now();
+    return this.h.store.tx(() => this.make({ kind: 'proposal', key: 'proposal:1', subject: 'project', at, about: { doc, steps: stepsOf(this.h.workflow.get()), at }, open: true, ...(had ? { again: had } : {}) }));
   }
 
   /** The owner ends the project: everything stops, and the final report is made. */

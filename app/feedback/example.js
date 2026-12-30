@@ -8,13 +8,16 @@ import { agree, findIdeas, hidden, interviewTurn, run, shownToAll, startBusiness
 import { openDays, saveDay, typeIn } from '../numbers.js';
 import { addOutside } from '../outside.js';
 import { localDay } from '../words.js';
-import { drafts, fakeClaude } from '../../test/fake-claude.js';
+import { BELIEF, drafts, fakeClaude } from '../../test/fake-claude.js';
 import { BOXES } from '../../test/boxful.js';
 
 const DAY = 86400000;
 export const IDEA = 'A weekly meal-planning app for busy families. A free trial, then €6 a month.';
 const PRICE = 6;
 export const ANSWER = 'Busy families who cook at home. 14 days free, then €6 a month. I can lose €500 on finding out what works.';
+/** What the owner sees and others don't, in the owner's own words. The rest of the story follows from it. */
+const MISSES = 'What do most people think about families and dinner that you believe is wrong? If you have something, tell me what you saw that shows it. Not knowing is fine too: then the team keeps looking.';
+export const WRONG = 'That families want more recipes to choose from. I think they are tired of choosing. The parents I know save forty recipes and cook the same five, and they gave up on every recipe app.';
 /** The steps of the example: everything the harness has, once. */
 export const STEPS = ['apart', 'leverage', 'model', 'beachhead', 'offer', 'understand', 'test', 'pitstop', 'growth'];
 
@@ -38,8 +41,23 @@ const SEEN = {
 const little = (hours, undo, worst, money = 0) => ({ money, hours, undo, whose: 'us', days: 3, worst, smaller: '' });
 const made = (title, stakes, texts, names) => ({ title, stakes, parts: texts.map((text, i) => ({ name: names[i], text })) });
 
-/* Two ideas for the owner to try next to each other. Most of the first one is what the stand-in says already. */
-const LIST_IDEA = { stakes: little(1, 'Go back to the list as you wrote it.', 'You walk through the shop once more than you had to.') };
+/* Two ideas for the owner to try next to each other. The first follows from what the owner believes, so its test also shows
+   who is right about that. */
+const SHEET = ['What happens today', 'What becomes possible', 'Who needs it, and where they are stuck', 'What already does the work, for free', 'The first test, at no cost', 'Whose permission or equipment it needs', 'Who would pay to repeat it, and on what terms'];
+const KNOWN = 'The dinners you know already', KNOWN_IDEA = made(KNOWN, little(1, 'Choose dinner again the way you did.', 'You eat the same dish twice in one week.'), [
+  'Somebody stands in front of the fridge at five and looks for a recipe. After that the family eats what it always eats.',
+  'Dinner is there before anybody has to think about it: what the family ate last week, in the same order.',
+  'Parents who save forty recipes and cook the same five. They think that they need another recipe.',
+  'What the family cooked before. It is in their heads, in their photos and on the last receipts.',
+  'Choose dinner tonight the way you always do, and time it. Write down what you ate last week, and tomorrow cook the first dish on that list. Time how long you choose then.',
+  'Nobody’s. A sheet of paper on the fridge is enough.',
+  'Families who don’t want to think about it next month either, for a few euros a month.',
+], SHEET);
+const SHOWS = 'You choose in half the time, and nobody asks for something else. When most people are right, somebody wants a new recipe.';
+const KNOWN_SHEET = {
+  way: 'inform', uses: ['knowledge', 'time'], before: 'Choosing again every evening', after: 'Dinner is chosen already', minutes: 30, measure: { what: 'minutes it takes to choose one dinner', better: 'less', least: 50, percent: true },
+  saves: { what: 'minutes of choosing', use: 'Eat before practice', amount: 20, every: 'day', worth: null, source: 'one evening the owner timed' }, costs: [{ what: 'The AI that makes the weeks', amount: 30, every: 'month' }, { what: 'Somebody who asks families what they ate', amount: null, every: 'month' }],
+};
 const STREET = 'Two neighbours, one trip', STREET_IDEA = made(STREET, little(2, 'Everybody shops for themselves again.', 'You eat something else on one evening.'), [
   'Six households in one street drive to the same shop, often on the same day.',
   'One of them goes, with the lists of the others.',
@@ -48,7 +66,7 @@ const STREET = 'Two neighbours, one trip', STREET_IDEA = made(STREET, little(2, 
   'Ask one neighbour to bring your ten things this week, and bring theirs the next time. Count the trips you still make yourself.',
   'Your neighbour’s. You need nothing else.',
   'Streets that do it every week already, for one list that puts everybody’s things together.',
-], ['What happens today', 'What becomes possible', 'Who needs it, and where they are stuck', 'What already does the work, for free', 'The first test, at no cost', 'Whose permission or equipment it needs', 'Who would pay to repeat it, and on what terms']);
+], SHEET);
 
 /* Four offers for the same people. Three of them go to those people next to each other. The fourth looks just as
    harmless to whoever made it, until another agent sees what can happen. */
@@ -60,7 +78,7 @@ const OFFERS = [
     `Looking is free. ${PRICE_TEXT}`, 'You don’t have to trust us first: the week is there, and you can cook from it.', 'Close the page. We don’t know who you are, so nobody writes to you.'], OFFER),
   made(THREE, little(2, 'Stop sending it, and tell the few who get it.', 'A few parents get a dinner their children don’t like.'), [
     'Every school day at three: one dinner for that evening, and what to buy on the way home. The whole week is there on Sunday, for who wants it.', 'Parents on the school square who ask each other at three what they are having.',
-    PRICE_TEXT, 'It comes at the moment you need it, and there is nothing to fill in.', STOP_TEXT], OFFER),
+    PRICE_TEXT, 'You have recipes enough. This is one dinner at the moment you need it, so there is nothing left to choose.', STOP_TEXT], OFFER),
   made(SEVEN, little(3, 'Take the cards back.', 'We printed a few cards that nobody wants.', 4), [
     'Seven dinners planned in five minutes, with one shopping list for the whole week.', 'Families who cook at home and are tired of deciding every evening.',
     PRICE_TEXT, 'You start from what your family already likes to eat, so nobody has to learn anything new.', `${STOP_TEXT} You keep your recipes.`], OFFER),
@@ -90,23 +108,27 @@ const CLEANERS = { name: 'Cleaners who start before six', who: 'Cleaners who tak
 /* What the agents learned from what people did, by what it was about. */
 const LEARNED = {
   [LOOK]: { ana: 'They ask themselves one question at three o’clock. The offer that answers that question does better than a whole week.', cas: 'Seeing a week first is what they said they wanted. When it was there, few of them took it. So go by what they do.' },
-  [STREET]: { ana: 'The order of the list did the work, and nobody had to learn anything. Look for more that is there already.', cas: 'Asking a neighbour takes more than it gives, because people like to choose their own fruit. Don’t look there again.' },
+  [STREET]: { ana: 'What the family cooked before did the work, and nobody had to learn anything. Look for more that is there already.', cas: 'Asking a neighbour takes more than it gives, because nobody knows which yoghurt you mean. Don’t look there again.' },
   'Guided week': { ana: 'A week that is there already does more than a price they see sooner. Make the next thing with less to fill in as well.', cas: 'Few people saw each of them, so luck can explain a part of how much better it did. It did do better twice.' },
 };
 const learnedFrom = t => Object.entries(LEARNED).find(([about]) => t.includes(about))?.[1] || {};
 
-/** What the stand-in answers in the example. It makes the reply in the talk about the plan sound as it does with Claude,
+/** What the stand-in answers in the example. It makes the replies in the talk about the plan sound as they do with Claude,
     and its agents have ideas of their own, so that there is something to try next to each other. */
 export function answers() {
-  const fake = fakeClaude({ steps: STEPS, pit: 'change', budget: 200, canLose: 500, tryHours: 8 });
+  const fake = fakeClaude({ steps: STEPS, pit: 'change', budget: 200, canLose: 500, tryHours: 8, belief: true });
   const said = input => (Array.isArray(input) ? input.map(x => x.content).join('\n\n') : String(input));
-  const more = (v, t) => {
+  /* turn: how often Claude spoke before in the talk about the plan. last: what the owner said last. */
+  const more = (v, t, { turn, last }) => {
     const me = (/^You are (\w+)/.exec(t) || [])[1], step = (/Task: make your own version of “([^”]+)”/.exec(t) || [])[1], safe = [ALLERGY, ...SAFE.map(x => x.title)].some(x => t.includes(x));
     if (v && v.lenses) return { ...v, lenses: Object.fromEntries(Object.entries(v.lenses).map(([id, x]) => [id, { ...x, finding: SEEN[id] || x.finding }])) };
-    if (v && v.ready && v.pve) return { ...v, reply: 'This is the plan I made of it. Marketing stays honest, at most 5 in 100 people want their money back, and ads cost at most €200 a day. Trying things out costs at most €500 in all, and 8 hours of your week. Is anything missing, or different from what you meant?' };
+    /* What it costs and how to check it come last, so until then there is no plan to agree on. */
+    if (v && v.ready && v.pve && turn === 1) return { ...v, ready: false, reply: MISSES, suggestions: ['I don’t know yet'], pve: { ...v.pve, requirements: [], preferences: [], belief: null } };
+    const none = v && v.ready && /^I don’t know yet/.test(last);
+    if (v && v.ready && v.pve) return { ...v, pve: { ...v.pve, ...(none ? { belief: null } : {}) }, reply: `This is the plan I made of it. ${none ? 'The team keeps looking for what others don’t see.' : 'It starts from what you see and others don’t: families are tired of choosing. That stays a guess until what people do shows it.'} Marketing stays honest, at most 5 in 100 people want their money back, and ads cost at most €200 a day. Trying things out costs at most €500 in all, and 8 hours of your week. Is anything missing, or different from what you meant?` };
     if (v && v.pve) return { ...v, reply: 'Who is it for, and how do people pay? And how much can you afford to lose in all, on finding out what works?' };
     if (v && v.beach && me === 'cas' && t.includes('Now find who comes next')) return { ...v, title: 'Who comes home at noon', beach: { ...v.beach, groups: [v.beach.groups[0], { ...v.beach.groups[0], ...CLEANERS }] } };
-    if (step === 'The leverage map') return { ...v, ...(me === 'cas' ? STREET_IDEA : LIST_IDEA) };
+    if (step === 'The leverage map') return { ...v, ...(me === 'cas' ? STREET_IDEA : { ...KNOWN_IDEA, sheet: { ...KNOWN_SHEET, belief: { ...(t.includes('{"plan": true, "test"') ? { plan: true } : BELIEF), test: SHOWS } } }) };
     if (step === 'The offer') return { ...v, ...(safe ? SAFE[me === 'cas' || me === 'dex' ? 1 : 0] : OFFERS[{ ana: 0, ben: 1, cas: 2, dex: 3 }[me] ?? 1]) };
     /* Ten people a day try it: far too few for a test that has to be sure, and enough to see what does much better. */
     if (v && v.variants && v.dailyTraffic) return { ...v, dailyTraffic: 10, stakes: little(me === 'ben' ? 3 : 2, 'Show everyone the app as it is.', 'A few people see a first week that isn’t for them.') };
@@ -117,7 +139,7 @@ export function answers() {
     return v;
   };
   /* Whoever starts from places where people are together finds the same gate as whoever starts from people they know. */
-  const ask = async input => more(await fake(said(input).startsWith('You are dex') ? said(input).replace('“Who is together”', '“Who you know already”') : input), said(input));
+  const ask = async input => more(await fake(said(input).startsWith('You are dex') ? said(input).replace('“Who is together”', '“Who you know already”') : input), said(input), Array.isArray(input) ? { turn: input.filter(x => x.role === 'assistant').length, last: input.at(-1).content } : { turn: 0, last: '' });
   ask.search = input => fake.search(input);
   ask.canSearch = async () => true;
   return ask;
@@ -191,11 +213,14 @@ function theyDid(h) {
   h.made.needs(OWNER, id, 0, 'gain-2', { known: 'wrong', said: 'They like it when somebody asks.' });
   h.made.asked(OWNER, id, { 0: { asked: 10, yes: 5, note: 'They want to see one week before they pay.' }, 1: { asked: 10, yes: 3, note: 'I had to ask at the desk first.' }, 2: { asked: 10, yes: 1 } });
 }
-/* The owner tried both ideas once. The walk through the shop got shorter by more than was agreed, and the trips didn't. */
+/* The owner tried both ideas once. Choosing took less time by more than was agreed, and the trips stayed too many. */
 const TRIED = {
-  'The list in the order of the shop': { before: 40, after: 30, minutes: 55, saw: 'I walked past the milk once instead of three times.' },
-  [STREET]: { before: 3, after: 2, minutes: 20, saw: 'My neighbour likes to choose their own fruit.' },
+  [KNOWN]: { before: 25, after: 4, minutes: 35, saw: 'Nobody asked for something new. They asked when we eat.' },
+  [STREET]: { before: 3, after: 2, minutes: 20, saw: 'I brought my neighbour the wrong yoghurt.' },
 };
+/* So the owner was right about what most people get wrong, at home. Whether most people really think that, the owner asked
+   five of them. One already saw it the same way. */
+const ASKED = 'I asked five parents at school what a dinner app needs most. Four of them said more recipes.', SEES_IT_TOO = 'I thought I was the only one who is done with choosing';
 /* And showed the offers to other parents on that square, a few of them each: the best two again, to others. */
 const SHOWN = [
   { [LOOK]: { shown: 6, did: 2, hours: 1 }, [THREE]: { shown: 6, did: 4, hours: 2, saw: 'Two of them asked if it can go to whoever passes the shop.' }, [SEVEN]: { shown: 5, did: 1, cost: 4, hours: 2, saw: 'One of them gave the card back.' } },
@@ -247,12 +272,14 @@ async function live(x, until, people, each = () => {}) {
    how many days the story has taken, and left how many there are until today, where it ends. */
 const STORY = {
   asked: async ({ h, ask }) => { startBusiness(h, IDEA); await interviewTurn(h, ask, ''); },
-  planned: async ({ h, ask }) => { await interviewTurn(h, ask, ANSWER); },
+  misses: async ({ h, ask }) => { await interviewTurn(h, ask, ANSWER); },
+  planned: async ({ h, ask }) => { await interviewTurn(h, ask, WRONG); },
   agreed: async ({ h }) => { agree(h); h.workflow.set(OWNER, 'apart', { of: { kind: BOXES.kind, text: BOXES.text, site: BOXES.site, look: true } }); },
   taken: async ({ h, ask }) => { await run(h, ask); },
   /* Little can be lost with these ideas, so nobody has to say yes to them first: the owner tries them. */
   trying: async ({ h, ask, wait }) => { wait(1); yes(h, 'made'); await run(h, ask); },
-  model: async ({ h, ask, wait }) => { wait(2); came(h, TRIED); await run(h, ask); },
+  seen: async ({ h, wait }) => { wait(2); came(h, TRIED); h.edge.found(OWNER, 'others', { is: 'yes', source: ASKED }); h.edge.heard(OWNER, SEES_IT_TOO); },
+  model: async ({ h, ask }) => { await run(h, ask); },
   groups: async ({ h, ask, wait }) => { wait(1); yes(h, 'made'); await run(h, ask); },
   asking: async ({ h, wait }) => { wait(0.2); yes(h, 'made'); },
   side: async ({ h, ask, wait }) => { wait(3); theyDid(h); await run(h, ask); },

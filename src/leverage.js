@@ -17,9 +17,12 @@
    the owner can tell, so only the owner fills that in.
 
    The map is a place to look, not a list to choose from: the best change is one somebody can't stop
-   thinking about, for people who need it. */
+   thinking about, for people who need it. And it is one that others leave alone, because they think something
+   about the problem that isn't so. So an idea also says what that is, or that there is nothing like it, and its
+   first test shows who is right (edge.js). */
 import { need, clean, list, money, dayOf } from './util.js';
 import { KNOWN } from './pve.js';
+import { ASK, METHOD, beliefLines, checkBelief } from './edge.js';
 
 /** The step of the workflow that works from the map. */
 export const LEVERAGE = 'leverage';
@@ -146,6 +149,8 @@ export const PAID = [
 export const EXAMPLE = {
   title: 'Fewer moves for the same crane',
   text: 'In a warehouse, someone moves steel coils of 30 tonnes with a crane. A better order to store them in takes away 20% of the crane’s moves. That is room for more work without another crane, another worker or more fuel, and it can be paid from a share of the savings that were checked.',
+  /* Why nobody had made it yet: what everybody thought, and what was so (edge.js). */
+  why: 'Why had nobody made that change?', most: 'More work needs another crane', instead: 'The coils are stored in the wrong order',
   /* The same change as opportunity cost: what the freed hours are worth, and when they are worth nothing. */
   ask: 'What is that worth?',
   value: 'Not what the crane costs: that is paid for already. It is worth the best other thing the crane can do with the hours it gets back. Say that is 6 hours a week, and an hour of moving orders is worth €45.',
@@ -220,13 +225,25 @@ export function checkSaves(raw, { owner = false } = {}) {
   return { what, use, amount, every, worth, known, source };
 }
 
+/** What an idea says about the problem that others don't see, checked. plan: what the plan says about that. An idea that
+    rests on the same says { plan: true, test }, with what its own test shows. undefined: nobody asked, on a sheet from before
+    there was such a question, or the owner's. null: there is nothing others don't see, and then anybody can do the same. */
+function seen(raw, plan, owner) {
+  if (raw === undefined && owner) return undefined;
+  need(raw !== undefined, 'Say in belief what most people think about this problem that isn’t so, and why this change is there for the taking because of it: belief: { most, instead, saw, who, test }. Take { plan: true, test } when it is what the plan says already, and null when you see nothing that others don’t.');
+  const same = raw === 'plan' || (raw && raw.plan === true);
+  need(!same || plan, 'The plan doesn’t say yet what others don’t see, so write it out: belief: { most, instead, saw, who, test }.');
+  return same ? checkBelief({ ...plan, ...(clean(raw.test) ? { test: raw.test } : {}) }, { owner: true }) : checkBelief(raw, { owner });
+}
+
 /** The test sheet of an idea, checked: which way, what already does the work, what changes, how long the
     first test takes, what is measured and when the idea is dropped, and apart from the test, what it may
     cost later and the opportunity cost it saves. parts is the text beside it. An agent's first test names
     no amount of money at all: that is a rule anyone can check, in every language. An agent always says what
-    the idea saves; the owner may leave it open. */
-export function checkSheet(raw, parts = [], { owner = false } = {}) {
-  need(raw && typeof raw === 'object' && !Array.isArray(raw), 'An idea from the leverage map comes with its test sheet: { way, uses, before, after, minutes, measure, saves, costs }.');
+    the idea saves, and what others don't see; the owner may leave both open. plan: what the plan says that
+    others don't see. */
+export function checkSheet(raw, parts = [], { owner = false, plan = null } = {}) {
+  need(raw && typeof raw === 'object' && !Array.isArray(raw), 'An idea from the leverage map comes with its test sheet: { way, uses, before, after, minutes, measure, saves, belief, costs }.');
   const way = clean(raw.way, 20).toLowerCase();
   need(way in WAYS, `way is one of: ${Object.keys(WAYS).join(', ')}.`);
   const uses = [...new Set(list(raw.uses).map(x => { const k = clean(x, 60).toLowerCase(); return (SOURCES.find(s => s.id === k || s.name.toLowerCase() === k) || { id: k }).id; }).filter(Boolean))];
@@ -257,7 +274,8 @@ export function checkSheet(raw, parts = [], { owner = false } = {}) {
     const paid = amountsIn((parts.find(p => p.name === TEST_PART) || {}).text || '');
     need(!paid.length, `The first test costs nothing, so it names no money, and yours says “${paid[0]}”. Think of a test that needs none. What it may cost later goes in costs; what someone would pay goes in “${PARTS[6]}”.`);
   }
-  return { way, uses, before, after, minutes, measure, costs, ...(saves ? { saves } : {}) };
+  const belief = seen(raw.belief, plan, owner);
+  return { way, uses, before, after, minutes, measure, costs, ...(saves ? { saves } : {}), ...(belief === undefined ? {} : { belief }) };
 }
 
 /** What is known now about the opportunity cost an idea saves: what the owner found out, or else what is on
@@ -323,6 +341,7 @@ export function sheetLines({ sheet, trial, found }, currency, { you = false } = 
   const { way, uses, before, after, minutes, measure, costs } = sheet;
   return [
     ['The change', `${before} → ${after}`],
+    ...(sheet.belief ? beliefLines(sheet.belief, { you }) : sheet.belief === null ? [['What others don’t see', 'Nothing, so everybody can make this change']] : []),
     ['How', `${WAYS[way].name}: ${low(WAYS[way].line)}`],
     ['Runs on', uses.map(id => sourceOf(id).name).join(', ')],
     [savesTitle(trial), savesText(savesOf({ sheet, found }), currency, { you })],
@@ -350,6 +369,7 @@ export function mapText() {
       ...CHANGES.filter(c => c.way === id).map(c => `  - ${change(c)}`),
       `  In other lines of work: ${PROCESSES.filter(p => p.way === id).map(p => `${p.name}, ${low(p.before)} → ${low(p.after)}: ${p.ask}`).join(' ')}`,
     ].join('\n')),
+    `Which change is still there to make? ${ASK} ${METHOD.join(' ')}`,
     `What still costs something: ${PAID.map(p => `${low(p.what)}: ${low(p.costs)}`).join('; ')}.`,
     `What a change is worth is the opportunity cost it saves: ${low(VALUE.what)} ${VALUE.rules.map(r => r.join(' ')).join(' ')}`,
     `An example: ${EXAMPLE.text} ${EXAMPLE.ask} ${EXAMPLE.value} ${EXAMPLE.cases.map(c => `${c.when}: ${low(c.what)} That saves ${c.worth ? `€${c.worth} a week` : 'nothing'}.`).join(' ')}`,

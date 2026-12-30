@@ -426,7 +426,7 @@ test('an idea from the leverage map reads as what it is worth, what to try, what
   assert.match(p.test, /^Shop twice with the same ten things/);
   const met = () => meetingView(h, h.meeting.all()[0].id);
   assert.deepEqual([met().title, met().label], ['What to try first, at no cost', 'Decided']);
-  assert.match(met().proposals[0].text, /^A list in any order → One walk through the shop\. What people get back: 15 minutes in the shop a week\. Shop twice/);
+  assert.match(met().proposals[0].text, /^A list in any order → One walk through the shop\. Most people think “[^”]+”, and this idea says “[^”]+”\. What people get back: 15 minutes in the shop a week\. Shop twice/);
   readable(h, 'an idea to read');
 
   h.made.use(OWNER, 'made-1');
@@ -439,7 +439,7 @@ test('an idea from the leverage map reads as what it is worth, what to try, what
   /* It doesn't hold: what was measured is said, and the team looks for another. */
   h.made.tried(OWNER, 'made-1', { before: 40, after: 39, minutes: 100, note: 'I waited at the till.' });
   now.add(1000);
-  assert.deepEqual(story(h, { limit: 1 }).map(e => [e.text, e.detail]), [['You tried “The list in the order of the shop”, and it doesn’t hold', 'From 40 to 39: 2.5% less. It doesn’t hold, because it had to go down by at least 15%.']]);
+  assert.deepEqual(story(h, { limit: 1 }).map(e => [e.text, e.detail]), [['You tried “The list in the order of the shop”, and it doesn’t hold', 'From 40 to 39: 2.5% less. It doesn’t hold, because it had to go down by at least 15%. So most people were right: “Shopping takes long because the shop is big and busy”.']]);
   assert.deepEqual([madeView(h, 'made-1').label, madeView(h, 'made-1').sheet.trial.time, madeView(h, 'made-1').sheet.trial.note], ['Tried, and dropped', 'It took you 1.5 hours.', 'I waited at the till.']);
   assert.equal(madeView(h, 'made-1').sheet.saves.title, 'Opportunity cost it would have saved', 'nobody gets anything back from an idea that was dropped');
   assert.deepEqual([line(h)[1], met().outcome], ['> Ready to go on: What to try first, at no cost', 'The forecast didn’t come true.']);

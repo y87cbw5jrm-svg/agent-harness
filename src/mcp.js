@@ -15,6 +15,7 @@ import { APART, APART_MUSTS, HOLDS, KINDS as TAKES, LOOK_FOR, MAX_BEARS, MAX_FAC
 import { ASK, BEACH_SIDES, GROUPS, MARKS, MAX_NEXT, MAX_SIZE, SIGNS, aimText, beachMethod, isWon, needsText, progressOf, saysOf, triedText } from './beachhead.js';
 import { MAX_EACH, NEED } from './needs.js';
 import { DANGERS, SHARE as TENTH, SOON, WHOSE } from './stakes.js';
+import { METHOD as NEW } from './edge.js';
 import { SECTIONS, WISHES, FIELDS, IMPORTANCE, KNOWN } from './pve.js';
 import { ADVICE_ON, MAX_CHANGES } from './pitstop.js';
 import { toMarkdown } from './document-files.js';
@@ -31,8 +32,8 @@ How to work:
    (the workflow tool), and the team takes them in that order.
    - A step that makes something, like an offer or a page: read what earlier steps made (made_get), then draft your
      own version (make_draft), every part, ready to use.
-   - The leverage map: read leverage_map, and draft an idea that runs on what is there already, with a free first
-     test and the opportunity cost it saves (make_draft).
+   - The leverage map: read leverage_map and draft an idea that uses what is there already: what others get
+     wrong, what it saves people and a free first test (make_draft).
    - Understand before acting: read understand_guide, then draft an analysis with competing explanations that each
      predict something the others don't (understand_save).
    - Test with real people: draft the test of the first explanation in the analysis's test order; without an
@@ -97,8 +98,17 @@ const changeParts = {
   id: z.string().optional().describe('The item id, for update and remove, like R2'),
   item: item.optional().describe('For update, only the fields that change'),
   field: z.enum(FIELDS).optional(),
-  value: z.any().optional(),
+  value: z.any().optional().describe('For set. What others don’t see (belief) is { most, instead, saw, who, test }, or null to take it out'),
 };
+/* What others don't see about the problem: why a change is still there to make. */
+const belief = z.object({
+  plan: z.boolean().optional().describe('true when it is what the PvE says already. Then only test is needed'),
+  most: z.string().optional().describe('What most people think about this problem, in one short sentence, the way they would say it'),
+  instead: z.string().optional().describe('How it really is, in one short sentence'),
+  saw: z.string().optional().describe('What you saw that doesn’t fit what most people think. Without that it is only disagreeing'),
+  who: z.string().optional().describe('The people who feel it already, if you know any'),
+  test: z.string().describe('What people do in your test when it is so, and what you see when most people are right'),
+}).nullable();
 /* Where an amount comes from: in the owner's own business, or in one that was taken apart. */
 const OURS = 'the PvE, the owner’s own numbers, or a public source by its name', FOUND = 'the number of a fact, like "3", or else a public source by its name';
 /* What people get back from a change: the opportunity cost it saves them. */
@@ -121,6 +131,7 @@ const sheet = z.object({
     better: z.enum(['more', 'less']), least: z.number().positive().describe('The smallest change that counts. Anything less means dropping the idea'),
     percent: z.boolean().optional().describe('true when least is a percentage'),
   }),
+  belief: belief.describe(`What most people think about this problem that isn’t so, because that is why the change is still there to make. null when you see nothing that others don’t. ${NEW[1]} ${NEW[3]}`),
   saves: saved(OURS).describe('The opportunity cost it saves: what the change is worth to the people who need it. From you it is a guess, until the owner fills in what they say'),
   costs: z.array(z.object({ what: z.string(), amount: z.number().min(0).nullable().optional().describe('null while nobody knows it'), every: z.enum(Object.keys(EVERY)).optional() })).optional()
     .describe('What it may cost later, only if the test shows it helps. The owner sees these apart from the test'),
@@ -340,7 +351,7 @@ export function createServer(h, agentId) {
     'The steps the owner plugged the team’s work together from, in order: where each is (done, now, with real people, waiting for the owner, running, later, or beside the others), what it makes and the parts that has, how often, who decides on what it makes, what the owner says about it, and what comes next. Only the owner changes them.',
     {}, () => h.workflow.view(), read);
   tool('leverage_map', 'The leverage map',
-    'Where to look for a change worth making that costs almost nothing: three ways to use what is there already (redirect, coordinate, inform), the sources of free leverage, changes to get good at with what each gives people back and a first test for each, how to count the opportunity cost a change saves, where else the same change helps, and what still costs something. Read it before you draft the leverage step: start from the change you are most curious about, and find who needs it.', {}, () => mapText(), read);
+    'Where to look for a change worth making that costs almost nothing: three ways to use what is there already (redirect, coordinate, inform), the sources of free leverage, what to ask so that you find a change others leave alone, changes to get good at with what each gives people back and a first test for each, how to count the opportunity cost a change saves, where else the same change helps, and what still costs something. Read it before you draft the leverage step: start from the change you are most curious about, and find who needs it.', {}, () => mapText(), read);
   tool('business_model', 'The business model',
     'How to make a business model: the nine parts, which have to fit each other; where you start in this meeting, because models from the same place look alike; the ways to earn, each with what to watch; questions that get you away from how everyone does it; and what to ask of a model before anything is built on it. Then the model the team works from now, with its sums and what is still a guess, and what the owner found out about earlier ones. Read it before you draft the business model step, and whenever a choice depends on how the business earns money.', {}, () => modelNow(h, me), read);
   tool('take_apart', 'Take a business apart',
@@ -348,7 +359,7 @@ export function createServer(h, agentId) {
   tool('beachhead', 'The lowest hanging fruit',
     'How to find the minimum viable segment that this business can capture first, now and with what is there already: the smallest group of people who all need the same thing. What makes a group hang low, how to look at what they need with their eyes, where to look, what to ask of a group, and how it is decided: the owner asks a few people of every group, and what they do counts, not what anybody thinks. Then where you start in this meeting, because groups from the same place look alike; whom the team captures now, what they need and how anybody knows that, what happens there already and what comes first; and what people did in every group that was asked. Read it before you draft the step that finds the lowest hanging fruit, and whenever you make something for customers: it is for that group alone until the group is captured completely.', {}, () => beachheadNow(h, me), read);
   tool('make_draft', 'Draft what a step makes',
-    'Draft your version of what a step of the workflow asks for: every part of it, in full and ready to use. Your draft is sealed in the team’s meeting on that step, where every agent drafts its own; the team picks one and forecasts whether the owner would use it as it is. The team works from its pick at once, or after the owner’s yes when the step waits for it. When the owner said what they can miss, a draft for something customers see, and an idea with a test sheet, says what can be lost with it (stakes): the drafts with little to lose go to real people side by side, and what they do decides instead of the team. If the owner sends it back, the step is due again, with what the owner wants different. The leverage step also takes a sheet. It says what opportunity cost the idea saves, because that is the value it creates: what people get back, and the best other thing they would do with it. The owner tries its test once, for free, and what is measured decides whether the team builds on the idea. There the forecast is the chance that the test shows it helps. The business model step also takes a model: its sums, and what has to be true for it to work. The step that takes a business apart also takes apart: what is left of it when everything loose is gone, with the page of everything you found, because what has no page counts as a guess. The step that finds the lowest hanging fruit also takes beach: the groups, and the one first step that counts in all of them. There the forecast is the chance that the group you put first hangs lowest. A pit stop also takes your advice and, with the advice change, the changes to the business PvE: start from pve_check. There the forecast is the chance that the owner follows the advice.',
+    'Draft your version of what a step of the workflow asks for: every part of it, in full and ready to use. Your draft is sealed in the team’s meeting on that step, where every agent drafts its own; the team picks one and forecasts whether the owner would use it as it is. The team works from its pick at once, or after the owner’s yes when the step waits for it. When the owner said what they can miss, a draft for something customers see, and an idea with a test sheet, says what can be lost with it (stakes): the drafts with little to lose go to real people side by side, and what they do decides instead of the team. If the owner sends it back, the step is due again, with what the owner wants different. The leverage step also takes a sheet. It says what opportunity cost the idea saves, because that is the value it creates: what people get back, and the best other thing they would do with it. And it says in belief what most people think about the problem that isn’t so, because that is why the change is still there to make. The owner tries its test once, for free, and what is measured decides whether the team builds on the idea, and who is right. There the forecast is the chance that the test shows it helps. The business model step also takes a model: its sums, and what has to be true for it to work. The step that takes a business apart also takes apart: what is left of it when everything loose is gone, with the page of everything you found, because what has no page counts as a guess. The step that finds the lowest hanging fruit also takes beach: the groups, and the one first step that counts in all of them. There the forecast is the chance that the group you put first hangs lowest. A pit stop also takes your advice and, with the advice change, the changes to the business PvE: start from pve_check. There the forecast is the chance that the owner follows the advice.',
     {
       step: z.string().describe('The step, like offer, funnel or own-1: see workflow'),
       title: z.string().describe('What this version is, in a few words'),
@@ -547,6 +558,7 @@ export function createServer(h, agentId) {
       wait: z.number().int().optional().describe('Days before it is clear what someone does: 14 when people pay after a 14-day free trial, 0 (the default) when they decide at once. Each person counts only once those days are over, and the test runs that much longer'),
       guardrails: z.array(metricText).optional().describe('Extra guardrails, as rates'),
       analysis: z.string().optional(), explanation: z.string().optional(),
+      belief: z.boolean().optional().describe('true when the new versions follow from what this business believes and most people don’t (edge in status), next to what runs now or what follows from what most people think. Then the test shows who is right'),
       stakes: stakes.optional(),
       tasks: z.array(z.object({ title: z.string(), plan: z.string().optional(), serves: z.array(ref).min(1) })).max(6).optional()
         .describe('The real-world work the test needs, such as building version B. They become the team’s tasks.'),

@@ -18,7 +18,8 @@
    real people. After it the owner plugs in two more, like building blocks: a marketing and sales funnel,
    and a step of the owner's own that waits for a yes. Then comes the leverage map: an idea that runs on
    what is there already, with a first test that costs nothing. The owner tries it once, and what was
-   measured decides: the first idea is dropped, the second holds. Last comes the pit stop: the harness
+   measured decides: the first idea is dropped, the second holds. Every idea says what most people think that
+   isn't so, and the same tests show who is right: once most people were, and once ben was. Last comes the pit stop: the harness
    holds the PvE against the numbers, the team advises to change it, and the owner decides.
    The team has one agent for every €50 of the daily budget: a fourth agent, dex, waits for a seat all
    season, and joins when the owner raises the budget at the end.
@@ -33,7 +34,8 @@ import { asFile } from '../src/document-folder.js';
 import { formatMetric } from '../src/pve.js';
 import { checkLaunch } from '../src/rules.js';
 import { VALUE, judge, costText, low } from '../src/leverage.js';
-import { seeded, money, plural, and } from '../src/util.js';
+import { ASK, CORNERS, knownText } from '../src/edge.js';
+import { seeded, money, plural, and, sentence } from '../src/util.js';
 import { normCdf, normInv, median } from '../src/stats.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -774,7 +776,11 @@ export async function runDemo({ out = 'harness-demo', quiet = false, seed = 10, 
     ], ['business:P1']),
     sheet: { way: 'inform', uses: ['knowledge', 'time'], before: 'A list in any order', after: 'One walk through the shop', minutes: 90,
       measure: { what: 'minutes in the shop for the same ten things', better: 'less', least: 15, percent: true },
-      saves: { what: 'minutes in the shop', use: 'Eat with the children', amount: null, every: 'week', worth: null, source: '' }, costs: [{ what: 'A map of every shop', amount: null, every: 'once' }] },
+      saves: { what: 'minutes in the shop', use: 'Eat with the children', amount: null, every: 'week', worth: null, source: '' }, costs: [{ what: 'A map of every shop', amount: null, every: 'once' }],
+      belief: {
+        most: 'Shopping takes long because the shop is busy', instead: 'People walk back and forth, because their list isn’t in the order of the shop',
+        saw: 'Most lists in the planner have the order people thought of things in.', test: 'The same ten things take much less time in the order of the shop. When most people are right, it takes about as long as before.',
+      } },
   });
   const trip = test => ({
     ...make('leverage', 'One trip for two households', [
@@ -788,7 +794,12 @@ export async function runDemo({ out = 'harness-demo', quiet = false, seed = 10, 
     ], ['business:P1', 'business:P2']),
     sheet: { way: 'coordinate', uses: ['interest', 'network'], before: 'Two trips', after: 'One trip for two', minutes: 90,
       measure: { what: 'minutes of shopping for each household in a week', better: 'less', least: 30, percent: true },
-      saves: { what: 'minutes of shopping', use: 'Eat with the children', amount: 20, every: 'week', worth: null, source: 'one trip takes 41 minutes, and each household goes every other week' }, costs: [{ what: 'A list two households can share', amount: null, every: 'once' }, { what: 'Bags to carry two lists of groceries', amount: 15, every: 'once' }] },
+      saves: { what: 'minutes of shopping', use: 'Eat with the children', amount: 20, every: 'week', worth: null, source: 'one trip takes 41 minutes, and each household goes every other week' }, costs: [{ what: 'A list two households can share', amount: null, every: 'once' }, { what: 'Bags to carry two lists of groceries', amount: 15, every: 'once' }],
+      belief: {
+        most: 'Everybody has to do their own shopping', instead: 'Neighbours would gladly take turns, and nobody dares to ask',
+        saw: 'Three families share one account with a neighbour, though nothing in the planner asks them to.', who: 'parents who shop for a neighbour already',
+        test: 'Each household spends much less time on it. When most people are right, a second list costs as much as a second trip.',
+      } },
   });
   try { h.made.save('ben', 'leverage', trip('Put €20 of search ads on it, and count who signs up.')); } catch (e) { refused = e.message; }
   say(`   ben's first idea is refused before anyone sees it. ${refused}`);
@@ -803,8 +814,11 @@ export async function runDemo({ out = 'harness-demo', quiet = false, seed = 10, 
   h.made.save('ben', 'leverage', trip('Ask one neighbour. Go once for both households, and time it.'));
   const firstIdea = hold('make', 'leverage', { votes: { cas: 'ana' }, p1: (a, by) => (by === 'ana' ? { ana: 0.6, ben: 0.75, cas: 0.5 } : { ana: 0.45, ben: 0.8, cas: 0.45 })[a], why: whyTry });
   say(`   Then ben asks a neighbour instead, and ana drafts “${list().title}”. The team gives ana's ${pct(answer(firstIdea).round2)} and ben's ${pct(firstIdea.answer[firstIdea.agenda.find(i => i.id !== firstIdea.decision.item).id].round2)} that the owner's test shows it helps.`);
+  say(`   Every idea also answers a question: “${ASK}” When everybody sees it right, somebody else has probably made that change already.`);
+  for (const [who, { sheet: { belief: b } }] of [['ana', list()], ['ben', trip('')]]) say(`   Most people think “${b.most}”, and ${who} says: “${b.instead}”.`);
   const dropped = tryOnce(firstIdea, { before: 41, after: 38, minutes: 79, note: 'The queue took the longest, not the walk.' });
   say(`   So ${dropped.id} is ${dropped.trial.held ? 'in use' : 'dropped, and the step is due again'}. The owner wrote what else there was to see: “${dropped.trial.note}”`);
+  say(`   And what ana believed? ${knownText(h.edge.of(dropped.sheet.belief))} Finding out cost ${dropped.trial.minutes} minutes, and nothing is built on it.`);
   h.made.save('ben', 'leverage', trip('Ask one neighbour. Go once for both households, and time it.'));
   const secondIdea = hold('make', 'leverage', { p1: fixed({ ana: 0.6, ben: 0.85, cas: 0.5 }), why: whyTry });
   say(`   Neighbours who take turns stand in it half as often, so ben drafts “${secondIdea.drafts[0].draft.title}” again. The team gives it ${pct(answer(secondIdea).round2)}.`);
@@ -813,6 +827,11 @@ export async function runDemo({ out = 'harness-demo', quiet = false, seed = 10, 
   say(`   What is it worth? Not what the bag or the shop costs, but the opportunity cost it saves. The team's guess: ${low(h.made.saves(held))}.`);
   const told = h.made.worth(OWNER, held.id, { known: 'heard', source: 'Both households, after the trip', amount: 17, worth: 5 });
   say(`   So the owner asks them: “${VALUE.ask}” ${VALUE.name}: ${low(h.made.saves(told, { you: true }))}. A price of €6 a month leaves them clearly better off.`);
+  say(`   And what ben believes? ${knownText(h.edge.now())}`);
+  h.edge.found(OWNER, 'others', { is: 'yes', source: 'Five parents at the school gate. Four of them would never ask a neighbour.' });
+  const edge = h.edge.heard(OWNER, 'I thought I was the only one who would like that.');
+  say(`   So the owner asks people what they think, and doesn't tell them first. ${sentence(edge.others.text)} ${CORNERS[edge.corner].name}: ${low(CORNERS[edge.corner].text)}`);
+  say(`   Everything the team makes starts from that now, and speaks first to the people who felt it already. One of them: “${edge.said[0].text}”`);
   const trials = [firstIdea, secondIdea].map(v => h.meeting.view(OWNER, v.id));
   say(`   What the owner measured scores the team's forecasts too (${trials.map(v => `${pct(answer(v).round2)}: ${v.outcome}`).join('; ')}).`);
 
@@ -823,7 +842,7 @@ export async function runDemo({ out = 'harness-demo', quiet = false, seed = 10, 
   const facts = h.pitstop.overview(), fact = id => facts.innovation.find(l => l.startsWith(`business:${id} `));
   say(`   The harness works out the facts, from the owner's sources. ${facts.project[0]}`);
   for (const id of ['R1', 'R2', 'P1']) say(`   ${fact(id)}`);
-  say(`   ${facts.innovation.find(l => l.includes(VALUE.name))}`);
+  for (const about of [VALUE.name, 'Most people think']) say(`   ${facts.innovation.find(l => l.includes(about))}`);
   say(`   Where the PvE says too little: ${facts.thin.join(' ')}`);
   const refunds = h.pitstop.numbers().find(r => r.ref === 'business:R1').value;
   h.made.save('ana', 'pitstop', {
@@ -887,6 +906,7 @@ export async function runDemo({ out = 'harness-demo', quiet = false, seed = 10, 
     workflow: h.workflow.get().steps.map(s => s.id),
     made: h.store.all('made').map(x => `${x.id} ${x.step} ${x.status}`),
     saves: { guess: held.sheet.saves, found: told.found },
+    beliefs: h.edge.all().map(b => `${b.instead}: ${b.corner}`),
     pit: { advice: pit.review.advice, decided: decision.what, changes: decision.changes.map(i => i + 1), thin: facts.thin.length, thinAfter: h.pitstop.overview().thin.length },
     meetings,
     documents: Object.fromEntries(sorts.map(k => [k, ofKind(k).length])),

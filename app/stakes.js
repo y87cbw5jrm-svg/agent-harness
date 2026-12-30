@@ -9,6 +9,7 @@ import { howTo, wonBy } from '../src/tries.js';
 import { low } from '../src/leverage.js';
 import { appState, copyOf } from './agents.js';
 import { icon } from './art.js';
+import { ideaBelief } from './edge.js';
 import { area, askForm, button, fold, html, line, list, pill, raw, row } from './html.js';
 import { change, costsNothing } from './map.js';
 import { bare, cap, nameOf as countName, sheetParts, sheetView, stakesView, start, todoView, unitsOf } from './words.js';
@@ -130,7 +131,7 @@ const nowBox = (h, ui, t) => html`<section class="version" aria-label="What you 
 /* An idea from the leverage map: the owner tries it once and measures one thing. */
 function ideaBox(h, ui, t, id) {
   const v = h.tries.version(t, id), s = sheetView({ ...v.draft, status: 'trying' }, h.policy().currency), p = sheetParts(v.draft), x = (t.go.did || {})[id] || {}, f = k => saves(`${t.id}-${id}-${k}`), had = k => (x[k] == null ? '' : String(x[k]));
-  return html`<section class="version wide" aria-label="${bare(v.draft.title)}">${role(v, h, t)}<h4>${v.draft.title}</h4>${change(s)}<p>${p.test}</p>${costsNothing(s)}
+  return html`<section class="version wide" aria-label="${bare(v.draft.title)}">${role(v, h, t)}<h4>${v.draft.title}</h4>${change(s)}${ideaBelief(s.belief, { short: true })}<p>${p.test}</p>${costsNothing(s)}
     ${fold(ui, `read-${t.id}-${id}`, 'Whose permission it needs, and what can be lost', html`<p>${p.ask}</p>${costsMost(h, v)}`)}
     <h4>${s.measure}</h4><p>${s.rule}</p><div class="duo">${box(f('before'), 'Before the change', had('before'), 'decimal')}${box(f('after'), 'After the change', had('after'), 'decimal')}${box(f('minutes'), 'Minutes it took', had('minutes'))}</div>
     ${area(f('saw'), 'What did you notice? You can leave this empty.', x.saw || '', { rows: 2 })}</section>`;

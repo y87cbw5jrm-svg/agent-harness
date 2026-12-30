@@ -19,7 +19,7 @@ test('the talk works from the problem and what customers want to what must hold,
   const { h, ask } = await working();
   const [first] = ask.inputs[0];
   const says = first.content || first;
-  assert.match(says, /1\. The problem: [\s\S]*2\. The customers: [\s\S]*3\. What must hold: [\s\S]*4\. What to improve first[\s\S]*5\. The details, last/);
+  assert.match(says, /1\. The problem: [\s\S]*2\. What others don't see, right after the problem[\s\S]*3\. The customers: [\s\S]*4\. What must hold: [\s\S]*5\. What to improve first[\s\S]*6\. The details, last/);
   assert.match(says, /The owner isn't the customer/);
   assert.match(says, /never write down a guess as something customers said/);
   const p = root(h);

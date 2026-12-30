@@ -86,6 +86,7 @@ export const REBUILD = [
   'What does it do only because it is big, old or well known?',
   'What if the people who use it did a part of it themselves, and liked that?',
   'What would it look like if somebody started it today, without any money?',
+  'What did it see in the beginning that most people thought was wrong? And now that everybody sees that, what do they get wrong today?',
 ];
 
 export const MAX_FACTS = 14;

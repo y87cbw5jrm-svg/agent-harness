@@ -36,7 +36,8 @@ test('the map is whole: every change has a way, real sources and a first test th
   for (const x of [...SOURCES, ...CHANGES, ...PROCESSES]) assert.ok(text.includes(x.name), x.name);
   for (const c of CHANGES) assert.ok(text.includes(`Gives back: ${low(c.gives)}; the best other use: ${low(c.use)}.`), c.id);
   for (const [rule, why] of VALUE.rules) assert.ok(text.includes(`${rule} ${why}`), rule);
-  assert.ok(text.length < 9500, String(text.length));
+  assert.match(text, /Which change is still there to make\? What do most people think about this problem that you believe is wrong\? Start from what everybody agrees on/);
+  assert.ok(text.length < 10500, String(text.length));
 });
 
 test('the crane is worth what it can do with the hours it gets back, and nothing while no work waits for it', () => {

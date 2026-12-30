@@ -8,6 +8,7 @@ import { parseMetric, thinSpots, asks, wishesOf } from '../src/pve.js';
 import { parseKit } from '../src/ui.js';
 import { speaker, common, cap, localDay, noon, addDays } from '../src/plain.js';
 import { ENDED } from '../src/experiments.js';
+import { beliefLines, byHand, knownText } from '../src/edge.js';
 import { LEVERAGE, WAYS, PARTS, sourceOf, costText, judge, laterText, low as lowered, ruleText, backText, eachText, savesOf, savesTitle, unknownText, worthText } from '../src/leverage.js';
 import { PIT_STOP } from '../src/pitstop.js';
 import { MODEL, STARTS, modelText, standing } from '../src/model.js';
@@ -99,7 +100,7 @@ export function planView(h) {
   const d = looseDoc(raw);
   const item = section => x => ({ ref: `business:${x.id}`, text: x.text, check: x.check, measure: metricText(h, x.metric, section), kit: x.ui ? kitText(x.ui) : '', asked: askedBy(x.from, d.wishes) });
   return {
-    title: d.title, version: app.agreedAt ? root.version : null, agreedAt: app.agreedAt, problem: d.problem,
+    title: d.title, version: app.agreedAt ? root.version : null, agreedAt: app.agreedAt, problem: d.problem, belief: beliefView(h, d.belief),
     wishes: d.wishes.map(w => ({ id: w.id, text: w.text, who: w.who, matters: MATTERS[w.importance], known: w.known, label: KNOWN_BY[w.known][0], tone: KNOWN_BY[w.known][1], source: w.source })),
     offer: [['What you offer', d.deliver.deliverable], ['Who it is for', d.deliver.audience], ['What it does for them', d.deliver.outcome]].filter(x => x[1]),
     must: d.requirements.map(item('requirements')), limits: d.constraints.map(item('constraints')), better: d.preferences.map(item('preferences')),
@@ -185,6 +186,7 @@ export function planCopy(h) {
   return [
     `# ${p.title}`, ...p.offer.map(([k, v]) => `${k}: ${v}`),
     ...(p.problem ? ['', '## The problem it solves', p.problem] : []),
+    ...(p.belief ? ['', '## What others don’t see', ...beliefLines(p.belief, { you: true, found: true }).map(([k, text]) => `- ${k}: ${text}`), `- So far: ${lowered(knownText(p.belief, { you: true }))}`] : []),
     ...(p.wishes.length ? ['', '## What customers want', ...p.wishes.map(w => `- ${w.text}${w.who ? ` (${w.who})` : ''}\n  ${[w.matters, `${w.label}${w.source ? `: ${w.source}` : ''}`].filter(Boolean).map(stop).join(' ')}`)] : []),
     ...lines('Must always be true', p.must), ...lines('Fixed limits', p.limits), ...lines('What the team improves', p.better),
     ...(p.decided.length ? ['', '## What you decided', ...p.decided.map(x => `- ${x.label} ${x.value}`)] : []),
@@ -201,7 +203,7 @@ export function planCopy(h) {
 const ADVICE = { go_on: 'go on with the plan', change: 'change the plan', stop: 'stop' };
 const DECIDED = { go_on: ['You went on', 'good'], change: ['You changed the plan', 'good'], stop: ['You stopped', ''] };
 const PLACE = { wishes: 'what customers want', requirements: 'what must always be true', constraints: 'the fixed limits', preferences: 'what the team improves' };
-const FIELD = { title: 'the name of the plan', request: 'what you asked for', problem: 'the problem it solves', deliver: 'what you offer', direction: 'what you decided', howToCheck: 'how to check the work' };
+const FIELD = { title: 'the name of the plan', request: 'what you asked for', problem: 'the problem it solves', belief: 'what others don’t see', deliver: 'what you offer', direction: 'what you decided', howToCheck: 'how to check the work' };
 
 /** One change to the plan as the owner reads it: { title, was, now }, each a list of lines. doc: the plan it
     was written for. */
@@ -215,7 +217,7 @@ export function changeView(h, { op, section, id, item = {}, field, value }, doc)
   if (op === 'add') return { title: `Add to ${PLACE[section]}`, was: [], now: said(item) };
   if (op === 'remove') return { title: `Take out of ${PLACE[section]}`, was: [old.text].filter(Boolean), now: [] };
   if (op === 'set') {
-    const text = v => (typeof v === 'string' ? [v] : Array.isArray(v) ? v.map(x => `${x.label} ${x.value}`) : Object.values(v || {}));
+    const text = v => (field === 'belief' ? beliefLines(v, { you: true }).map(([k, x]) => `${k}: ${x}`) : typeof v === 'string' ? [v] : Array.isArray(v) ? v.map(x => `${x.label} ${x.value}`) : Object.values(v || {}));
     return { title: `Change ${FIELD[field]}`, was: text(doc[field]).filter(Boolean), now: text(value).filter(Boolean) };
   }
   const keys = Object.keys(LINES).filter(k => k in item);
@@ -227,6 +229,14 @@ function gainText(idea, currency) {
   const s = idea && idea.saves;
   return !idea ? '' : !s || s.known === 'guess' ? 'What the change is worth to people is still a guess.' : s.worth === 0 ? 'People have no other use for what the change gives them back.'
     : s.worth ? `The change is worth ${worthText(s, currency)} to the people who need it.` : '';
+}
+
+/** What others don't see, and how that stands, in one sentence. x: a belief with what is known about it. */
+function edgeShort(x) {
+  if (!x) return '';
+  const it = quoted(bare(x.instead));
+  if (x.corner) return { edge: `You have an edge: ${it}.${x.again ? ' Ask around again whether others see it by now.' : ''}`, shared: `Most people see it too that ${it}, so it is no edge.` }[x.corner] || `It turned out not to be so that ${it}.`;
+  return x.so ? `What people did shows that ${it} is so. Nobody knows yet whether others see it too.` : `Nobody knows yet whether you are right that ${it}.`;
 }
 
 /* What a pit stop says about the small group that comes first: how many of them pay, and what comes first there. */
@@ -253,7 +263,7 @@ export function stopView(h, m) {
       small: [
         unknown && unknown < all ? `${unknown} of the ${all} things in it ${unknown > 1 ? 'aren’t' : 'isn’t'} known yet.` : '',
         !guesses ? '' : guesses < wishes ? `${guesses} of the ${wishes} things customers want ${guesses > 1 ? 'are' : 'is'} still a guess.` : 'What customers want is still a guess.',
-        gainText(f.idea, cur), rests ? `The business model still rests on ${plural(rests, 'guess', 'guesses')}.` : '',
+        edgeShort(f.edge), gainText(f.idea, cur), rests ? `The business model still rests on ${plural(rests, 'guess', 'guesses')}.` : '',
       ].filter(Boolean).join(' '),
     },
     team: {
@@ -376,7 +386,7 @@ export function sheetView(x, currency) {
   if (!sheet) return null;
   const { way, uses, before, after, minutes, measure, costs } = sheet;
   return {
-    way, wayName: WAYS[way].name, wayLine: WAYS[way].line, uses: uses.map(id => sourceOf(id).name), before, after, saves: savesView(x, currency),
+    way, wayName: WAYS[way].name, wayLine: WAYS[way].line, uses: uses.map(id => sourceOf(id).name), before, after, belief: sheet.belief, saves: savesView(x, currency),
     free: amount(0, currency), time: `about ${timeText(minutes)} of your time`, measure: cap(measure.what), rule: `It holds when that goes ${ruleText(measure)}. Anything less, and you drop the idea.`,
     later: laterText(trial), costs: costs.map(c => ({ what: cap(c.what), text: costText(c, currency) })),
     trial: !trial ? null : trial.skipped ? { skipped: true, text: 'You went on without trying it.' }
@@ -390,15 +400,16 @@ export const sheetParts = m => Object.fromEntries(['today', 'then', 'who', 'free
 export function madeView(h, id) {
   const m = h.made.get(id);
   const met = h.meeting.madeIt('made', id), on = m.beach ? h.made.beach() : null;
-  const chance = met ? h.meeting.view(OWNER, met.id).decision : null;
+  const chance = met ? h.meeting.view(OWNER, met.id).decision : null, sheet = sheetView(m, h.policy().currency);
+  if (sheet && sheet.belief) sheet.belief = beliefView(h, sheet.belief);
   const [label, tone] = m.decision ? (m.decision.by === OWNER ? DECIDED[m.decision.what] : ['The team went on', 'good']) : m.review && m.status === 'waiting' ? ['You decide', 'you'] : madeLabel(m);
   return {
-    id, step: m.step, thing: thisThing(h, m), title: m.title, named: quoted(m.title) === thing(h, m.step), /* a title that only says the step's name */ parts: m.parts, label, tone, status: m.status, mine: m.by === OWNER, by: m.by === OWNER ? (m.chosen ? 'chosen by you' : 'written by you') : '',
+    id, step: m.step, thing: thisThing(h, m), title: m.title, named: quoted(m.title) === thing(h, m.step), /* a title that only says the step's name */ parts: m.parts, label, tone, status: m.status, mine: m.by === OWNER, own: m.by === OWNER && !m.chosen, by: m.by === OWNER ? (m.chosen ? 'chosen by you' : 'written by you') : '',
     when: m.usedAt || m.createdAt, note: m.status === 'sent_back' ? m.note : '',
     chance: chance ? chance.chance : null, meeting: met ? met.id : null,
     serves: m.review ? [] : m.serves.map(ref => h.pve.resolve(ref)).filter(f => f && f.item && f.item.text).map(f => f.item.text.replace(/[.]$/, '')),
     plugged: h.workflow.has(m.step), seen: !!(h.workflow.known(m.step) || {}).seen,
-    stale: m.status === 'in_use' && !m.review && planChanged(h, m.pveVersion), sheet: sheetView(m, h.policy().currency), stop: m.review ? stopView(h, m) : null,
+    stale: m.status === 'in_use' && !m.review && planChanged(h, m.pveVersion), sheet, stop: m.review ? stopView(h, m) : null,
     business: m.model ? { model: m.model, learned: m.learned } : null, apart: m.apart || null, beach: m.beach || null, outgrown: h.made.passed(m),
     stakes: stakesView(h, m.stakes, m.why), tried: h.tries.cameFrom(m, { you: true }),
     /* the group the team stays with when this is put aside */
@@ -490,6 +501,12 @@ const REASONS = [
   [/^Version ([A-D]) beat the control on .+?, but (.+?) wasn’t measured/, (h, m) => `Version ${m[1]} did better, but a limit in your plan couldn’t be checked.`],
   [/^uses names 1 to 4 sources/, () => 'Tick one to four things that do the work already.'],
   [/^minutes is how long/, () => 'Fill in how many minutes the first test takes: a whole number, at most 480. That is one working day.'],
+  [/^Say in belief what most people/, () => 'It doesn’t say what most people get wrong about this, or that there is nothing.'],
+  [/^Say in belief\.(?:most|instead) /, () => 'It doesn’t say what most people think, and what is so instead.'],
+  [/^Say in belief\.saw /, () => 'It doesn’t say what somebody saw that most people miss.'],
+  [/^Say in belief\.test /, () => 'It doesn’t say how anybody finds out who is right.'],
+  [/^What others don’t see comes as /, () => 'What others don’t see isn’t in the form that the team can read.'],
+  [/^The plan doesn’t say yet what others don’t see, so/, () => 'It points at the plan for what others don’t see, and the plan doesn’t say that yet.'],
   [/^saves\.what /, () => 'Say what people get back, in a few words, like “crane hours”.'],
   [/^“(.+)” in saves\.what /, (h, m) => `Write “${m[1]}” without the number and how often: those have their own place.`],
   [/^saves\.use /, () => 'Say what the best other thing is that they would do with it.'],
@@ -582,6 +599,16 @@ export function resultText(h, exp) {
     clear what someone does. */
 export const countsFrom = (h, exp) => addDays(localDay(h.experiments.since(exp).at), exp.design.wait || 0);
 
+/** What a test shows about what others don't see: the belief, with who is right once the test says so, and when it does.
+    team: the belief came with an idea. null for a test about something else. */
+function seesView(h, exp) {
+  const s = h.experiments.about(exp);
+  return s && { most: s.most, instead: s.instead, team: !s.own, so: s.shown ? { is: s.shown } : null, ended: ENDED.includes(exp.status), rule: s.rule, result: s.result };
+}
+
+/* The same in the story, when it did show that. */
+const shownBy = (h, exp) => { const s = seesView(h, exp); return s && s.so ? ` ${s.result}` : ''; };
+
 /** Everything the page shows about one test. */
 export function testView(h, id) {
   const v = h.experiments.view(OWNER, id);
@@ -602,7 +629,7 @@ export function testView(h, id) {
   const small = !exp.quick ? '' : best ? `Version ${best.id} did best the first time, and that can be luck. So it runs once more next to version A, with other people, for at most ${plural(exp.design.maxDays + wait, 'day')}. When it does better again, it wins.`
     : `It runs for at most ${plural(exp.design.maxDays + wait, 'day')}, with everyone who comes in: about ${num(exp.design.perVariant)} ${units} for each version. That is too few to be sure, so the best one then goes once more, with other people.`;
   return {
-    id, title: exp.title, status: exp.status, label, tone, idea: tidy(h, exp.hypothesis), quick, stakes: stakesView(h, exp.stakes, exp.why),
+    id, title: exp.title, status: exp.status, label, tone, idea: tidy(h, exp.hypothesis), sees: seesView(h, exp), quick, stakes: stakesView(h, exp.stakes, exp.why),
     versions: exp.variants.map((x, i) => ({
       id: x.id, role: i ? 'The new idea' : 'To compare with', name: x.name, description: tidy(h, x.description), copy: x.copy,
       price: x.price != null ? amount(x.price, x.currency || cur) : '', built: x.ui && x.ui.libraries && x.ui.libraries.length ? `Built with ${and(x.ui.libraries)}${x.ui.effects ? `, with ${plural(x.ui.effects, 'effect')}` : ''}` : '',
@@ -699,6 +726,22 @@ function wonBy(h, work) {
   return result && result.winner ? variants.find(v => v.id === result.winner).name : '';
 }
 
+/** What others don't see, with what is known about it by now in plain words; or null. hand: it only held in what the owner
+    tried so far. */
+export function beliefView(h, b) {
+  const x = h.edge.of(b), tried = ({ sheet, trial }) => judge(sheet.measure, trial.before, trial.after).text;
+  const say = y => y && { is: y.is, title: y.title, text: y.test ? resultText(h, h.experiments.get(y.test)) : y.made ? tried(h.made.get(y.made)) : tidy(h, y.text) };
+  return x && { ...x, others: say(x.others), so: say(x.so), hand: byHand(x), proof: x.proof.length };
+}
+/** The one the business stands for now, the same way, with where it comes from: the plan, or an idea; or null. */
+export function edgeNow(h) {
+  const x = h.edge.now();
+  return x && { ...beliefView(h, x), from: x.from };
+}
+
+/** What most people think against what an idea starts from, in one sentence. */
+export const againstText = b => `Most people think ${quoted(bare(b.most))}, and this idea says ${quoted(bare(b.instead))}.`;
+
 function proposalOf(h, kind, d) {
   if (kind === 'analysis') return [d.title || d.question, d.conclusion];
   if (kind === 'experiment') return [d.title, d.variants.slice(1).map(v => `${v.name}: ${v.description || v.copy}`).join(' ')];
@@ -706,7 +749,7 @@ function proposalOf(h, kind, d) {
   if (kind === 'make' && d.model) return [d.title, `${d.model.start ? `It starts from ${lowered(STARTS[d.model.start].name)}. ` : ''}${modelText(d, h.policy().currency)}`];
   if (kind === 'make' && d.apart) return [d.title, apartText(d)];
   if (kind === 'make' && d.beach) return [d.title, `First ${d.beach.groups.map(g => `${quoted(g.name)}${g.size === null ? '' : ` (${peopleText(g.size)})`}`).join(', then ')}. What counts: ${lowered(d.beach.measure.yes)}.`];
-  if (kind === 'make') return [d.title, d.sheet ? `${d.sheet.before} → ${d.sheet.after}. ${d.sheet.saves ? `What people get back: ${lowered(backText(d.sheet.saves))}. ` : ''}${start(sheetParts(d).test, 240)}` : start(d.parts.map(p => p.text).join(' ').replace(/\s+/g, ' '), 280)];
+  if (kind === 'make') return [d.title, d.sheet ? `${d.sheet.before} → ${d.sheet.after}. ${d.sheet.belief ? `${againstText(d.sheet.belief)} ` : ''}${d.sheet.saves ? `What people get back: ${lowered(backText(d.sheet.saves))}. ` : ''}${start(sheetParts(d).test, 240)}` : start(d.parts.map(p => p.text).join(' ').replace(/\s+/g, ' '), 280)];
   if (kind === 'revision') return [and(d.variants.slice(1).map(v => v.name)), d.variants.slice(1).map(v => (v.copy ? `“${v.copy}”` : v.description)).join(' ')];
   return [d.title || d.purpose || d.description || 'A proposal', d.reason || d.note || ''];
 }
@@ -1124,6 +1167,15 @@ const EVENTS = {
   'pve.created': () => ({ text: 'You agreed on the plan' }),
   'pve.changed': () => ({ text: 'You agreed on a new version of the plan' }),
   'wish.found': (h, e) => ({ text: `${{ heard: 'Customers told you that they want this', seen: 'The numbers show that customers want this', no: 'You found out that customers don’t want this' }[e.data.known]}: ${quoted(bare(e.data.text))}`, detail: e.data.source ? stop(e.data.source) : '', to: ['plan'] }),
+  'edge.set': (h, e) => (e.data.instead ? { text: `You wrote down what others don’t see: ${quoted(bare(e.data.instead))}`, detail: `Most people think ${quoted(bare(e.data.most))}.`, to: ['plan'] } : { text: 'You took out what others don’t see', to: ['plan'] }),
+  'edge.found': (h, e) => {
+    const { which, is, corner, source } = e.data, [most, it] = [e.data.most, e.data.instead].map(x => quoted(bare(x))), detail = source ? stop(source) : '';
+    if (is === 'guess') return { text: which === 'others' ? `Nobody knows after all whether most people think ${most}` : `Nobody knows after all whether it is so that ${it}` };
+    if (corner === 'edge') return { text: `You have an edge: ${it}`, detail: `${which === 'others' ? 'Most people do think otherwise.' : 'What people did shows it.'} ${detail}`.trim(), tone: 'good' };
+    if (which === 'others') return is === 'yes' ? { text: `Most people do think ${most}`, detail } : { text: `Most people see it your way: ${it}`, detail: `${detail} So everybody can do the same.`.trim(), tone: 'bad' };
+    return is === 'yes' ? { text: `You found out that it is so: ${it}`, detail, tone: 'good' } : { text: `You found out that it isn’t so: ${it}`, detail, tone: 'bad' };
+  },
+  'edge.heard': (h, e) => ({ text: `Somebody sees it too: ${quoted(e.data.text)}` }),
   'agent.added': (h, e) => ({ text: `You added ${called(h, e.subject)}, an agent from outside`, to: ['team'] }),
   'agent.seated': (h, e) => ({ text: `${called(h, e.subject)} ${e.data.status !== 'active' ? 'waits for a place on the team' : (h.agent(e.subject) || {}).outside ? 'got a place on the team' : 'is back on the team'}` }),
   'agent.changed': (h, e) => ({ suspended: { text: `You took ${called(h, e.subject)} off the team` }, active: { text: `You brought ${called(h, e.subject)} back` } }[e.data.status]
@@ -1182,7 +1234,7 @@ const EVENTS = {
   },
   'made.looked_up': (h, e) => ({ text: `Claude looked up ${e.data.name} on the web`, detail: e.data.facts ? `It found ${plural(e.data.facts, 'fact')} with a page to show for ${e.data.facts === 1 ? 'it' : 'them'}.` : 'It found nothing with a page to show for it.' }),
   'made.learned': (h, e) => ({ text: `${{ heard: 'People told you that this is true', seen: 'The numbers show that this is true', wrong: 'You found out that this isn’t true' }[e.data.known]}: ${quoted(bare(e.data.text))}`, detail: e.data.source ? stop(e.data.source) : '', tone: e.data.known === 'wrong' ? 'bad' : '', to: ['team', e.subject] }),
-  'made.tried': (h, e) => { const m = h.made.get(e.subject); return { text: `You tried ${quoted(m.title)}, and it ${e.data.held ? 'holds' : 'doesn’t hold'}`, detail: judge(m.sheet.measure, e.data.before, e.data.after).text, tone: e.data.held ? 'good' : 'bad', to: ['team', e.subject] }; },
+  'made.tried': (h, e) => { const m = h.made.get(e.subject); return { text: `You tried ${quoted(m.title)}, and it ${e.data.held ? 'holds' : 'doesn’t hold'}`, detail: `${judge(m.sheet.measure, e.data.before, e.data.after).text}${!m.sheet.belief ? '' : e.data.held ? ` That shows it is so: ${stop(quoted(bare(m.sheet.belief.instead)))}` : ` So most people were right: ${stop(quoted(bare(m.sheet.belief.most)))}`}`, tone: e.data.held ? 'good' : 'bad', to: ['team', e.subject] }; },
   'made.decided': (h, e) => ({
     text: e.actor === OWNER ? { go_on: 'You decided at the pit stop to go on', change: 'You changed the plan at the pit stop', stop: 'You decided at the pit stop to stop' }[e.data.what] : 'The team went on after a pit stop',
     detail: e.actor === OWNER && e.data.what !== e.data.advice ? `The team advised you to ${ADVICE[e.data.advice]}.` : '', to: ['team', e.subject],
@@ -1216,7 +1268,7 @@ const EVENTS = {
   'experiment.launched': (h, e) => ({ text: e.actor === OWNER ? `${expName(h, e.subject)} goes on` : `The team started ${expName(h, e.subject)}`, to: ['tests', e.subject] }),
   'experiment.paused': (h, e) => ({ text: `${expName(h, e.subject)} was paused` }),
   'experiment.stopped': (h, e) => ({ text: e.actor === OWNER ? `You ended ${expName(h, e.subject)}` : `${expName(h, e.subject)} was stopped for safety`, detail: e.actor === OWNER ? '' : plain(h, e.data.reason), tone: e.actor === OWNER ? '' : 'bad', to: ['tests', e.subject] }),
-  'experiment.concluded': (h, e) => ({ text: `${expName(h, e.subject)} is finished`, detail: resultText(h, h.experiments.get(e.subject)), tone: 'good', to: ['tests', e.subject] }),
+  'experiment.concluded': (h, e) => ({ text: `${expName(h, e.subject)} is finished`, detail: `${resultText(h, h.experiments.get(e.subject))}${shownBy(h, h.experiments.get(e.subject))}`, tone: 'good', to: ['tests', e.subject] }),
   'experiment.undecided': (h, e) => ({ text: `${expName(h, e.subject)} ended without an answer`, detail: plain(h, e.data.reason), to: ['tests', e.subject] }),
   'experiment.adopted': (h, e) => ({ text: `Everyone gets version ${e.data.version} of ${expName(h, e.subject)} now`, to: ['tests', e.subject] }),
   'task.completed': (h, e) => {
@@ -1241,7 +1293,7 @@ const EVENTS = {
 /* One act of the owner can log several events: this says nothing new when one of those came with it. */
 const TOGETHER = {
   'experiment.launched': ['approval.approved'], 'approval.approved': ['made.decided'], 'approval.rejected': ['experiment.stopped', 'made.decided'], 'experiment.paused': ['harness.stopped'],
-  'harness.stopped': ['made.decided', 'project.closed'], 'try.filled': ['try.ended'], 'pve.changed': ['made.decided', 'wish.found'],
+  'harness.stopped': ['made.decided', 'project.closed'], 'try.filled': ['try.ended'], 'pve.changed': ['made.decided', 'wish.found', 'edge.set'],
 };
 
 /** What happened, newest first: [{ at, text, detail, tone, to: [tab, id] }]. */

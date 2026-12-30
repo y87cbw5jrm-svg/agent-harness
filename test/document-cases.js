@@ -1,7 +1,7 @@
 /* Every kind of moment a project document can be about. Each case makes a business that is at that moment, with
    its documents in English (en) or Dutch (nl), and returns it. */
 import { atPitStop, working, started, clock } from './business.js';
-import { workspace, readyTest, designTest, testSpec, meet, feed, makes, model, version, apart, BOXES, FACTS, DAY } from './helpers.js';
+import { workspace, readyTest, designTest, testSpec, meet, feed, makes, model, version, apart, sheet, belief, BOXES, FACTS, DAY } from './helpers.js';
 import { canLose, small } from './stakes.js';
 import { BOX_PARTS } from './boxful.js';
 import { after, beach } from './groups.js';
@@ -165,6 +165,37 @@ const stops = ({ h, clock: c }) => {
   makes(h, 'pitstop');
   return h;
 };
+
+/* ---- the owner says what others don't see ---- */
+
+/** A business that believes something about the problem which most people would call wrong. asks: what the owner heard when
+    asking around, or ''. hand: the owner tried a change for it first, and it held. rates: what a test about it measured. said: what people who see it too told the owner. then: what
+    happens after the test. days: how long after that the team holds its pit stop. */
+const believes = (lang, { asks = '', hand = false, rates, said = [], days = 1, then = () => {}, pit = {} } = {}) => {
+  const x = onLine(lang), { h, clock: c } = x;
+  h.edge.set(OWNER, belief());
+  h.workflow.plug(OWNER, 'pitstop');
+  c.advance(1);
+  if (asks) h.edge.found(OWNER, 'others', { is: asks, source: asks === 'yes' ? 'Five parents at the gate. They all want more recipes.' : 'Five parents at the gate. Four of them are tired of it too' });
+  if (hand) {
+    h.workflow.plug(OWNER, 'leverage', { at: 1 });
+    const { id } = makes(h, 'leverage', { sheet: sheet({ belief: { plan: true, test: 'They go through the shop without looking for anything else.' } }) });
+    h.made.use(OWNER, id);
+    h.made.tried(OWNER, id, { before: 40, after: 30, minutes: 55 });
+    c.advance(1);
+  }
+  h.setPolicy(OWNER, { launchLevel: 0 });
+  const e = readyTest(h, 'ana', { belief: true });
+  if (rates) { h.experiments.launch('ana', e.id, {}); feed(h, e.id, rates, { clock: c }); }
+  for (const text of said) h.edge.heard(OWNER, text);
+  then(h);
+  c.advance(days);
+  makes(h, 'pitstop', pit);
+  c.advance(1);
+  h.documents.close(OWNER, { note: 'I go on with it by myself.' });
+  return h;
+};
+const OTHER = { most: 'Families cook less because they have no time', instead: 'They have the time, and nobody at home says what they want', saw: '', who: '', test: '' };
 
 export const CASES = {
   week: async lang => (await running(lang, 7, { A: 0.08, B: 0.14 }, { A: 350, B: 350 })).h,
@@ -423,6 +454,49 @@ export const CASES = {
   /* a plan with as many steps as a workflow can hold, for an owner who said what they can miss, and one with seven */
   moststeps: async lang => { const { h } = await working({ ...speaks(lang), canLose: 200, tryHours: 8 }, clock()); h.workflow.use(OWNER, 'take-apart'); for (const { id } of LIBRARY) if (!h.workflow.has(id) && h.workflow.get().steps.length < 12) h.workflow.plug(OWNER, id); h.tick(); return h; },
   sevensteps: async lang => { const { h } = await working({ ...speaks(lang), canLose: 200, tryHours: 8 }, clock()); h.workflow.use(OWNER, 'take-apart'); h.tick(); return h; },
+  /* what others don't see, as the owner said it in the talk about the plan; it is so and most people think otherwise, which wears off; most people see it too; they were
+     right; nobody was; a test that can't tell; or it is so, and nobody asked around */
+  believed: async lang => { const { h } = await working({ ...speaks(lang), belief: true }, clock()); h.tick(); return h; },
+  /* the same in a plan with seven steps, for an owner who said what they can miss; and in as many words as fit */
+  crowded: async lang => { const { h } = await working({ ...speaks(lang), belief: true, canLose: 200, tryHours: 8 }, clock()); h.workflow.use(OWNER, 'take-apart'); h.tick(); return h; },
+  fullest: async lang => {
+    const { h } = await working({ ...speaks(lang), belief: true, canLose: 0, tryHours: 8 }, clock());
+    h.edge.set(OWNER, { most: 'Families would cook more often at home if they only had more recipes to choose from, with better pictures and a clearer explanation of every single step', instead: 'They are tired of having to choose every evening, and look for somebody they trust who says what is for dinner so that nobody at home has to argue about it' });
+    h.workflow.use(OWNER, 'take-apart'); h.tick();
+    return h;
+  },
+  edge: lang => believes(lang, { asks: 'yes', rates: paid(0.04, 0.07), said: ['I thought it was just me', 'Finally somebody who says it'], days: 95 }),
+  everybody: lang => believes(lang, { asks: 'no', rates: paid(0.04, 0.041) }),
+  mistaken: lang => believes(lang, { asks: 'yes', rates: paid(0.07, 0.04) }),
+  nobody: lang => believes(lang, { asks: 'no', rates: paid(0.07, 0.04) }),
+  unsaid: lang => believes(lang, { rates: paid(0.04, 0.07) }),
+  /* it held when the owner tried it, and the test with visitors showed nothing, or that most people were right */
+  byhand: lang => believes(lang, { asks: 'yes', hand: true, rates: paid(0.04, 0.041) }),
+  undone: lang => believes(lang, { asks: 'yes', hand: true, rates: paid(0.07, 0.04) }),
+  /* the owner says it in other words, or not at all any more, and the team proposes another one */
+  rethought: lang => believes(lang, { asks: 'yes', rates: paid(0.07, 0.04), then: h => h.edge.set(OWNER, OTHER), pit: { advice: 'change', changes: [{ change: { op: 'set', field: 'belief', value: belief() }, why: 'The test was too short to tell.' }] } }),
+  unsees: lang => believes(lang, { rates: paid(0.04, 0.041), then: h => h.edge.set(OWNER, null), pit: { advice: 'change', changes: [{ change: { op: 'set', field: 'belief', value: { ...OTHER, saw: 'They ask it every evening.', test: 'They answer when somebody asks.' } }, why: 'Four parents said so.' }] } }),
+  /* it comes with a change from the leverage map, and people who tried that showed that it is so; in a workflow without a
+     test, after another one that wasn't */
+  thinks: lang => {
+    const { h, clock: c } = onLine(lang);
+    h.workflow.use(OWNER, 'content');
+    h.workflow.plug(OWNER, 'leverage', { at: 1 });
+    for (const [own, after] of [[belief({ who: '' }), 39], [OTHER, 30]]) {
+      const { id } = makes(h, 'leverage', { sheet: sheet({ belief: { ...own, saw: own.saw || 'They stand in front of the fridge every evening.', test: own.test || 'They cook more when somebody asks them.' } }) });
+      h.made.use(OWNER, id);
+      h.made.tried(OWNER, id, { before: 40, after, minutes: 55 });
+      c.advance(1);
+    }
+    for (const step of ['customers', 'content']) {
+      makes(h, step);
+      const a = h.approvals.list({ status: 'pending' })[0];
+      if (a) h.approvals.decide(OWNER, a.id, 'approve');
+    }
+    c.advance(1);
+    h.documents.close(OWNER, { note: 'I know what I wanted to know.' });
+    return h;
+  },
   /* a business from before there were documents: they are all made at once, afterwards */
   before: lang => before(() => ran(lang, paid(0.04, 0.07)).h),
 };

@@ -25,6 +25,7 @@ import { apartText } from './apart.js';
 import { askFirst } from './needs.js';
 import { beachText, countsText, courseText, farText, fillIn, groupText, needNext, roadText, saysOf, standingOf, yardText } from './beachhead.js';
 import { HOW, checkOutside, newKey, hashOf, looksLikeKey } from './outside.js';
+import { Edge, knownText, triesText } from './edge.js';
 
 export { HarnessError, OWNER, SYSTEM, TEAM, DEFAULT_POLICY, ALWAYS_OWNER, SOURCE_KINDS, FRESH_DAYS, GROWTH, HOW, checkLaunch };
 
@@ -45,6 +46,7 @@ export class Harness {
     this.workflow = new Workflow(this);
     this.tries = new Tries(this);
     this.made = new Made(this);
+    this.edge = new Edge(this);
     this.pitstop = new PitStop(this);
     this.documents = new Documents(this);
 
@@ -501,7 +503,7 @@ export class Harness {
     const findings = this.understand.findings({ open: true }).map(f => ({ id: f.id, kind: f.kind, summary: f.summary }));
     const experiments = this.experiments.list(actor).filter(e => !ENDED.includes(e.status));
     const m = this.data.money({ days: 28 });
-    const flow = this.workflow.view(actor), beach = this.made.beachNow();
+    const flow = this.workflow.view(actor), beach = this.made.beachNow(), edge = this.edge.now(), stand = edge && this.edge.standing(edge, edge.from);
     const unclassed = this.growth.channels().filter(c => c.kind === 'unknown').map(c => c.channel), room = this.tries.room(), tried = this.tries.lessons({ you: actor === OWNER });
     const base = {
       workspace: (this.workspace() || {}).name,
@@ -517,6 +519,7 @@ export class Harness {
       sources: this.data.sources().map(s => ({ id: s.id, kind: s.kind, status: s.status, provides: s.provides, lastImport: s.lastImport, fresh: s.fresh })),
       workflow: { name: flow.name, steps: flow.steps.map(({ step, name, state, tries, made }) => ({ step, name, state, ...(tries ? { tries } : {}), ...(made ? { made } : {}) })), next: flow.next },
       pves: this.pve.list(),
+      ...(edge ? { edge: { most: edge.most, instead: edge.instead, from: edge.from, known: actor === OWNER ? stand.known : knownText(edge), ...(edge.corner ? { corner: edge.corner } : {}), ...(edge.said.length ? { said: edge.said.map(x => x.text) } : {}), ...(actor === OWNER && stand.find.length ? { next: stand.find.map(x => `${x.ask} Then: ${x.command}`) } : {}) } } : {}),
       ...(beach ? { beachhead: { made: beach.id, group: beach.group.name, ...(beach.group.size === null ? {} : { size: beach.group.size }), did: countsText(beach.group.counts), far: farText(beach, m.currency), ...(beach.won ? {} : { course: courseText(beach.course, { you: actor === OWNER }) }), says: saysOf(beach, { you: actor === OWNER }).join('. '), ...(roadText(beach) ? { goes: roadText(beach, { you: actor === OWNER }) } : {}), ...(actor === OWNER && !beach.won && askFirst(beach.group.need) ? { ask_first: needNext(beach.id, beach.group) } : {}), ...(actor === OWNER && beach.again ? { again: `It is a week since you filled this in: ${fillIn(beach.id, beach.group.n)}` } : {}) } } : {}),
       ...(room ? { canLose: { inAll: room.total, lostSoFar: room.lost, runningNow: room.open, left: room.left, mostForOne: room.most, ownerHoursAWeek: room.hours, currency: m.currency, ...(actor === OWNER ? {} : { alone: 'What has little to lose needs nobody’s yes: it goes to real people, and what they do decides.' }) } } : {}),
       ...(tried.length ? { tried } : {}),
@@ -539,7 +542,7 @@ export class Harness {
         })),
         meetings,
         documents: { made: this.documents.all().length, fresh: this.documents.news().map(d => ({ id: d.id, name: d.name, title: d.title, day: d.day })), closed: !!this.documents.closed() },
-        toTry: [...this.tries.list({ open: true }).map(t => ({ try: t.id, title: t.name || 'Spending', now: this.tries.says(t, { you: true }), versions: t.go.ids.map(id => ({ version: id, title: this.tries.title(t, id), so_far: this.tries.didText(t, t.go.did[id]) })), next: `Fill in what people did: harness try ${t.id}` })), ...this.made.list({ status: 'trying' }).map(m => (m.beach ? { made: m.id, title: m.title, ask: `${yardText(m.beach.measure, m.beach.groups.length === 1)}.`, groups: standingOf(m).map(g => ({ group: g.n + 1, name: g.name, ask_first: needNext(m.id, g), say: g.say, so_far: groupText(g, m.beach.measure) })), next: `When you have asked them: harness made asked ${m.id} <group> --asked <number> --yes <number> --paid <number>` } : { made: m.id, title: m.title, measure: m.sheet.measure, ask: VALUE.ask, next: `When you have tried it: harness made tried ${m.id} --before <number> --after <number>`, worth: `When the people who need it told you: harness made worth ${m.id} heard --source "who said it"` }))],
+        toTry: [...this.tries.list({ open: true }).map(t => ({ try: t.id, title: t.name || 'Spending', now: this.tries.says(t, { you: true }), versions: t.go.ids.map(id => ({ version: id, title: this.tries.title(t, id), so_far: this.tries.didText(t, t.go.did[id]) })), next: `Fill in what people did: harness try ${t.id}` })), ...this.made.list({ status: 'trying' }).map(m => (m.beach ? { made: m.id, title: m.title, ask: `${yardText(m.beach.measure, m.beach.groups.length === 1)}.`, groups: standingOf(m).map(g => ({ group: g.n + 1, name: g.name, ask_first: needNext(m.id, g), say: g.say, so_far: groupText(g, m.beach.measure) })), next: `When you have asked them: harness made asked ${m.id} <group> --asked <number> --yes <number> --paid <number>` } : { made: m.id, title: m.title, measure: m.sheet.measure, ...(m.sheet.belief ? { shows: triesText(m.sheet.belief) } : {}), ask: VALUE.ask, next: `When you have tried it: harness made tried ${m.id} --before <number> --after <number>`, worth: `When the people who need it told you: harness made worth ${m.id} heard --source "who said it"` }))],
         ...(find ? { toFindOut: find } : {}),
         toScore: this.meeting.toScore()
           .map(r => ({ meeting: r.id, question: r.question, next: `When you know the answer: harness resolve ${r.id} yes|no` })),

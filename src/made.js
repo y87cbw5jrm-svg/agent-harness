@@ -29,6 +29,10 @@
    learned. What these people need is a guess as well, side by side (needs.js), until they say it or the owner sees
    it. When it turns out to be something else, the team makes again what it made on that guess.
 
+   What the team makes for customers rests on what this business sees about the problem and others don't (edge.js). That
+   is a belief until what people do shows who is right. When it turns out not to be so, the team makes again what it made
+   on it.
+
    Once the plan says what the owner can miss, what customers see is tried first, when little can be lost with it: the
    versions of several agents run side by side, and what people do decides which one the team works from (tries.js). What
    can cost more always waits for the owner's yes, whatever the step says.
@@ -46,6 +50,7 @@ import { hasNeed, learnNeed, needKept, needOf, restsOn, sideIn, turned } from '.
 import { ADVICE_ON } from './pitstop.js';
 import { SECTIONS } from './pve.js';
 import { reasonsOf } from './stakes.js';
+import { sameBelief } from './edge.js';
 
 const DAY = 86400000;
 /** Whether what a step makes goes with the business model and is made for the beachhead: the offer does, and
@@ -199,10 +204,18 @@ export class Made {
     return foundOut(this.list({ step: MODEL }));
   }
 
-  /** What a step makes goes with this now: the business model (goesWith) and the small group it is for (aims). */
+  /** What a step makes goes with this now: the business model (goesWith), the small group it is for (aims), and what others
+      don't see (sees), as long as that didn't turn out to be wrong. */
   fits(s) {
-    const model = follows(s) ? this.model() : null, aims = this.aimOf(s);
-    return { ...(model ? { goesWith: model.id } : {}), ...(aims ? { aims } : {}) };
+    const model = follows(s) ? this.model() : null, aims = this.aimOf(s), b = follows(s) ? this.h.edge.now() : null;
+    return { ...(model ? { goesWith: model.id } : {}), ...(aims ? { aims } : {}), ...(b && !(b.so && b.so.is === 'no') ? { sees: { most: b.most, instead: b.instead } } : {}) };
+  }
+
+  /** What the first tests of ideas showed about what others don't see (edge.js). The owner's new version of an idea keeps its
+      test, and what was tested is what the first one said. */
+  shows(b) {
+    const tested = this.list().filter(m => m.sheet && m.trial && !m.trial.skipped).filter((m, i, all) => all.findIndex(x => x.trial.at === m.trial.at && trialText(x) === trialText(m)) === i);
+    return tested.filter(m => sameBelief(m.sheet.belief, b)).map(m => ({ is: m.trial.held ? 'yes' : 'no', made: m.id, title: m.title, text: trialText(m), at: m.trial.at }));
   }
 
   /** Whether something the team made has had its time, because of what it was made for: see passed. */
@@ -210,10 +223,11 @@ export class Made {
     return !!this.passed(m);
   }
 
-  /** Why something the team made has had its time: the business model it goes with was given up since ('model'), the
-      team captures another group first than the one it was made for ('group'), or these people turned out to need
-      something else than the team thought when it made this ('need'), in a step after that. '' while it fits. What the
-      owner wrote, and what the owner put right in a model, the owner looks after. */
+  /** Why something the team made has had its time: the business model it goes with was given up since ('model'), what it
+      was made on turned out not to be so ('belief'), the team captures another group first than the one it was made for
+      ('group'), or these people turned out to need something else than the team thought when it made this ('need'), in a
+      step after that. '' while it fits. What the owner wrote, and what the owner put right in a model, the owner looks
+      after. */
   passed(m) {
     if (m.by !== TEAM) return '';
     if (m.status === 'replaced') return this.latest(m.step).id === m.id ? m.gone || (m.goesWith ? 'model' : '') : ''; /* letGo took it back */
@@ -224,22 +238,30 @@ export class Made {
         && models.slice(models.findIndex(x => x.id === m.goesWith)).some((x, i) => x.status === 'sent_back' || (i > 0 && (x.by === TEAM || x.chosen) && !!x.usedAt))) return 'model';
     }
     const s = this.h.workflow.step(m.step), aim = s && this.aimOf(s);
+    if (s && m.sees && (this.h.edge.of(m.sees).so || {}).is === 'no') return 'belief';
     return !aim ? '' : !(m.aims && sameWords(m.aims.name, aim.name)) ? 'group' : turned(m.aims.need, aim.need) ? 'need' : '';
   }
 
-  /** What the team makes again because these people need something else than it thought when it made this. */
-  remakes() {
-    return this.list().filter(m => this.passed(m) === 'need');
+  /** What the team makes again because these people need something else than it thought when it made this, or for another
+      reason, as in passed. */
+  remakes(why = 'need') {
+    return this.list().filter(m => this.passed(m) === why);
   }
 
-  /** What still waits for a yes when the business model or the group it was made for is given up, or when these people
-      need something else, isn't worth the owner's time any more: the team makes it again. Nobody can tell whether the
-      owner would have used it. */
+  /** What it was made on turned out not to be so: the team makes it again, and meetings on it start again. */
+  rethink(note) {
+    this.letGo();
+    for (const s of this.h.workflow.get().steps) if (s.type === 'make' && follows(s)) this.stay(s.id, note);
+  }
+
+  /** What still waits for a yes when the business model or the group it was made for is given up, when what it was made on
+      isn't so, or when these people need something else, isn't worth the owner's time any more: the team makes it again.
+      Nobody can tell whether the owner would have used it. */
   letGo() {
     for (const m of this.list({ status: 'waiting' })) {
       const why = this.passed(m);
       if (!why) continue;
-      const note = { model: 'The business model it goes with was given up.', group: 'The team captures another group first now.', need: 'The owner found out that these people need something else.' }[why];
+      const note = { model: 'The business model it goes with was given up.', belief: 'What it was made on turned out not to be so.', group: 'The team captures another group first now.', need: 'The owner found out that these people need something else.' }[why];
       for (const r of this.h.meeting.linkedTo('made', m.id)) this.h.meeting.void(SYSTEM, r.id, note, { replaced: true });
       this.update(this.settle(m, false, note, 'replaced'), { gone: why });
     }
@@ -385,7 +407,7 @@ export class Made {
       const wrong = checkCopy([title, ...parts.map(p => p.text)].join('\n'));
       need(!wrong.length, wrong.join(' '));
     }
-    return { title, parts: s.beach ? parts.filter(p => p.text) : parts, serves, ...(s.sheet ? { sheet: checkSheet(input.sheet, parts, { owner }) } : {}), ...(s.model ? { model: this.checkModel(input.model, owner) } : {}), ...(s.apart ? { apart: this.checkApart(input.apart, s, owner) } : {}), ...(s.beach ? { beach: checkBeach(input.beach, parts, { owner, before: this.groupsTried() }) } : {}), ...(s.review ? { review: this.h.pitstop.check(input) } : {}) };
+    return { title, parts: s.beach ? parts.filter(p => p.text) : parts, serves, ...(s.sheet ? { sheet: checkSheet(input.sheet, parts, { owner, plan: (this.h.pve.root() || {}).belief }) } : {}), ...(s.model ? { model: this.checkModel(input.model, owner) } : {}), ...(s.apart ? { apart: this.checkApart(input.apart, s, owner) } : {}), ...(s.beach ? { beach: checkBeach(input.beach, parts, { owner, before: this.groupsTried() }) } : {}), ...(s.review ? { review: this.h.pitstop.check(input) } : {}) };
   }
 
   /** The sums of a business model, held against the plan's budget and what the owner found out. */
@@ -495,6 +517,7 @@ export class Made {
         : last.status === 'failed' ? `The last idea, ${last.id}, “${last.title}”, was tried and dropped. ${trialText(last)} Find another, with what that test showed.`
           : s.sheet ? `The last idea is ${last.id}, “${last.title}”. Find another change, or a better way to make that one.`
             : why === 'model' ? `The last one is ${last.id}, which goes with an earlier business model: keep what still fits, and change what doesn’t.`
+            : why === 'belief' ? `The last one is ${last.id}. It was made on something that turned out not to be so: “${last.sees.instead}”. Keep what helps people all the same, and change what doesn’t.`
             : why === 'group' ? `The last one is ${last.id}, which wasn’t made for “${group.name}”: keep what fits them, and change what doesn’t.`
             : why === 'need' ? `The last one is ${last.id}. The owner found out since that “${group.name}” need something else than the team thought then: keep what still helps them, and change what doesn’t.`
               : last.decision ? `At the last one, ${last.id}, the owner decided to ${ADVICE_ON[last.decision.what]}. Look at what has happened since.`
@@ -516,6 +539,7 @@ export class Made {
         taught.length ? `What was tried in this step, newest first: ${taught.join(' ')}` : '',
         ...learnt.map(m => `${m.by === OWNER ? 'The owner' : 'The team'} took ${subjectName(m.apart.of)} apart (${m.id}). ${apartText(m)} ${lessons(m.apart)}`),
         learnt.length ? 'Learn from how it works, and copy no name, text or picture of it. The plan leads.' : '',
+        s.sheet || s.model || s.beach || s.review || follows(s) ? this.h.edge.forStep(s) : '',
         idea ? `The team builds on ${idea.id}, the change “${idea.sheet.before} → ${idea.sheet.after}”. ${sentence(`${VALUE.name}: ${this.saves(idea)}`)} ${s.beach ? 'The fruit hangs lowest where this saves each of them the most.' : 'Say what people get back from it. A price leaves them clearly better off: it takes a share of what the change is worth to them, and never all of it. A number that is still a guess is no promise, so customers don’t read it.'}` : '',
         model ? `The team works from the business model ${model.id}, “${model.title}”. ${modelText(model, currency)} ${s.beach ? 'Look for a small part of the people it is for, who all need the same and pay the way it earns.' : 'What this step makes goes with it: the same people, the same way to earn. What is still a guess is no promise.'}` : '',
         aim ? `The team captures one small group first, and makes this for them alone (${beach.id}). ${aimText(beach, currency, now)} Speak to these people and to nobody else, about the one thing they all need. ${hasNeed(standingOf(beach)[beach.focus.n].need) ? 'Start with what bothers them most, and let everything in it take away something that bothers them or bring something they hope for. A guess is no promise. ' : ''}${this.fitting(beach)} Everybody else waits until this group is captured completely.` : '',
@@ -619,7 +643,7 @@ export class Made {
       team looks for another. Either way the team's forecast is scored. */
   tried(actor, id, { before, after, minutes = null, note } = {}) {
     this.h.requireOwner(actor, 'Only the owner says what the test showed: it was done in the real world.');
-    return this.h.store.tx(() => {
+    return this.h.store.tx(() => this.h.edge.during([(this.get(id).sheet || {}).belief], () => {
       const m = this.get(id);
       need(m.sheet, `${id} has no number to measure before and after.`, 'conflict');
       need(m.status === 'trying', m.status === 'waiting' ? `Say yes to ${id} first, and then try it.` : `${id} isn’t being tried now.`, 'conflict');
@@ -629,7 +653,7 @@ export class Made {
       for (const r of this.h.meeting.linkedTo('trial', id)) this.h.meeting.resolve(SYSTEM, r.id, held, { note: text });
       this.h.log(OWNER, 'made.tried', id, { step: m.step, name: m.name, held, before, after });
       return held ? this.putInUse(done, OWNER) : this.update(done, { status: 'failed', endedAt: this.h.now() });
-    });
+    }));
   }
 
   /** What the owner found out about the opportunity cost an idea saves: the people who need the change told

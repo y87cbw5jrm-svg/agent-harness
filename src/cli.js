@@ -14,6 +14,7 @@ import { AIM, BLOCKS, EACH_EVERY, FOUND, QUESTIONS, SHAPES, SHARE, STARTS, WHAT_
 import { AIM as TAKING, ANY, APART, HOLDS, KINDS as TAKES, LOOK, REBUILD, USE, apartText, methodText as apartMethod, sameSubject, subjectName } from './apart.js';
 import { GIVES, NEED, NEED_KNOWN, TALK, answerText, askFirst, hasNeed, needKnown, needRows, sideName } from './needs.js';
 import { AIM as WINNING, ASK, BEACH, BEACH_QUESTIONS, BEACH_SIDES, COURSE, GROUPS, LEAST, PART_WAS, SIGNS, STRETCHES, beachMethod, beachText, countsText, courseText, farText, fillIn, groupText, isWon, progressOf, roadText, saysOf, sizeText, standingOf, triedText, verdictOf, verdictText, yardText } from './beachhead.js';
+import { ASK as BLIND_SPOT, CHECKS, CORNERS, METHOD, WAYS_IN, beliefLines, edgeText, knownText as farKnown, sameBelief } from './edge.js';
 import { STAKES_SHAPE, SOON, WHOSE, cash, hoursText, reasonsOf, stakesMethod, stakesRows, whyText } from './stakes.js';
 import { FILL, howTo, measures, roomText } from './tries.js';
 import { HOW as OUTSIDE, PORT, HOST, PATH, LOCAL } from './outside.js';
@@ -49,6 +50,22 @@ The PvE: the problem, what customers want, and what every result has to meet
   harness pve checked <item> yes|no --note "…" you looked at a requirement or constraint yourself, like R2: whether it
                                                holds, and what you saw
   harness ui [<pve>] [--catalog]               the UI kit pages are built from, what agents are told, libraries by role
+
+What others don’t see: what you believe about the problem that most people would call wrong
+  harness edge                                 the question, how to find out who is right, and how it can end. In a
+                                               workspace also what you believe, and how far anybody knows it
+  harness edge set --most "…" --instead "…" [--saw "…"] [--who "…"] [--test "…"]
+                                               what most people think about the problem, and what you believe instead.
+                                               --saw: what you saw that doesn’t fit what they think. --who: who feels it
+                                               already. --test: what people do when you are right, and what when most
+                                               people are. It goes in the PvE. To change one of them, give only that one
+  harness edge none                            take it out of the PvE
+  harness edge others yes|no|guess --source "…"
+                                               whether most people do think that: whom you asked, and what they said
+  harness edge so yes|no|guess --source "…"    whether they are wrong: what people did. What a test or an idea you tried
+                                               shows about it counts by itself
+  harness edge heard "…" | unheard <number>    what somebody said who sees it too, in their own words, or take that out.
+                                               When it is about an idea and not about the PvE: --id made-2
 
 What can be lost: in every step, that says who decides
   harness stakes                               how it works. In a workspace also what you can still miss, and what is
@@ -230,6 +247,8 @@ function statusText(s, h) {
   for (const g of s.growth.open) lines.push(`  ${g.id}  ${g.channel}, ${g.status}: ${g.next}`);
   if (s.growth.note) lines.push(`  ${s.growth.note}. Without a class: ${s.growth.channelsWithoutAClass.join(', ')}`);
   const first = s.beachhead;
+  if (s.edge) lines.push(`What others don’t see: most people think “${s.edge.most}”, and ${s.edge.from === 'plan' ? 'you believe' : `${s.edge.from} says`} “${s.edge.instead}”. ${s.edge.known}`, ...(s.edge.next || []).map(x => `  · ${x}`));
+  else if (s.pves.length && h.edge.asks()) lines.push(UNSEEN);
   if (first) lines.push(`Your beachhead: “${first.group}”${first.size ? `, ${sizeText(first.size)}` : ''} (${first.made}). ${sentence(first.far)}`, ...[first.course, first.says, first.goes].filter(Boolean).map(x => `  ${sentence(x)}`), ...(first.ask_first ? [`  Ask them this first about what they need: ${first.ask_first}`] : []));
   const again = first && first.again ? 1 : 0;
   lines.push('', `Waiting for you (${s.approvals.length + s.toTry.length + again}):`);
@@ -241,7 +260,7 @@ function statusText(s, h) {
   for (const t of s.toTry.filter(x => x.try)) lines.push(`  ${t.try.padEnd(6)}  show them  “${t.title}”`, `      · ${t.now}`, ...t.versions.map(v => `      · ${v.version}. ${v.title}: ${low(v.so_far)}`), `      · ${t.next}`);
   for (const t of s.toTry.filter(x => x.groups)) lines.push(`  ${t.made}  ask them   “${t.title}”`, `      · ${t.ask}`, ...t.groups.map(g => `      · ${g.group}. ${g.name}: ${low(g.so_far)}`), `      · What to say to them: harness made ${t.made}. ${t.next}`);
   if (again) lines.push(`  ${first.made}  count      How many of “${first.group}” pay now?`, `      · ${first.again}`);
-  for (const t of s.toTry.filter(x => x.made && !x.groups)) lines.push(`  ${t.made}  try once   “${t.title}”`, `      · Measure ${t.measure.what}, before and after. It has to go ${ruleText(t.measure)}.`, `      · ${READ(t.made)}. Then: harness made tried ${t.made} --before <number> --after <number>`, `      · Ask the people who need it: “${t.ask}” Then: harness made worth ${t.made} heard --source "who said it"`);
+  for (const t of s.toTry.filter(x => x.made && !x.groups)) lines.push(`  ${t.made}  try once   “${t.title}”`, `      · Measure ${t.measure.what}, before and after. It has to go ${ruleText(t.measure)}.`, ...(t.shows ? [`      · ${t.shows}`] : []), `      · ${READ(t.made)}. Then: harness made tried ${t.made} --before <number> --after <number>`, `      · Ask the people who need it: “${t.ask}” Then: harness made worth ${t.made} heard --source "who said it"`);
   if (!s.approvals.length && !s.toTry.length && !again) lines.push('  nothing');
   if (s.toFindOut) lines.push(`Find out first, because the business model ${s.toFindOut.made} rests on it:`, `  ${[`${s.toFindOut.text.replace(/\.$/, '')}.`, s.toFindOut.find].filter(Boolean).join(' ')}`, `      · ${s.toFindOut.next}`);
   const t = s.team;
@@ -301,6 +320,7 @@ const DECIDE = m => `Decide: harness made decide ${m.id} go_on|change|stop${m.re
 const onMade = (h, id) => { const m = h.made.get(id); return [READ(id), ...(m.review ? [DECIDE(m)] : [])]; };
 const STEP_STATE = { done: 'done', now: 'now', waiting: 'waits for your yes', trying: 'you try it once', running: 'running', later: 'later', beside: 'beside the others' };
 const UNSAID = 'You haven’t said yet what you can afford to lose on trying things out, so everything is decided beforehand. Say it with: harness stakes <amount> --hours <a week>';
+const UNSEEN = 'You haven’t said yet what most people get wrong about this problem. That question can show whether you have an edge: harness edge';
 const MADE_STATE = { waiting: 'waits for your yes', trying: 'you try it once', in_use: 'in use', failed: 'tried, and dropped', sent_back: 'being made again', replaced: 'replaced', dropped: 'put aside' };
 
 /* With small groups to choose from there is nothing to try: the owner asks people. */
@@ -383,8 +403,13 @@ const SHEET = 'Test sheet';
 const cell = x => String(x).replace(/\s*\|\s*/g, ', ').replace(/\s*\n\s*/g, ' '), known = x => (x == null ? 'unknown' : x);
 /* What people get back, and how anyone knows. from: how to write down where that comes from. */
 const savesMarkdown = (x, from = cell) => (x ? [`- gives back: ${cell(x.what)} | ${known(x.amount)} | ${EVERY[x.every]}`, `- best other use: ${x.use || 'none'}`, `- worth to them: ${known(x.worth)}`, `- how you know: ${[x.known, x.source && from(x.source)].filter(Boolean).join(' | ')}`] : []);
+/* What others don't see, in the same words as in the PvE. When most people see all of it too, it says so, and the owner can
+   write down there what they get wrong. */
+const NOTHING = 'the same as you', SEES = [['most', 'most people think'], ['instead', 'you believe'], ['saw', 'why you think so'], ['who', 'who feels it already'], ['test', 'what shows who is right']];
+const beliefMarkdown = b => (b === undefined ? [] : b ? SEES.filter(([k]) => b[k]).map(([k, name]) => `- ${name}: ${b[k]}`) : [`- ${SEES[0][1]}: ${NOTHING}`]);
+const readBelief = get => { const b = Object.fromEntries(SEES.map(([k, name]) => [k, get(name)])); return Object.values(b).every(x => x === undefined) ? {} : { belief: String(b.most).toLowerCase() === NOTHING ? null : b }; };
 const sheetMarkdown = (s, saves) => [
-  `- way: ${s.way}`, `- runs on: ${s.uses.join(', ')}`, `- before: ${s.before}`, `- after: ${s.after}`, `- minutes: ${s.minutes}`,
+  `- way: ${s.way}`, `- runs on: ${s.uses.join(', ')}`, `- before: ${s.before}`, `- after: ${s.after}`, ...beliefMarkdown(s.belief), `- minutes: ${s.minutes}`,
   `- measure: ${s.measure.what}`, `- it holds from: ${s.measure.least}${s.measure.percent ? '%' : ''} ${s.measure.better}`,
   ...savesMarkdown(saves),
   ...s.costs.map(c => `- later cost: ${cell(c.what)} | ${known(c.amount)} | ${EVERY[c.every]}`),
@@ -406,7 +431,7 @@ function readSheet(text) {
   return {
     way: get('way'), uses: (get('runs on') || '').split(',').map(x => x.trim()).filter(Boolean), before: get('before'), after: get('after'), minutes: Number(get('minutes')),
     measure: { what: get('measure'), least: Number(rule[1]), percent: !!rule[2], better: rule[3] },
-    ...(saves ? { saves } : {}),
+    ...readBelief(get), ...(saves ? { saves } : {}),
     costs: lines.filter(x => x[0] === 'later cost').map(([, v]) => {
       const [what, amount, every = 'once'] = cells(v);
       return { what, amount: number(amount), every: often(every) };
@@ -552,6 +577,30 @@ const withPeople = h => [
   ...h.experiments.quick().filter(e => ['running', 'paused'].includes(e.status)).map(e => `${e.id.padEnd(8)} A quick test, “${e.title}”: ${peopleSee(h, e)}. What people do comes in with your numbers.`),
 ];
 
+/** A belief with how far anybody knows it, what shows it now, and what the owner can do next. */
+function standsText(h, x, from) {
+  const s = h.edge.standing(x, from);
+  return [
+    s.source, ...s.lines.map(([what, text]) => `${what}: ${text}`), s.known, s.luck, s.next, ...s.find.flatMap(f => [f.ask, `  ${f.command}`]), s.shows,
+    ...(s.say ? [x.said.length ? 'Who sees it too, in their own words:' : `Who sees it too? Write down what they say, in their own words: ${s.say}`] : []), ...x.said.map((y, i) => `  ${i + 1}. “${y.text}”`),
+    x.corner && x.corner !== 'edge' ? 'To write down something else: harness edge set --most "…" --instead "…"' : '',
+  ].filter(Boolean);
+}
+/** The question whether somebody has an edge, and in a workspace where the owner stands with it. */
+function blindSpotText(h) {
+  const how = [
+    BLIND_SPOT, 'If you are right and they aren’t, you can make something for these people that nobody else makes, because everybody else thinks otherwise.', '',
+    'Nothing comes to mind?', ...WAYS_IN.map(x => `- ${x}`), '', 'What makes a good one:', ...METHOD.map(x => `- ${x}`), '',
+    'Two things to find out:', ...Object.entries(CHECKS).map(([k, c]) => `  ${k.padEnd(7)} ${c.name} ${c.how}`), '', 'How it can end:', ...Object.values(CORNERS).map(c => `  ${c.name}: ${low(c.text)} ${c.next}`), '',
+    'When it is so, people gather around it who felt it already and thought nobody else did. They come for what you say, and tell others who feel the same. That they agree with you doesn’t show that you are right: only what people do does.', '',
+    'The question, and what it says about a following, come from Zero to One, by Peter Thiel with Blake Masters (2014). The words and the rules here are our own.',
+  ].join('\n');
+  if (!h) return `${how}\n\nIn a workspace: harness edge set --most "…" --instead "…" writes it down.`;
+  const x = h.edge.now(), had = h.edge.had().filter(y => !x || !sameBelief(x, y));
+  return [how, '', 'Where you stand:', ...(x ? standsText(h, x, x.from) : ['Nobody wrote it down yet: harness edge set --most "…" --instead "…"']).map(l => `  ${l}`),
+    ...(had.length ? ['', 'This turned out not to be so:', ...had.map(y => `  “${y.instead}”. ${farKnown(y, { you: true })}`)] : [])].join('\n');
+}
+
 /** How what can be lost says who decides, and in a workspace where the owner stands with it. */
 function stakesText(h) {
   if (!h) return `${stakesMethod()}\n\nIn a workspace: harness stakes <amount> --hours <a week> says what you can miss.`;
@@ -605,7 +654,7 @@ function leverageText(only) {
   const ways = Object.entries(WAYS).filter(([id]) => !only || id === only);
   const w = 24;
   return [
-    ...(only ? [] : ['The leverage map', SEARCH, `A good first test: ${low(USEFUL_TEST)}`, '']),
+    ...(only ? [] : ['The leverage map', SEARCH, `A good first test: ${low(USEFUL_TEST)}`, `Is it there for you to make? ${BLIND_SPOT} More about that: harness edge`, '']),
     ...ways.flatMap(([id, x]) => [
       `${x.name} (${id}): ${low(x.line)}`, `  ${x.what} ${x.look}`, '', '  There already:',
       ...SOURCES.filter(s => s.way === id).map(s => `    ${s.name.padEnd(w)} ${s.gives}${s.equipment ? ' (may take equipment)' : ''}`), '', '  Changes to get good at:',
@@ -615,7 +664,7 @@ function leverageText(only) {
     ...(only ? [] : [
       `${VALUE.name}, or what a change is worth: ${low(VALUE.what)}`, ...VALUE.rules.map(r => `    ${r.join(' ')}`), '',
       'What still costs something:', ...PAID.map(p => `    ${p.what}: ${low(p.costs)}`), '',
-      `${EXAMPLE.title}: ${EXAMPLE.text}`, `${EXAMPLE.ask} ${EXAMPLE.value}`, ...EXAMPLE.cases.map(c => `    ${c.when}: €${c.worth}${c.worth ? ' a week' : ''}. ${c.what}`), '',
+      `${EXAMPLE.title}: ${EXAMPLE.text}`, `${EXAMPLE.why} Most people think: ${low(EXAMPLE.most)}. How it is: ${low(EXAMPLE.instead)}.`, `${EXAMPLE.ask} ${EXAMPLE.value}`, ...EXAMPLE.cases.map(c => `    ${c.when}: €${c.worth}${c.worth ? ' a week' : ''}. ${c.what}`), '',
     ]),
     'To start from it: harness workflow use zero, or harness workflow add leverage',
   ].join('\n');
@@ -801,9 +850,11 @@ const HOW_KNOWN = { heard: 'customers said so', seen: 'the numbers show it', gue
 /** Who asks for an item: customers' wishes by id, the owner or the law. */
 const askedBy = from => and(from.map(x => (x === OWNER ? 'you' : x === 'law' ? 'the law' : x)));
 
-function pveText(doc) {
+/* known: how far anybody knows what the business sees and others don't. */
+function pveText(doc, { known = '' } = {}) {
   const lines = [`${doc.title}  (${doc.id}, ${doc.kind}, version ${doc.version}${doc.parent ? `, below ${doc.parent}` : ''})`];
   if (doc.problem) lines.push('', 'The problem it solves:', ...doc.problem.split('\n').map(l => `  ${l}`));
+  if (doc.belief) lines.push('', 'What others don’t see:', ...beliefLines(doc.belief, { you: true }).map(([what, text]) => `  ${what}: ${text}`), ...(known ? [`  ${known}`] : []));
   if (wishesOf(doc).length) {
     lines.push('', 'What customers want:');
     for (const w of doc.wishes) lines.push(`  ${w.id}  ${w.text}`, `      ${w.who ? `${w.who}: ` : ''}${MATTERS[w.importance]}, ${HOW_KNOWN[w.known]}${w.source ? ` (${w.source})` : ''}`);
@@ -860,6 +911,8 @@ function uiText(r) {
 
 const HOW_TO_WIN = { question: WINNING, signs: SIGNS, sides: BEACH_SIDES, questions: BEACH_QUESTIONS, need: NEED, known: NEED_KNOWN, gives: GIVES, talk: TALK, groups: GROUPS, ask: ASK, least: LEAST, course: COURSE, stretches: STRETCHES };
 
+const ASKS = { question: BLIND_SPOT, waysIn: WAYS_IN, good: METHOD, checks: CHECKS, ends: CORNERS };
+
 export async function run(argv) {
   const { values: o, positionals: p } = parseArgs({
     args: argv, allowPositionals: true, strict: false,
@@ -873,6 +926,7 @@ export async function run(argv) {
       gives: { type: 'string' }, amount: { type: 'string' }, every: { type: 'string' }, use: { type: 'string' }, worth: { type: 'string' },
       at: { type: 'string' }, task: { type: 'string' }, parts: { type: 'string' }, repeat: { type: 'string' }, ask: { type: 'string' }, seen: { type: 'string' },
       asked: { type: 'string' }, yes: { type: 'string' }, paid: { type: 'string' }, in: { type: 'string' }, size: { type: 'string' },
+      most: { type: 'string' }, instead: { type: 'string' }, who: { type: 'string' }, test: { type: 'string' },
       shown: { type: 'string' }, did: { type: 'string' }, cost: { type: 'string' }, hours: { type: 'string' }, saw: { type: 'string' },
       same: { type: 'string' }, back: { type: 'string' }, come: { type: 'string' }, tell: { type: 'string' }, whole: { type: 'string' }, need: { type: 'string' },
       said: { type: 'string' }, what: { type: 'string' }, answer: { type: 'string' }, first: { type: 'boolean' },
@@ -920,6 +974,8 @@ export async function run(argv) {
   }
   /* How what can be lost says who decides needs no workspace either. With one it says where you stand too. */
   if (cmd === 'stakes' && !fs.existsSync(file) && !rest.length) { show(o.json ? { shape: STAKES_SHAPE, whose: WHOSE, soon: SOON } : stakesText(), o.json); return 0; }
+  /* So does the question whether you have an edge: it is there for whoever still looks for an idea. */
+  if (cmd === 'edge' && !fs.existsSync(file) && !rest.length) { show(o.json ? ASKS : blindSpotText(), o.json); return 0; }
   /* The same goes for how to find the lowest hanging fruit. */
   if (cmd === 'beachhead' && !fs.existsSync(file)) { show(o.json ? HOW_TO_WIN : beachheadText(), o.json); return 0; }
   if (!fs.existsSync(file)) throw new HarnessError('not_found', `No workspace at ${file}. Run "harness init" first, or pass --db.`);
@@ -979,7 +1035,7 @@ export async function run(argv) {
           show(o.json ? h.pve.list() : h.pve.list().map(d => `${d.id.padEnd(16)} v${d.version}  ${d.title}${d.parent ? `  (below ${d.parent})` : ''}`).join('\n') || 'No PvE yet.', o.json);
         } else if (a === 'show') {
           const doc = h.pve.get(b);
-          show(o.json ? doc : pveText(doc), o.json);
+          show(o.json ? doc : pveText(doc, { known: doc.belief ? farKnown(h.edge.of(doc.belief), { you: true }) : '' }), o.json);
         } else if (a === 'export') {
           const md = h.pve.markdown(b);
           if (o.out) { fs.writeFileSync(o.out, md); say(`Wrote ${o.out}.`); } else process.stdout.write(md);
@@ -1052,6 +1108,26 @@ export async function run(argv) {
         const now = w.step(APART).of, done = now && h.made.apart().find(m => sameSubject(m.apart.of, now));
         const looks = !now || now.look ? `The agents are asked to look it up on the web, with only ${now && now.kind !== 'business' ? 'those words' : 'its name and its website'} in the search.` : now.kind === 'ours' ? 'They start from the plan and from your numbers.' : 'The agents are asked not to look it up on the web. If they may: --look yes';
         show(o.json ? w.view(OWNER) : `The team takes this apart: ${now ? subjectName(now, { you: true }) : low(ANY)}${now && now.site ? ` (${now.site})` : ''}. ${looks}\n${done ? `It did that already: harness made ${done.id}. To have it done again: harness made back ${done.id} --note "…"\n` : ''}\n${workflowText(w.view(OWNER))}`, o.json);
+        break;
+      }
+      case 'edge': {
+        const E = h.edge, usage = 'harness edge | set --most "…" --instead "…" [--saw "…"] [--who "…"] [--test "…"] | none | others yes|no|guess --source "…" | so yes|no|guess --source "…" | heard "…" | unheard <number>. For what an idea says: --id made-2';
+        if (!a) { show(o.json ? { ...ASKS, now: E.now(), all: E.all() } : blindSpotText(h), o.json); break; }
+        const due = h.made.remakes('belief').map(x => x.id), from = o.id;
+        if (a === 'set') {
+          /* Other words are another belief: then why, who and how to find out start from nothing too. */
+          const was = (h.pve.root() || {}).belief || {}, pair = { most: o.most ?? was.most, instead: o.instead ?? was.instead }, told = ['most', 'instead', 'saw', 'who', 'test'].filter(k => o[k] != null);
+          if (!told.length) throw new HarnessError('invalid', usage);
+          E.set(OWNER, { ...(sameBelief(pair, was) ? was : {}), ...pair, ...Object.fromEntries(told.map(k => [k, o[k]])) });
+        } else if (a === 'none') { E.set(OWNER, null); show(o.json ? { now: E.now() } : `The PvE doesn’t say any more what others don’t see. It is now version ${h.pve.root().version}.`, o.json); break; }
+        else if (Object.hasOwn(CHECKS, a)) {
+          if (!['yes', 'no', 'guess'].includes(b)) throw new HarnessError('invalid', usage);
+          E.found(OWNER, a, { is: b, source: o.source, from });
+        } else if (a === 'heard') E.heard(OWNER, rest.slice(1).join(' ') || o.said, { from });
+        else if (a === 'unheard') E.unheard(OWNER, Number(b) - 1, { from });
+        else throw new HarnessError('invalid', usage);
+        const x = a === 'set' ? E.of(h.pve.root().belief) : E.of(E.about(from)), at = a === 'set' ? 'plan' : from || E.now().from, again = h.made.remakes('belief').filter(m => !due.includes(m.id));
+        show(o.json ? x : [...(a === 'set' ? [`The PvE is now version ${h.pve.root().version}.`] : []), ...standsText(h, x, at), ...(again.length ? [`The team makes again what it made on that: ${and(again.map(m => `${m.id} “${m.title}”`))}.`] : [])].join('\n'), o.json);
         break;
       }
       case 'stakes': {
@@ -1186,7 +1262,7 @@ export async function run(argv) {
           const m = a === 'use' ? h.made.use(OWNER, one(b)) : a === 'back' ? h.made.back(OWNER, one(b), o.note) : a === 'drop' ? h.made.drop(OWNER, one(b))
             : a === 'tried' ? h.made.tried(OWNER, one(b), { before: n('before'), after: n('after'), minutes: n('minutes'), note: o.note }) : a === 'skip' ? h.made.skip(OWNER, one(b))
               : a === 'choose' ? h.made.choose(OWNER, one(b), one(c)) : h.made.save(OWNER, one(b), readMade(fs.readFileSync(one(c), 'utf8'), h.made.stepOf(b)));
-          show(o.json ? m : `${madeLine(m)}${a === 'tried' ? `\n${trialText(m, { you: true })}` : m.status === 'trying' ? `\n${TRY(m)}` : m.model ? `\n${modelText(m, h.policy().currency)}${FIND(m)}` : m.apart ? `\n${apartText(m)}` : m.beach && peopleText(m, h) ? `\n${peopleText(m, h)}` : ''}`, o.json);
+          show(o.json ? m : `${madeLine(m)}${a === 'tried' ? `\n${trialText(m, { you: true })}${m.sheet.belief ? `\n${edgeText(h.edge.of(m.sheet.belief), { you: h.edge.own(m.id) })}` : ''}` : m.status === 'trying' ? `\n${TRY(m)}` : m.model ? `\n${modelText(m, h.policy().currency)}${FIND(m)}` : m.apart ? `\n${apartText(m)}` : m.beach && peopleText(m, h) ? `\n${peopleText(m, h)}` : ''}`, o.json);
         } else {
           const m = h.made.get(a === 'show' ? one(b) : a);
           /* A pit stop is about the whole PvE, and comes with the facts it was decided on. */

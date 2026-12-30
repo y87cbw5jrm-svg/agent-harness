@@ -11,12 +11,13 @@ import { DEFAULT_POLICY } from '../src/harness.js';
 import { SEARCH, WAYS, SOURCES, CHANGES, PROCESSES, PAID, PARTS, EXAMPLE, VALUE, EVERY, low } from '../src/leverage.js';
 import { plural } from '../src/util.js';
 import { icon } from './art.js';
+import { beliefField, beliefFields, ideaBelief, pairView, readBelief } from './edge.js';
 import { html, raw, button, tile, row, fold, line, area, choice, tickbox, pill } from './html.js';
 import { amount, cap, dayText, localDay, sheetView, sheetParts } from './words.js';
 
-/** What is open and what was found: picks are the changes someone tapped, words what they noticed themselves,
-    ideas what Claude found, the newest first, and fresh how many of those came last. */
-export const newMap = (was = {}) => ({ open: false, view: 'map', picks: [], words: '', ideas: [], fresh: 0, ...was, busy: null, problem: '' });
+/** What is open and what was found: picks are the changes someone tapped, words what they noticed themselves, wrong what
+    most people have wrong about it, ideas what Claude found, the newest first, and fresh how many of those came last. */
+export const newMap = (was = {}) => ({ open: false, view: 'map', picks: [], words: '', wrong: '', ideas: [], fresh: 0, ...was, busy: null, problem: '' });
 
 const inWay = (list, way) => list.filter(x => x.way === way);
 /* Before there is a business there is no currency but the usual one. */
@@ -58,7 +59,7 @@ function wayView(way, picks) {
     depends on what the crane can do with the hours it gets back. */
 const example = html`<section class="card crane"><h3>${EXAMPLE.title}</h3>
   <div class="moves" role="img" aria-label="Ten moves in the old order, eight in a better one">${[['The old order', 10], ['A better order', 8]].map(([name, n]) => html`<p><span>${name}</span><span class="coils">${Array.from({ length: 10 }, (_, i) => html`<i class="${i < n ? '' : 'gone'}"></i>`)}</span><b>${n} moves</b></p>`)}</div>
-  <p>${EXAMPLE.text}</p><h4>${EXAMPLE.ask}</h4><p>${EXAMPLE.value}</p>
+  <p>${EXAMPLE.text}</p><h4>${EXAMPLE.why}</h4>${pairView({ most: EXAMPLE.most, instead: EXAMPLE.instead, others: { is: 'yes' }, so: { is: 'yes' } }, { team: true })}<h4>${EXAMPLE.ask}</h4><p>${EXAMPLE.value}</p>
   <dl class="cases">${EXAMPLE.cases.map(c => html`<div><dt>${c.when}</dt><dd><b>${amount(c.worth, CURRENCY)}${c.worth ? ' a week' : ''}</b><span>${c.what}</span></dd></div>`)}</dl></section>`;
 
 const counting = ui => fold(ui, 'map-value', `How to count the ${low(VALUE.name)}`, html`<p>${VALUE.what}</p><ul class="items">${VALUE.rules.map(([rule, why]) => html`<li><b>${rule}</b><span>${why}</span></li>`)}</ul>`, { open: true, cls: 'card' });
@@ -76,7 +77,9 @@ function mapPage(ui) {
     <p class="big">Tap the changes you would love to get good at, and see what does the work already, for free, and what people get back.</p>
     ${Object.keys(WAYS).map(way => wayView(way, m.picks))}
     <section class="card">${area('map-words', 'What do you notice yourself?', m.words, { rows: 2, place: 'The bakery in my street throws away bread every evening.' })}
-      <p class="small mut">Something at work, at home or around you that is wasted, done twice, or decided without knowing enough. You can leave this empty.</p></section>
+      <p class="small mut">Something at work, at home or around you that is wasted, done twice, or decided without knowing enough. You can leave this empty.</p>
+      ${area('map-wrong', 'What do most people have wrong about it?', m.wrong, { rows: 2, place: 'Everybody wants fresh bread. My neighbours don’t mind.' })}
+      <p class="small mut">When you are right about that and most people aren’t, you have an edge: you can make a change that nobody else makes. You can leave this empty too.</p></section>
     <div class="two">${example}<div class="side">${counting(ui)}${elsewhere(ui)}${paid(ui)}</div></div></div>`;
 }
 
@@ -97,7 +100,7 @@ const later = v => html`<div class="apart"><h4>${v.later}</h4>${v.costs.length ?
 /** Everything about an idea someone may start from: x is what Claude found. */
 export function ideaBody(x) {
   const v = sheetView(x, CURRENCY);
-  return html`${byWay(v)}${change(v)}<h3>${x.title}</h3><p>${x.idea}</p>${worthBlock(v)}
+  return html`${byWay(v)}${change(v)}<h3>${x.title}</h3><p>${x.idea}</p>${ideaBelief(v.belief)}${worthBlock(v)}
     <dl class="facts"><div><dt>Who needs it</dt><dd>${x.who}</dd></div><div><dt>What does the work already</dt><dd>${x.free}${uses(v)}</dd></div>
       <div><dt>The first test</dt><dd>${nil(html`and ${v.time}.`)}${x.test}</dd></div><div><dt>What you measure</dt><dd>${v.measure}. ${v.rule}</dd></div></dl>${later(v)}`;
 }
@@ -147,21 +150,22 @@ function outcome(v, now) {
   return html`<p>${t.text}</p>${t.skipped ? '' : html`${t.time ? html`<p>${t.time}</p>` : ''}${t.note ? html`<p>You wrote: “${t.note}”</p>` : ''}<p class="small mut">${cap(dayText(localDay(t.at), localDay(now)))}</p>`}`;
 }
 
-/** The sheet of an idea: the change, what it is worth to people, and five rows: the change in words, the fit,
-    the trial, the evidence and the outcome. m is what madeView gives, worth what the owner can do about what
-    it is worth. */
+/** The sheet of an idea: the change, what it is worth to people, and its rows: the change in words, what others don't see
+    about it, the fit, the trial, the evidence and the outcome. m is what madeView gives, worth what the owner can do about
+    what it is worth. */
 export function sheetCard(m, now, worth = '') {
   const v = m.sheet, p = sheetParts(m);
   const box = (title, body, more = '') => html`<div><h4>${title}</h4>${typeof body === 'string' ? html`<p>${body}</p>` : body}${more}</div>`;
   const rows = [
     ['The change', box(PARTS[0], p.today), box(PARTS[1], p.then)],
+    ...(v.belief === undefined ? [] : [['What others don’t see', html`<div class="all">${ideaBelief(v.belief, { team: !m.own, all: true })}</div>`]]),
     ['The fit', box(PARTS[2], p.who), box(PARTS[3], p.free, uses(v))],
     ['The trial', box('The first test', p.test, nil(html`and ${v.time}`)), box(PARTS[5], p.ask)],
     ['The evidence', box('What you measure', `${v.measure}.`), box('What counts', v.rule)],
     ['The outcome', box('What came of it', outcome(v, now)), box(PARTS[6], p.pays)],
   ];
   return html`<div class="sheet"><div class="paper"><h3>${m.title}</h3>${byWay(v)}${change(v)}${worthBlock(v, worth)}
-    ${rows.map(([name, a, b]) => html`<section><h3>${name}</h3>${a}${b}</section>`)}</div>${later(v)}</div>`;
+    ${rows.map(([name, ...boxes]) => html`<section><h3>${name}</h3>${boxes}</section>`)}</div>${later(v)}</div>`;
 }
 
 /* ---------- a sheet the owner fills in ---------- */
@@ -189,6 +193,7 @@ export function sheetFields(step, was, currency) {
   const m = (was && was.measure) || {};
   const costs = (was && was.costs) || [], s = (was && was.saves) || {};
   return html`<div class="pairs">${[['before', 'Today, in short', was && was.before, 'Poor sequencing'], ['after', 'Then, in short', was && was.after, 'Fewer moves']].map(([k, label, value, place]) => html`<div>${line(f(k), label, value, place)}</div>`)}</div>
+    <fieldset><legend>What others don’t see</legend><p class="small mut">Why is this change still there to make? When you see nothing that others don’t, leave this empty.</p>${beliefFields(f, was && was.belief)}</fieldset>
     <fieldset><legend>${VALUE.name}</legend><p class="small mut">${VALUE.what} You can leave this empty, and ask them while you try it.</p>
       ${worthFields(f, s, currency)}${choice(f('known'), 'How do you know?', s.known || 'guess', SURE)}${line(f('source'), 'Who said it, or which numbers show it?', s.source)}</fieldset>
     <fieldset><legend>The trial, in numbers</legend>${line(f('measure'), 'What do you measure, before and after?', m.what, 'Crane moves for the same ten orders')}
@@ -205,7 +210,7 @@ const WORTH = [[/^(?:saves\.what |“.*” in saves\.what )/, 'gives'], [/^saves
 export const worthField = refusal => (WORTH.find(([re]) => re.test(refusal)) || ['', 'gives'])[1];
 /* The field that goes with what it refuses about the rest of a sheet. */
 const FIELDS = [...WORTH, [/^Say what changes/, 'before'], [/^measure\.what /, 'measure'], [/^(?:measure\.least |Nothing can go down)/, 'least'], [/^minutes /, 'minutes'], [/^uses /, `use-${SOURCES[0].id}`], [/^(?:Say what each cost|The cost of|At most \d+ costs)/, 'cost-0-what']];
-export const fieldOf = (step, refusal) => { const hit = FIELDS.find(([re]) => re.test(refusal)); return hit ? `w-${step}-${hit[1]}` : ''; };
+export const fieldOf = (step, refusal) => { const hit = (FIELDS.find(([re]) => re.test(refusal)) || [])[1] || beliefField(refusal); return hit ? `w-${step}-${hit}` : ''; };
 
 /** What the owner filled in, as a sheet. field reads one, ticked a tick box, number what is typed as one. */
 export function readSheet(step, { field, ticked, number }) {
@@ -218,6 +223,6 @@ export function readSheet(step, { field, ticked, number }) {
   return {
     way: field(f('way')), uses: SOURCES.filter(s => ticked(f(`use-${s.id}`))).map(s => s.id), before: field(f('before')), after: field(f('after')), minutes: number(field(f('minutes'))),
     measure: { what: field(f('measure')), better: field(f('better')), least: number(field(f('least'))), percent: field(f('unit')) === '%' }, costs,
-    saves: { ...readWorth(f, { field, number }), known: field(f('known')), source: field(f('source')) },
+    belief: readBelief(f, { field }), saves: { ...readWorth(f, { field, number }), known: field(f('known')), source: field(f('source')) },
   };
 }

@@ -8,7 +8,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createServer, INSTRUCTIONS } from '../src/mcp.js';
 import { OWNER } from '../src/harness.js';
-import { workspace, analysis, version, sheet, meet, EXAMPLE_MD, ROOT } from './helpers.js';
+import { workspace, analysis, version, sheet, belief, meet, EXAMPLE_MD, ROOT } from './helpers.js';
 
 async function connect(h, agent) {
   const server = createServer(h, agent);
@@ -269,7 +269,8 @@ test('the leverage map over MCP: an idea whose first test is free, and the team 
     assert.match(map, /^Where is a lot of energy, intelligence, attention or motivation already being spent/);
     assert.match(map, /Poor sequencing → Fewer moves \(Warehouse\): A better order\. Gives back: crane hours; the best other use: orders that wait for the crane now\./);
     assert.match(map, /What a change is worth is the opportunity cost it saves: what people get back, for the best other thing they would do with it\./);
-    assert.ok(map.length < 9500, `the map is ${map.length} characters`);
+    assert.match(map, /What do most people think about this problem that you believe is wrong\?/);
+    assert.ok(map.length < 10500, `the map is ${map.length} characters`);
 
     /* What costs money is refused in words the agent can work with, and so is a draft without a test. */
     const paid = version(h, 'leverage');
@@ -281,6 +282,11 @@ test('the leverage map over MCP: an idea whose first test is free, and the team 
     /* Every idea says what it saves people, and a number nobody gave is not made up. */
     const silent = await call(ana, 'make_draft', { step: 'leverage', ...version(h, 'leverage', { sheet: sheet({ saves: undefined }) }) });
     assert.ok(silent.error && /sheet\.saves/.test(silent.text), silent.text);
+    /* And what most people get wrong, or that it has nothing like that. Only a test can show who is right, so without one it is refused. */
+    const mute = await call(ana, 'make_draft', { step: 'leverage', ...version(h, 'leverage', { sheet: sheet({ belief: undefined }) }) });
+    assert.ok(mute.error && /sheet\.belief/.test(mute.text), mute.text);
+    assert.match((await call(ana, 'make_draft', { step: 'leverage', ...version(h, 'leverage', { sheet: sheet({ belief: belief({ saw: '' }) }) }) })).text, /^invalid: Say in belief\.saw what you saw that doesn’t fit what most people think\./);
+    assert.match((await call(ana, 'make_draft', { step: 'leverage', ...version(h, 'leverage', { sheet: sheet({ belief: { plan: true, test: 'It takes less time.' } }) }) })).text, /^invalid: The plan doesn’t say yet what others don’t see, so write it out/);
     const { amount, use, what } = sheet().saves;
     assert.match((await call(ana, 'make_draft', { step: 'leverage', ...version(h, 'leverage', { sheet: sheet({ saves: { what, use, amount } }) }) })).text, /^invalid: saves\.source says where a number comes from: .*never make one up/);
     const round = (await call(ana, 'make_draft', { step: 'leverage', ...version(h, 'leverage') })).value;

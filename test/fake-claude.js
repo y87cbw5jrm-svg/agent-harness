@@ -37,6 +37,9 @@
    - muchToLose: [ids]: what these agents draft can't be undone, and customers pay for it when it goes wrong.
    - danger: ben sees a danger in the draft that has this in it.
    - hastyStakes: what can be lost, as a model writes it in a hurry: signs in the amounts, "our own loss" for us.
+   - belief: the plan says what others don't see: true, or loose when it is written down in a hurry, under other names.
+   - noBelief: the first idea ana makes says nothing about what others don't see, so the harness refuses it and the app
+     asks again.
    - loose: the plan and the advice of a pit stop as a model writes them when it doesn't look closely: wishes
      without an id or with one twice, "Go on" for go_on, a change without its wrapping, ids with "business:".
    - wordy: names and sentences as long as a real model tends to write them.
@@ -66,6 +69,10 @@ const DRAFT = {
   howToCheck: 'Look at the weekly numbers: visits, trials, payments and refunds.',
   currency: 'EUR',
 };
+
+/* What others don't see, in the plan. Written in a hurry it has another name for why, and a line in place of nothing. */
+export const BELIEF = { most: 'Families want more recipes to choose from', instead: 'They are tired of choosing', saw: 'They save forty recipes and cook the same five.', who: 'parents who gave up on every recipe app', test: 'More of them pay when the week is chosen for them. When most people are right, more of them pay with more recipes.' };
+const HASTILY = [{ most: BELIEF.most, instead: `${BELIEF.instead}.`, why: BELIEF.saw, who: '', test: BELIEF.test }];
 
 /* The same plan, written down loosely. */
 const LOOSE = {
@@ -209,10 +216,11 @@ const PIT = {
 /* The same changes without their wrapping. */
 const flat = ({ why, change }) => ({ reason: why, ...change, ...(change.id ? { id: `business:${change.id}` } : {}) });
 
-/* The test sheet of an idea: cas looks in another direction. */
+/* The test sheet of an idea: cas looks in another direction, and sees nothing there that others don't. */
+const LIST = { most: 'Shopping takes long because the shop is big and busy', instead: 'People walk back and forth, because their list isn’t in the order of the shop', saw: 'Somebody with ten things on a list passed the bread three times.', who: 'parents who shop with a child along', test: 'The same ten things take less time in the order of the shop. When most people are right, it takes as long as before.' };
 const sheetOf = me => (me === 'cas'
-  ? { way: 'coordinate', uses: ['interest'], before: 'Everyone shops alone', after: 'One shop for the street', minutes: 90, measure: { what: 'trips to the shop in one week', better: 'less', least: 2, percent: false }, saves: { what: 'trips to the shop', use: 'An evening at home', amount: null, every: 'week', worth: null, source: '' }, costs: [] }
-  : { way: 'inform', uses: ['knowledge', 'time'], before: 'A list in any order', after: 'One walk through the shop', minutes: 60, measure: { what: 'minutes in the shop for the same ten things', better: 'less', least: '15%' }, saves: { what: 'minutes in the shop', use: 'Eat with the children', amount: '15', every: 'week', worth: null, source: 'one trip the owner timed' }, costs: [{ what: 'A map of every shop', amount: null, every: 'month' }, { what: 'Someone who keeps the maps right', amount: 200, every: 'month' }] });
+  ? { belief: 'none', way: 'coordinate', uses: ['interest'], before: 'Everyone shops alone', after: 'One shop for the street', minutes: 90, measure: { what: 'trips to the shop in one week', better: 'less', least: 2, percent: false }, saves: { what: 'trips to the shop', use: 'An evening at home', amount: null, every: 'week', worth: null, source: '' }, costs: [] }
+  : { belief: LIST, way: 'inform', uses: ['knowledge', 'time'], before: 'A list in any order', after: 'One walk through the shop', minutes: 60, measure: { what: 'minutes in the shop for the same ten things', better: 'less', least: '15%' }, saves: { what: 'minutes in the shop', use: 'Eat with the children', amount: '15', every: 'week', worth: null, source: 'one trip the owner timed' }, costs: [{ what: 'A map of every shop', amount: null, every: 'month' }, { what: 'Someone who keeps the maps right', amount: 200, every: 'month' }] });
 
 /* The sums of a business model, by where the agent starts, so that no two are the same. The second is written
    loosely: signs in the amounts, and the words people use for how often. */
@@ -233,8 +241,9 @@ const modelFrom = (start, loss, t) => {
 
 /* Ideas for an owner without one, from the changes on the leverage map, each with what it gives people back. */
 const back = (what, use, more) => ({ what, use, amount: null, every: 'week', worth: null, source: '', ...more });
+const CRANE = { most: 'Loading takes long because there is only one crane', instead: 'The crane goes back all the time, because the stones lie in the wrong order', saw: 'It lifted the same stone three times to load one truck.', who: 'crane drivers', test: 'The same ten orders take fewer moves in a better order. When most people are right, they take as many.' };
 const idea = (title, before, after, more) => ({
-  title, way: 'inform', uses: ['knowledge', 'time'], before, after, who: 'Small warehouses with one crane. The crane is the bottleneck on busy days.', free: 'The crane, the crew and the list of orders are there every day.',
+  belief: CRANE, title, way: 'inform', uses: ['knowledge', 'time'], before, after, who: 'Small warehouses with one crane. The crane is the bottleneck on busy days.', free: 'The crane, the crew and the list of orders are there every day.',
   test: 'Take the list of ten past orders. Play them out on paper in the old order and in a better one, and count the moves.', minutes: 60,
   measure: { what: 'crane moves for the same ten orders', better: 'less', least: 10, percent: true },
   saves: back('crane hours', 'move orders that wait for the crane now'), costs: [{ what: 'A tool that keeps the order up to date', amount: null, every: 'month' }],
@@ -242,10 +251,10 @@ const idea = (title, before, after, more) => ({
 });
 const IDEAS = [
   idea('Fewer moves for the crane', 'Poor sequencing', 'Fewer moves'),
-  idea('One route for the street', 'Scattered rides', 'One shared ride', { way: 'coordinate', uses: ['interest'], costs: [], saves: back('evening drives', 'stay home with the children') }),
-  idea('Offcuts for makers', 'Leftover wood', 'Usable stock', { way: 'redirect', uses: ['waste'], saves: back('boards a maker buys new now', 'buy better tools', { amount: 40, worth: '60', every: 'month', source: 'the price list of the sawmill' }), costs: [{ what: 'A van', amount: 35, every: 'day' }, { what: 'A place to keep the wood', amount: 60, every: 'month' }] }),
+  idea('One route for the street', 'Scattered rides', 'One shared ride', { belief: null, way: 'coordinate', uses: ['interest'], costs: [], saves: back('evening drives', 'stay home with the children') }),
+  idea('Offcuts for makers', 'Leftover wood', 'Usable stock', { belief: { most: 'Leftover wood is waste', instead: 'Makers want short boards, because they saw them short anyway', saw: 'Somebody bought two metres and sawed it in five at the door.', who: '', test: 'Makers take the short ones when they lie next to the long ones. When most people are right, nobody does.' }, way: 'redirect', uses: ['waste'], saves: back('boards a maker buys new now', 'buy better tools', { amount: 40, worth: '60', every: 'month', source: 'the price list of the sawmill' }), costs: [{ what: 'A van', amount: 35, every: 'day' }, { what: 'A place to keep the wood', amount: 60, every: 'month' }] }),
 ];
-const MORE_IDEAS = [idea('Shifts that fit', 'Gaps in the week', 'Full shifts', { way: 'coordinate', uses: ['interest'], saves: back('hours of calling around', 'serve the customers who wait') }), idea('The question behind the form', 'Mixed forms', 'Routed cases', { saves: back('forms sent to the wrong desk', 'answer the cases that wait') })];
+const MORE_IDEAS = [idea('Shifts that fit', 'Gaps in the week', 'Full shifts', { belief: null, way: 'coordinate', uses: ['interest'], saves: back('hours of calling around', 'serve the customers who wait') }), idea('The question behind the form', 'Mixed forms', 'Routed cases', { belief: 'Nothing.', saves: back('forms sent to the wrong desk', 'answer the cases that wait') })];
 
 /* A business taken apart, by the side from which the agent starts, so that no two are the same: which parts hold it
    up, and which ones nobody would miss. */
@@ -297,7 +306,7 @@ function found(t, big, hasty) {
   return { title, beach: big ? { ...b, groups: [group(SQUARE, { name: 'Parents who both work', size: 2000000, source: 'The bureau for statistics' }), ...b.groups.slice(1)] } : b };
 }
 
-function made(t, me, urgent, paid, { pit, loose, loss, all, big, hasty }) {
+function made(t, me, urgent, paid, { pit, loose, loss, all, big, hasty, blind }) {
   const name = /Task: make your own version of “([^”]+)”/.exec(t)[1];
   if (t.includes('"apart": {')) {
     const { title, about, apart } = pieces(t, /Start on the side of the (\w+)/.exec(t)[1], { all }), names = [...t.matchAll(/\{"name": "([^"]+)", "text": "\.\.\.", "facts"/g)].map(m => m[1]);
@@ -308,7 +317,7 @@ function made(t, me, urgent, paid, { pit, loose, loss, all, big, hasty }) {
   if (stop) PARTS['What we advise, and why'] = stop.text;
   const text = p => (me === 'cas' ? (PARTS[p] || `${p}.`).split(/(?<=[.!?]) /)[0] : PARTS[p] || `${p}: as the owner asked.`);
   const title = { 'Your customers': 'Two busy parents', 'The offer': 'Seven dinners, five minutes', 'The page': 'The week, already planned', 'Marketing and sales funnel': 'From a search to every Sunday', 'Content plan': 'Back to school', 'Look back': 'A finished example works', 'The leverage map': 'The list in the order of the shop', 'Pit stop': stop && stop.title }[name] || name;
-  const sheet = t.includes('"sheet": {') ? { sheet: sheetOf(me) } : {};
+  const { belief, ...own } = sheetOf(me), sheet = t.includes('"sheet": {') ? { sheet: blind ? own : { belief: t.includes('{"plan": true, "test"') && belief !== 'none' ? { plan: true, test: 'The week that is chosen for them takes less time to shop for.' } : belief, ...own } } : {};
   if (t.includes('"beach": {')) return { ...found(t, big, hasty), serves: ['P1', 'W1'], parts: parts.map(p => ({ name: p, text: text(p) })) };
   const start = (/"model": \{"start": "(\w+)"/.exec(t) || [])[1];
   return {
@@ -367,10 +376,10 @@ const LONG_NAMES = { trial: 'families who started a free trial', paid: 'families
 const longer = v => (Array.isArray(v) ? v.map(longer) : v && typeof v === 'object'
   ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === 'metricNames' ? LONG_NAMES : typeof x === 'string' ? x + (MORE[k] || '') : longer(x)])) : v);
 
-export function fakeClaude({ lensMissing = false, passAnalysis = 0, urgentCopy = false, uiKit = false, offKit = false, budget = 150, wordy = false, wait = 0, steps = null, urgentStep = false, language = 'English', passMake = 0, paidTest = false, paidIdeas = 0, lossModel = false, bigGroup = false, looseNeed = false, web = 'found', allBears = false, paidBack = 0, pit = 'go_on', loose = false, canLose = null, tryHours = null, muchToLose = [], danger = '', hastyStakes = false } = {}) {
+export function fakeClaude({ lensMissing = false, passAnalysis = 0, urgentCopy = false, uiKit = false, offKit = false, budget = 150, wordy = false, wait = 0, steps = null, urgentStep = false, language = 'English', passMake = 0, paidTest = false, paidIdeas = 0, lossModel = false, bigGroup = false, looseNeed = false, web = 'found', allBears = false, paidBack = 0, pit = 'go_on', loose = false, belief = false, noBelief = false, canLose = null, tryHours = null, muchToLose = [], danger = '', hastyStakes = false } = {}) {
   const ui = uiKit ? { off: offKit } : null;
   const words = language === 'Dutch' ? { paid: 'betalende klanten', trial: 'proefperiodes', refunds: 'terugbetalingen' } : { paid: 'paying customers', trial: 'trials', refunds: 'refunds' };
-  const draft = { ...DRAFT, ...(loose ? LOOSE : {}), constraints: [{ text: `Advertising costs at most €${budget} a day.`, metric: `daily_spend <= ${budget}`, from: ['owner'] }, ...(uiKit ? [KIT] : []),
+  const draft = { ...DRAFT, ...(loose ? LOOSE : {}), ...(belief ? { belief: belief === 'loose' ? HASTILY : BELIEF } : {}), constraints: [{ text: `Advertising costs at most €${budget} a day.`, metric: `daily_spend <= ${budget}`, from: ['owner'] }, ...(uiKit ? [KIT] : []),
     ...(canLose == null ? [] : [{ text: `Trying things out may cost at most €${canLose} in all.`, metric: `to_lose <= ${canLose}`, from: ['owner'] }]),
     ...(tryHours == null ? [] : [{ text: `There are at most ${tryHours} hours a week to try things out.`, metric: `try_hours <= ${tryHours}`, from: ['owner'] }])] };
   const lose = (t, me) => (t.includes('"stakes": {"money"') ? { stakes: muchToLose.includes(me) ? MUCH : hastyStakes ? HASTY : LITTLE } : {});
@@ -402,7 +411,7 @@ export function fakeClaude({ lensMissing = false, passAnalysis = 0, urgentCopy =
       const refusedBefore = t.includes('refused by the harness');
       if (!refusedBefore) makeCalls[me] = (makeCalls[me] || 0) + 1;
       if (makeCalls[me] <= passMake) return { pass: true };
-      return { ...made(t, me, urgentStep && me === 'ana' && !refusedBefore, paidTest && me === 'ana' && !refusedBefore, { pit, loose, loss: lossModel && me === 'ana' && !refusedBefore, big: bigGroup && me === 'ana' && !refusedBefore, hasty: looseNeed, all: allBears && me === 'ana' && !refusedBefore }), ...lose(t, me) };
+      return { ...made(t, me, urgentStep && me === 'ana' && !refusedBefore, paidTest && me === 'ana' && !refusedBefore, { pit, loose, loss: lossModel && me === 'ana' && !refusedBefore, big: bigGroup && me === 'ana' && !refusedBefore, hasty: looseNeed, all: allBears && me === 'ana' && !refusedBefore, blind: noBelief && me === 'ana' && !refusedBefore }), ...lose(t, me) };
     }
     if (t.includes('Wicked Problems analysis')) {
       const refusedBefore = t.includes('refused by the harness');
@@ -414,7 +423,7 @@ export function fakeClaude({ lensMissing = false, passAnalysis = 0, urgentCopy =
     }
     if (t.includes('design one A/B test')) {
       if (me === 'cas') return { pass: true };
-      return { ...design(me, urgentCopy, ui, wait), ...lose(t, me) };
+      return { ...design(me, urgentCopy, ui, wait), ...(t.includes('"belief": true') ? { belief: me === 'ben' ? 'false' : true } : {}), ...lose(t, me) };
     }
     if (t.includes('draft your own rewrite of the test')) {
       return { hypothesis: 'If new users are guided to make a first plan, with the price shown from the start, then more of them pay. Traffic is a guess.', variants: built(VERSIONS, ui && { off: false }) };

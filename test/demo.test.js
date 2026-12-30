@@ -31,6 +31,8 @@ test('the demo runs a season and tells the intended story', async () => {
       'the guest recipe waited for the owner, went back, and came again; the first idea from the map was tried and dropped, the second held');
     assert.deepEqual([s.saves.guess, s.saves.found].map(x => [x.amount, x.every, x.worth, x.known]), [[20, 'week', null, 'guess'], [17, 'week', 5, 'heard']],
       'the team guessed what the second idea is worth to people, and the owner asked them');
+    assert.deepEqual(s.beliefs, ['People walk back and forth, because their list isn’t in the order of the shop: wrong', 'Neighbours would gladly take turns, and nobody dares to ask: edge'],
+      'the same two tests showed who was right about what most people think: first they were, and then ben was');
     assert.deepEqual(s.pit, { advice: 'change', decided: 'change', changes: [1, 2], thin: 2, thinAfter: 0 }, 'at the pit stop a wish that was a guess got its source and its answer, and the owner left out one change');
     assert.deepEqual([s.seats.seats, s.seats.active, s.seats.waiting], [4, ['ana', 'ben', 'cas', 'dex'], []], 'dex waited all season, and the bigger budget seats him');
     assert.ok(s.events > 150);

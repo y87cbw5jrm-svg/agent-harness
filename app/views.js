@@ -12,6 +12,7 @@ import { apartFields, besideApart, nameOf as tookApart, stepSubject, subjectLine
 import { appState, checkDraft, nextStep, todo, questionsAhead, NAMES, STAGE_STEP } from './agents.js';
 import { crew, face, icon, looks, me } from './art.js';
 import { askGroups, beachCard, beachFields, besideBeach, countForm, decidedView, groupsView } from './beachhead.js';
+import { beliefPart, edgeCard, hasBeliefPart, testSees, testShows } from './edge.js';
 import { askNow, needCard } from './needs.js';
 import { goesOfTest, goesView, missCard, onlyThese, othersPart, sideCard, stakeBlock, stakeLine, wentPart } from './stakes.js';
 import { CLOSING, besideIt, docsCard, goOnRow, newsCard, readIt, testDocs } from './documents.js';
@@ -66,8 +67,9 @@ export function chatView(h, ui) {
   const tap = !talking && !ui.problem && last.role === 'claude';
   const quiet = !talking && !ui.problem && last.role === 'owner'; /* stopped, or closed before the answer came */
   const thin = complete ? thinView(h).map(x => x.text) : [];
-  const taps = !tap ? [] : [...(last.suggestions || []).map((s, i) => button('answer', s, { n: i, text: s, pic: 'up', off: !ui.claude })),
-    ...(complete && app.ready ? [] : [button('answer', 'I don’t know, you choose', { n: 'any', text: 'I don’t know. Choose what usually works best, and tell me what you chose.', pic: 'up', off: !ui.claude })])];
+  /* With one answer to tap, that says that they don't know it yet: what others don't see nobody can choose for them. */
+  const said = last.suggestions || [], taps = !tap ? [] : [...said.map((s, i) => button('answer', s, { n: i, text: s, pic: 'up', off: !ui.claude })),
+    ...((complete && app.ready) || said.length === 1 ? [] : [button('answer', 'I don’t know, you choose', { n: 'any', text: 'I don’t know. Choose what usually works best, and tell me what you chose.', pic: 'up', off: !ui.claude })])];
   return html`${app.turns.map(t => (t.role === 'owner' ? html`<div class="msg owner">${t.text}</div>` : html`<div class="by">${raw(me())}<div class="msg claude">${t.text}</div></div>`))}
     ${talking && ui.busy.said ? html`<div class="msg owner">${ui.busy.said}</div>` : ''}
     ${talking ? html`<div class="by busy">${raw(me())}<div class="msg claude ${ui.busy.text ? '' : 'wait'}" id="live">${ui.busy.text || 'Claude is thinking…'}</div></div>${ui.busy.text ? '' : permission(ui)}` : ''}
@@ -118,6 +120,7 @@ function planBody(h, ui) {
   const guess = p.agreedAt && thinView(h).find(x => x.kind === 'guess');
   return html`<dl class="offer">${p.offer.map(([k, v]) => html`<div><dt>${k}</dt><dd>${v}</dd></div>`)}</dl>
     ${p.problem ? part('problem', 'live', 'The problem it solves', html`<p>${p.problem}</p>`) : ''}
+    ${hasBeliefPart(p) ? part('sees', 'you', 'What others don’t see', beliefPart(h, ui, p)) : ''}
     ${p.wishes.length ? part('wishes', 'live', 'What customers want', html`${guess ? html`<p class="mut">${guess.text}</p>` : ''}<ul class="items">${p.wishes.map(w => wish(ui, w, p.agreedAt))}</ul>`) : ''}
     ${points('must', 'you', 'Must always be true', p.must, now)}${points('limit', 'you', 'Fixed limits', p.limits, now)}${points('better', 'team', 'What the team improves', p.better, now)}
     ${p.decided.length ? part('yes', 'you', 'What you decided', html`<ul class="items">${p.decided.map(d => html`<li><b>${d.label}</b><span>${d.value}</span></li>`)}</ul>`) : ''}
@@ -235,7 +238,7 @@ function approvalCard(h, ui, x) {
   const change = ui.asking === `change:${t.id}`, drop = ui.asking === `drop:${t.id}`, sure = ui.asking === `start:${t.id}`;
   const open = openTasks(h, t.id).length;
   const high = !!t.stakes && t.stakes.high;
-  return html`<section class="card you"><h2>${v.title}</h2>${high ? stakeBlock(t.stakes) : ''}<p>${t.idea}</p>${versions(t)}${high ? '' : stakeBlock(t.stakes)}<p>${t.size}</p>${chanceLine(t)}${besideIt(h, x)}
+  return html`<section class="card you"><h2>${v.title}</h2>${high ? stakeBlock(t.stakes) : ''}<p>${t.idea}</p>${versions(t)}${testSees(t.sees)}${high ? '' : stakeBlock(t.stakes)}<p>${t.size}</p>${chanceLine(t)}${besideIt(h, x)}
     ${buildList(h, t.id)}
     <h3>Then start it</h3><p>${v.text} So start once ${t.versions.length > 2 ? 'every version works' : 'both versions work'}.</p>${v.points.map(p => html`<p class="small mut">${p}</p>`)}
     ${change ? html`<label for="change-${t.id}">What should be different?</label><textarea id="change-${t.id}" rows="3" data-keep></textarea>
@@ -312,14 +315,14 @@ function tryCard(h, ui, x) {
   return html`<section class="card you"><h2>${v.title}</h2><p>${v.text}</p>
     <div class="paper">${change(m.sheet)}${costsNothing(m.sheet)}<p>${p.test}</p><h4>Whose permission or equipment it needs</h4><p>${p.ask}</p><h4>What to ask the people who need it</h4><p>“${VALUE.ask}”</p></div>
     <h3>${m.sheet.measure}</h3><p>${m.sheet.rule}</p>
-    ${found ? html`<p class="big">${found.text}</p><p>${found.held ? 'The team builds on it from here.' : 'The team drops it, and looks for another.'} Is this what you measured? It can’t be changed after this.</p>
+    ${found ? html`<p class="big">${found.text}</p>${testShows(h, ui, m, found)}<p>${found.held ? 'The team builds on it from here.' : 'The team drops it, and looks for another.'} Is this what you measured? It can’t be changed after this.</p>
       ${row(button('tried', 'Yes, save it', { id: m.id, sure: 'yes', kind: 'primary', pic: 'check' }), button('never-mind', 'Change the numbers'))}`
     : skip ? html`<p><b>Skip the test?</b> The team then builds on the idea without knowing whether it helps.</p>${row(button('skip-made', 'Skip it', { id: m.id, kind: 'primary' }), button('never-mind', 'I’ll try it first'))}`
       : [`change:${m.id}`, `drop:${m.id}`].includes(ui.asking) ? madeActions(ui, m, [])
         : html`<div class="write"><div class="pairs"><div>${line(f('before'), 'Before the change', '', '', 'decimal')}</div><div>${line(f('after'), 'After the change', '', '', 'decimal')}</div></div>
             <div class="pairs"><div>${line(f('minutes'), 'Minutes it took you, if you know', '', '', 'numeric')}</div></div>${area(f('note'), 'What did you notice? You can leave this empty.', '', { rows: 2 })}</div>
           ${row(button('tried', 'See what it says', { id: m.id, kind: 'primary', pic: 'on' }), askChange(m), writeIt(m.step, 'Change it yourself'), button('ask', 'Skip the test', { id: `skip:${m.id}` }), button('ask', 'Drop the idea', { id: `drop:${m.id}`, kind: 'link' }))}`}
-    ${worthBlock(m.sheet, askWorth(h, ui, m))}${fold(ui, `sheet-${m.id}`, 'The whole idea', partsOf(h, ui, m))}</section>`;
+    ${found ? '' : testShows(h, ui, m)}${worthBlock(m.sheet, askWorth(h, ui, m))}${fold(ui, `sheet-${m.id}`, 'The whole idea', partsOf(h, ui, m))}</section>`;
 }
 
 /** The owner asks a few people in every group. What the numbers decide is shown before it counts, because the team
@@ -495,7 +498,7 @@ export function todayView(h, ui) {
   const growth = growthViews(h).map(g => html`<section class="card"><h2>${g.title}</h2><p>${g.text}</p><p class="small mut">${g.next}</p></section>`);
   /* On a wide screen what people need stands next to what they get for it, and that takes the wide column. */
   const needs = needCard(h, ui);
-  return html`<div class="two today"><div class="main">${first}${cards}${ui.phone ? '' : needs}</div><div class="side">${newsCard(h, waits)}${beachCard(h, ui)}${ui.phone ? needs : ''}${missCard(h, ui)}${restsCard(h, ui)}${growth}${storyView(h, ui)}</div></div>`;
+  return html`<div class="two today"><div class="main">${first}${cards}${ui.phone ? '' : needs}</div><div class="side">${newsCard(h, waits)}${beachCard(h, ui)}${edgeCard(h, ui)}${ui.phone ? needs : ''}${missCard(h, ui)}${restsCard(h, ui)}${growth}${storyView(h, ui)}</div></div>`;
 }
 
 /* ---------- tests ---------- */
@@ -511,7 +514,7 @@ function testCard(h, ui, id, docs) {
   const end = ui.asking === `end:${id}`;
   return html`<article class="card test" id="at-${id}"><p>${pill(t.label, t.tone)}</p><h2>${t.title}</h2>
     ${t.result ? html`<p class="big">${t.result}</p>` : ''}${t.after ? html`<p>From then on everyone gets version ${t.after.version}, “${t.after.name}”.</p>` : ''}<p>${t.idea}</p>
-    ${t.day && !t.quick ? html`<p>Day ${t.day.n} of about ${t.day.of}.</p>` : ''}${progress(t)}${goesView(goesOfTest(h, h.experiments.get(id)))}
+    ${t.day && !t.quick ? html`<p>Day ${t.day.n} of about ${t.day.of}.</p>` : ''}${progress(t)}${goesView(goesOfTest(h, h.experiments.get(id)))}${testSees(t.sees)}
     ${t.soFar ? fold(ui, `far-${id}`, 'How it goes so far', html`<ul class="items">${t.soFar.map(s => html`<li><b>Version ${s.version}</b><span>${s.text}</span></li>`)}</ul>
       <p class="small mut">Don’t decide on this. An early lead often disappears, so the test only decides ${t.quick ? 'when its days are over' : 'once enough people have come in'}.</p>`) : ''}
     ${t.advice ? html`<p>${t.advice}</p>` : ''}
@@ -693,7 +696,7 @@ function madeFold(h, ui, id) {
     dropped: again, replaced: [copy], failed: [copy],
   }[m.status] || [];
   return html`<div id="at-${id}">${fold(ui, id, title, ui.asking === `write:${m.step}:${id}` ? writeForm(h, m.step, id) : html`${m.stop ? pastStop(h, ui, m) : partsOf(h, ui, m, askWorth(h, ui, m))}${servesText(m)}${m.tried ? html`<p>${m.tried}</p>` : ''}
-    ${m.note ? html`<p>You asked for a change: “${m.note}”</p>` : ''}${m.stale ? html`<p>Your plan has changed since. Ask for a change if this no longer fits it.</p>` : ''}${m.outgrown ? html`<p>${{ group: 'The team captures another small group now, so it makes this again.', need: 'These people turned out to need something else, so the team makes this again.', model: 'The business model has changed since, so the team makes this again.' }[m.outgrown]}</p>` : ''}
+    ${m.note ? html`<p>You asked for a change: “${m.note}”</p>` : ''}${m.stale ? html`<p>Your plan has changed since. Ask for a change if this no longer fits it.</p>` : ''}${m.outgrown ? html`<p>${{ group: 'The team captures another small group now, so it makes this again.', need: 'These people turned out to need something else, so the team makes this again.', model: 'The business model has changed since, so the team makes this again.', belief: 'What this was made on turned out not to be so, so the team makes this again.' }[m.outgrown]}</p>` : ''}
     ${actions.length ? madeActions(ui, m, actions) : ''}${m.meeting ? html`<p>${button('see', 'How the team decided on it', { tab: 'team', id: m.meeting, n: id, kind: 'link' })}</p>` : ''}`, { cls: 'card' })}</div>`;
 }
 
@@ -842,7 +845,7 @@ export const tabBar = (tab, n) => TABS.map(([id, label]) => html`<button type="b
 
 /* How a business goes, for someone who starts one: the same stations as in its flow. */
 const HOW = [
-  ['plan', 'you', 'You', 'Make a plan with Claude', 'The problem you solve, what customers want, what must never go wrong, and what you can afford to lose.'],
+  ['plan', 'you', 'You', 'Make a plan with Claude', 'The problem you solve and what most people get wrong about it, what customers want, what must never go wrong, and what you can afford to lose.'],
   ['meet', 'team', 'The team', 'Decides what to try', 'Each agent proposes something and says what can be lost with it. With little to lose they try several side by side. With much to lose they weigh it first, and you decide.'],
   ['yes', 'you', 'You', 'Put it in front of people', 'Nothing goes out without you. You get the texts to copy, and instructions for building the rest: for yourself, for someone you know or for Claude in a new chat.'],
   ['people', 'live', 'Real people', 'Try the versions', 'You fill in how many saw each one, how many said yes or paid, and how much.'],

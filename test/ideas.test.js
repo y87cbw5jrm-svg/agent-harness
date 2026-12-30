@@ -64,7 +64,7 @@ test('a picked idea goes into the interview as it is: no money to start with, an
   await interviewTurn(h, ask, '');
   const p = ask.calls.at(-1);
   assert.match(p, /The owner found this idea on the leverage map, where a business starts at no cost\. Where the owner's own words differ, those count\.\n“Fewer moves for the crane”\./);
-  assert.match(p, /The change: Poor sequencing → Fewer moves\nHow: Inform: improve a decision\nRuns on: Existing knowledge, Time and repetition\nOpportunity cost saved: Crane hours\. The best other use: move orders that wait for the crane now\. Nobody knows yet how much that is, or what it is worth to them\. A guess so far\nThe first test costs: €0, and about 60 minutes of the owner’s time\n/);
+  assert.match(p, /The change: Poor sequencing → Fewer moves\nMost people think: Loading takes long because there is only one crane\nWe believe: The crane goes back all the time, because the stones lie in the wrong order\nWhy we think so: It lifted the same stone three times to load one truck\.\nWho feels it already: crane drivers\nWhat shows who is right: .*\nHow: Inform: improve a decision\nRuns on: Existing knowledge, Time and repetition\nOpportunity cost saved: Crane hours\. The best other use: move orders that wait for the crane now\. Nobody knows yet how much that is, or what it is worth to them\. A guess so far\nThe first test costs: €0, and about 60 minutes of the owner’s time\n/);
   assert.match(p, /What it may cost later, only if it holds: A tool that keeps the order up to date: nobody knows how much yet\n/);
   assert.match(p, /So the budget is "daily_spend <= 0" until the owner says otherwise, .* and the steps start with leverage\. Don't ask again/);
   /* Without an idea from the map, nothing about it but that starting for free is fine. */
@@ -87,11 +87,12 @@ test('the team makes an idea with a free test, and waits while the owner tries i
   assert.match(p, /estimates the chance that the owner’s first test shows that each helps/);
   assert.match(p, /The leverage map, to look for a change on:\nWhere is a lot of energy/);
   assert.match(p, /Start from the change you are most curious about yourself/);
-  assert.match(p, /"sheet": \{"way": "inform"/);
+  assert.match(p, /"sheet": \{"belief": \{"most": "[^}]*\},\n  "way": "inform"/);
   assert.match(p, /- "saves" says what opportunity cost it saves, because that is what the change is worth to people\. Look for the change that saves them most\./);
   assert.match(p, /What is paid for already isn’t saved\./, 'how to count it is on the map they read');
   assert.doesNotMatch(p, /Make the thing itself, ready to use|undefined/);
-  assert.match(last(ask, 'Task: vote.'), /The change: A list in any order → One walk through the shop\nHow: Inform/);
+  assert.match(last(ask, 'Task: vote.'), /The change: A list in any order → One walk through the shop\nMost people think: Shopping takes long because the shop is big and busy\nWe believe: People walk back and forth[^\n]*\n(?:[^\n]*\n){3}How: Inform/);
+  assert.match(last(ask, 'Task: vote.'), /The change: Everyone shops alone → One shop for the street\nWhat others don’t see: Nothing, so everybody can make this change\nHow: Coordinate/);
   assert.match(last(ask, 'Task: vote.'), /Of these ideas, that is the one worth most to the people who need it: the opportunity cost it saves\. .*A number without a good source counts for nothing\./);
   assert.match(last(ask, 'Task: round 1.'), /It only comes true if the owner tries it and the number moves at least as far as agreed/);
   assert.deepEqual(todo(h).map(x => [x.kind, x.id]), [['made', 'made-1']]);

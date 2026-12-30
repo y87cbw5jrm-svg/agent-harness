@@ -22,6 +22,7 @@ import { judge, low, ruleText } from './leverage.js';
 import { cap } from './plain.js';
 import { twoProportion } from './stats.js';
 import { HOURS, TO_LOSE, TRY_HOURS, cash, hoursText, mostOf } from './stakes.js';
+import { sameBelief } from './edge.js';
 
 /** How many versions run at the same time, at most. */
 export const AT_ONCE = 4;
@@ -272,8 +273,16 @@ export class Tries {
       }
       this.save(t);
       this.h.log(OWNER, 'try.filled', id, { subject: t.subject, name: t.name, go: t.go.n, did: t.go.did, ...(done ? { done: true } : {}) });
-      return done ? this.settle(t) : t;
+      return done ? this.h.edge.during(t.versions.map(v => (v.draft.sheet || {}).belief), () => this.settle(t)) : t;
     });
+  }
+
+  /** What ideas that ran next to each other showed about what others don't see (edge.js). The one the team builds on now
+      has its test with it (made.js). */
+  shows(b) {
+    return this.list({ kind: 'make' }).filter(t => t.how === 'measure').flatMap(t => t.goes.filter(go => go.why !== 'stopped').flatMap(go => go.ids
+      .filter(id => (go.did[id] || {}).text && !(t.end && t.end.made && t.end.best === id) && sameBelief(this.version(t, id).draft.sheet.belief, b))
+      .map(id => ({ is: go.did[id].held ? 'yes' : 'no', try: t.id, version: id, title: this.title(t, id), text: go.did[id].text, at: go.until }))));
   }
 
   row(t, key, row, was = {}) {
@@ -435,7 +444,7 @@ export class Tries {
   letGo(note = 'What these were made for has changed since, so the team makes others.') {
     for (const t of this.list({ open: true, kind: 'make' })) {
       if (!this.h.workflow.has(t.subject)) this.end(this.stopGo(t), 'stopped', null, SYSTEM, 'The owner took this step out of the workflow.');
-      else if (t.how === 'count' && this.h.made.passed({ by: TEAM, status: 'waiting', step: t.subject, ...(t.goesWith ? { goesWith: t.goesWith } : {}), ...(t.aims ? { aims: t.aims } : {}) })) this.end(this.stopGo(t), 'stopped', null, SYSTEM, note);
+      else if (t.how === 'count' && this.h.made.passed({ by: TEAM, status: 'waiting', step: t.subject, ...(t.goesWith ? { goesWith: t.goesWith } : {}), ...(t.aims ? { aims: t.aims } : {}), ...(t.sees ? { sees: t.sees } : {}) })) this.end(this.stopGo(t), 'stopped', null, SYSTEM, note);
     }
   }
 

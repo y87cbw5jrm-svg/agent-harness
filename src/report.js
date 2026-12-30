@@ -1,19 +1,20 @@
 /* The owner's view as one static HTML page. It opens with profit, the gold standard, and the sources it
-   comes from; then organic growth, the small group that is captured now, what waits for you, what can be lost and what
-   real people decided, the workflow with what the team made in its steps, the team and its level, the PvEs next to the numbers and with their gaps, experiments, the team's meetings,
-   findings and recent activity. */
+   comes from; then organic growth, what you see and others don't, the small group that is captured now, what waits for you,
+   what can be lost and what real people decided, the workflow with what the team made in its steps, the team and its level,
+   the PvEs next to the numbers and with their gaps, experiments, the team's meetings, findings and recent activity. */
 import { OWNER, TEAM, money, perUnit, plural, and, sentence } from './util.js';
 import { formatMetric, wishesOf } from './pve.js';
 import { ADVICE_ON, DAYS, seenText, detailLine } from './pitstop.js';
 import { formatKit } from './ui.js';
 import { HOW as OUTSIDE } from './outside.js';
-import { daysText } from './experiments.js';
+import { ENDED, daysText } from './experiments.js';
 import { EVIDENCE_KINDS, STAGES } from './meeting.js';
 import { VALUE, low, ruleText, sheetLines } from './leverage.js';
 import { modelLines, reallyText } from './model.js';
 import { apartLines, pagesOf, partsOf, subjectName, withoutText } from './apart.js';
 import { BEACH, COURSE, STRETCHES, beachLines, courseName, farText, fillIn, groupLines, hangText, isText, roadText, saysOf, sizeText, standingOf, yardText } from './beachhead.js';
 import { NEED_KNOWN, askFirst, needRows } from './needs.js';
+import { ASK as BLIND_SPOT, beliefLines, cornerName, edgeText, sameBelief } from './edge.js';
 import { cash, hoursText, stakesRows, whyText } from './stakes.js';
 import { FILL, howTo, measures, recordText, roomText } from './tries.js';
 
@@ -148,6 +149,21 @@ export function renderReport(h) {
     ${channels.map(c => `<tr><td>${esc(c.channel)}</td><td>${c.kind === 'unknown' ? badge('no class yet', 'amber') : esc(c.kind)}${c.setBy === OWNER ? ' <span class="sub">(set by you)</span>' : ''}</td><td class="n">${c.rows.toLocaleString('en-US')}</td></tr>`).join('')}</tbody></table>
     <p class="sub">Only organic channels are watched, and you decide which: <code>harness channel &lt;name&gt; organic|paid</code>. A flag needs research before money moves. Then ${Math.round(h.policy().reinvest * 100)}% of the extra profit goes back into the channel, once it stands out from the usual swing two weeks running, within ${Math.round(h.policy().growthShare * 100)}% of the business budget.</p></div>` : ''}</section>`);
 
+  const sheetTable = rows => `<table class="sheet"><tbody>${rows.filter(([, text]) => text).map(([what, text]) => `<tr><th>${esc(what)}</th><td>${esc(text)}</td></tr>`).join('')}</tbody></table>`;
+  /* What you believe about the problem and most people don't: how far anybody knows it, how to find out the rest, and who
+     sees it too. Under it what turned out not to be so. */
+  const edge = h.edge.now(), says = edge ? null : h.made.list({ status: 'trying' }).find(m => m.sheet && m.sheet.belief), over = h.edge.had().filter(x => !edge || !sameBelief(x, edge));
+  if (h.pve.root()) {
+    const s = edge && h.edge.standing(edge, edge.from), SET = '<code>harness edge set --most "…" --instead "…"</code>';
+    parts.push(`<section><h2>What others don’t see</h2><div class="card">${edge ? `<p>${badge(cornerName(edge) || (edge.left.length > 1 ? 'nobody knows yet' : 'half of it is known'), { edge: 'green', shared: 'grey', '': 'amber' }[edge.corner] || 'red')}${s.known === `${cornerName(edge)}.` ? '' : `<b>${esc(s.known)}</b>`}</p>${s.source ? `<p class="sub">${esc(s.source)}</p>` : ''}
+    ${sheetTable(s.lines.map(([what, text]) => [what, cap(text)]))}${s.luck ? `<p class="sub">${esc(s.luck)}</p>` : ''}${s.next ? `<p>${esc(s.next)}</p>` : ''}
+    ${s.find.map(f => `<p class="sub">${esc(f.ask)} <code>${esc(f.command)}</code></p>`).join('')}${s.shows ? `<p class="sub">${esc(s.shows)}</p>` : ''}
+    ${s.say ? `<h4>Who sees it too</h4>${edge.said.length ? `<ul>${edge.said.map(x => `<li>“${esc(x.text)}”</li>`).join('')}</ul>` : ''}<p class="sub">They felt it already, and thought nobody else did. They come for what you say about it, and tell others who feel the same. That they agree with you doesn’t show that you are right: only what people do does. Write down their words: <code>${esc(s.say)}</code></p>` : ''}
+    <p class="sub">${edge.corner && edge.corner !== 'edge' ? `Something else they get wrong: ${SET}. ` : ''}How it works: <code>harness edge</code></p>`
+      : `<p>${h.edge.asks() ? 'Nobody wrote down yet what most people get wrong about this problem.' : `The plan doesn’t say it.${says ? ` “${esc(says.title)}” does, and its first test shows who is right.` : ''}`}</p><p class="sub">${esc(BLIND_SPOT)} If you are right and they aren’t, you can make something nobody else makes. Say it with ${SET}. How it works: <code>harness edge</code></p>`}
+    ${over.length ? `<details><summary class="sub">What turned out not to be so</summary><ul>${over.map(x => `<li>${esc(edgeText(x, { you: true }))}</li>`).join('')}</ul></details>` : ''}</div></section>`);
+  }
+
   /* The small group the team captures now: what happens there and what is still to come, the ones before it, the one
      that may come next, and where it goes in the end. */
   const count = first ? fillIn(first.id, first.group.n) : '';
@@ -179,7 +195,6 @@ export function renderReport(h) {
       ${m.review.changes.length ? `<ol>${m.review.changes.map(c => `<li>${esc(c.text)}<div class="sub">Why: ${esc(c.why)}</div></li>`).join('')}</ol>` : ''}
       <details><summary class="sub">The facts, as they were on ${when(m.facts.at)}</summary>${points('The business', f.project)}${points('The PvE next to the numbers', f.innovation)}${points('The team', f.team)}</details>`;
   };
-  const sheetTable = rows => `<table class="sheet"><tbody>${rows.filter(([, text]) => text).map(([what, text]) => `<tr><th>${esc(what)}</th><td>${esc(text)}</td></tr>`).join('')}</tbody></table>`;
   /* A business model: its sums, what it rests on, and for the one in use what people really paid. */
   const modelTable = m => sheetTable([...modelLines(m, cur, { you: true }), ...(m.status === 'in_use' ? [['Really paid', reallyText(m.model, h.data.payers(), cur)]] : [])]);
   /* What was taken apart: what it comes down to, its nine parts, each with what happens without it and how anyone
@@ -313,7 +328,7 @@ export function renderReport(h) {
     }).join('')}` : '';
     return `<div class="${depth ? 'indent' : ''}"><div class="card"><h3>${esc(doc.title)}</h3>
       <p class="sub"><code>${esc(doc.id)}</code> · ${esc(doc.kind)} · version ${doc.version}${doc.parent ? ` · below <code>${esc(doc.parent)}</code>` : ''}</p>
-      ${doc.problem ? `<p><b>The problem it solves.</b> ${esc(doc.problem)}</p>` : ''}${wishes}
+      ${doc.problem ? `<p><b>The problem it solves.</b> ${esc(doc.problem)}</p>` : ''}${doc.belief ? `<p class="sub" style="margin-top:12px">What others don’t see</p>${sheetTable(beliefLines(doc.belief, { you: true }).map(([what, text]) => [what, cap(text)]))}` : ''}${wishes}
       ${items('requirements', 'Requirements (binding)')}${items('constraints', 'Constraints (binding)')}${items('preferences', 'Preferences (what to improve)')}</div></div>`;
   }).join('') || '<p class="mut">No PvE yet. Import one with <code>harness pve import file.md --id business</code>.</p>'}
     ${settled.length ? `<div class="card"><h3>Settled in detail</h3><p class="sub">What real people decided in a test, what customers read now, and the UI kit.</p><ul>${settled.map(d => `<li>${esc(detailLine(d))}</li>`).join('')}</ul></div>` : ''}</section>`);
@@ -326,12 +341,13 @@ export function renderReport(h) {
       ${v.result.comparisons.map(c => `<tr><td>${esc(c.version)}</td><td class="n">${c.rate}%</td><td class="n">${c.control}%</td><td class="n">${c.difference > 0 ? '+' : ''}${c.difference}</td>
       <td class="n">${c.interval[0]} to ${c.interval[1]}</td><td class="n">${c.pValue}</td><td>${guards(c)}</td><td class="n">${profit(c)}</td></tr>`).join('')}</tbody></table></div>` : ''}
       <p><b>${esc(v.result.summary)}</b></p>` : '';
-    const day = v.sideBySide && v.sideBySide.day;
+    const day = v.sideBySide && v.sideBySide.day, sees = h.experiments.about(h.experiments.get(e.id));
     const progress = v.progress ? `${v.sideBySide && v.sideBySide.first ? `<p>${esc(v.sideBySide.first)}</p>` : ''}<p class="sub">${day ? `${h.experiments.over(h.experiments.get(e.id)) ? 'Its days are over. It ends as soon as the numbers of its last days are in.' : `Day ${day.n} of ${day.of}.`} People so far` : 'Progress'}: ${v.progress.map(p => `${esc(p.version)} ${p.units.toLocaleString('en-US')}${day ? '' : ` of ${p.planned.toLocaleString('en-US')}`}`).join(' · ')}. Interim numbers stay out of this page.${v.waitingForData ? ` The planned sample is reached; the decision waits for up-to-date data from ${v.waitingForData.map(esc).join(', ')}.` : ''}</p>` : '';
     return `<div class="card"><p>${badge(e.status.replace('_', ' '), STATE[e.status])}<b>${esc(e.title)}</b> <span class="id">${esc(e.id)}</span></p>
       <p class="sub">${esc(e.hypothesis)}</p>
       <p class="sub">Objective ${esc(v.objective.ref)} <code>${esc(v.objective.metric)}</code> · guardrails ${v.guardrails.map(g => `<code>${esc(g.metric)}</code>`).join(' ') || 'none'} ·
       ${v.sideBySide ? `a quick test: versions ${esc(and(v.sideBySide.versions))}${v.sideBySide.go > 1 ? ' once more, with other people' : ' side by side'}, at most ${plural(v.design.maxDays + (v.design.wait || 0), 'day')} each time` : `${v.design.perVersion.toLocaleString('en-US')} per version, ${esc(daysText(v.design))}`} · designed by ${esc(who(e.createdBy))}${v.meeting ? ` in ${esc(v.meeting.id)}` : ''} · launched by ${esc(e.launch ? who(e.launch.by) : '–')}</p>
+      ${sees ? `<p>It shows who is right. Most people think “${esc(sees.most)}”, and ${sees.own ? 'you believe' : 'the idea says'} “${esc(sees.instead)}”. ${esc(ENDED.includes(e.status) ? sees.result : sees.rule)}</p>` : ''}
       ${v.advice ? `<p>${badge('advice', 'amber')}${esc(v.advice)}</p>` : ''}${v.stop ? `<p>${badge('stopped', 'red')}${esc(v.stop.reason)}</p>` : ''}${progress}${result}${v.stakes ? `<details><summary class="sub">What can be lost with it</summary>${stakeTable(v.stakes, e.why)}</details>` : ''}</div>`;
   }).join('') : '<p class="mut">None yet.</p>'}</section>`);
 

@@ -16,11 +16,13 @@ import { BEACH, wonBefore } from './beachhead.js';
 import { KINDS, PHASES, askedName, courseWords, didWords, needName, needSure, oftenWord, shapeName, shortPart, stageAsk, stageName, stepWords, subjectWords, whenMade } from './document-words.js';
 import { cap, addDays, localDay } from './plain.js';
 import { OWNER } from './util.js';
+import { byHand } from './edge.js';
 
 const DAY = 86400000;
 const CAPTURED = ['won', 'only'];
 const sum = list => list.reduce((t, x) => t + x, 0);
 const iso = t => new Date(t).toISOString();
+const bare = text => text.replace(/[.!]+$/, '');
 /** In the middle of a sentence: the first letter small, but not of a name or an abbreviation. */
 export const lower = x => (/^(?:[A-Z][a-z’]|A )/.test(x) ? x[0].toLowerCase() + x.slice(1) : x);
 
@@ -240,9 +242,10 @@ export class Facts {
     return total == null ? null : { total, hours: hours == null ? HOURS : hours };
   }
 
-  /** The same in words. short: without the most that one try may cost, for a summary. */
+  /** The same in words. short: without the most that one try may cost, for a summary; or only the money. */
   miss({ total, hours }, { short = false } = {}) {
     const { t, s } = this;
+    if (short === 'money') return total ? t(`At most ${s.money(total)} in all`, `Hoogstens ${s.money(total)} in totaal`) : t('No money', 'Geen geld');
     return total ? t(`At most ${s.money(total)} in all, and ${this.time(hours)} of the owner’s time a week`, `Hoogstens ${s.money(total)} in totaal, en ${this.time(hours)} per week van de opdrachtgever`)
       + (short ? '' : t(`. One try may cost at most ${s.money(mostOf(total))}`, `. Eén poging mag hoogstens ${s.money(mostOf(total))} kosten`))
       : t(`No money, only ${this.time(hours)} of the owner’s time a week`, `Geen geld, alleen ${this.time(hours)} per week van de opdrachtgever`);
@@ -254,10 +257,12 @@ export class Facts {
     return minutes < 90 ? s.count(minutes, 'minute|minutes', 'minuut|minuten') : t(`${half} hours`, `${half} uur`);
   }
 
-  budget(limit) {
+  /** What the business may spend. short: only for a day, for a summary. */
+  budget(limit, { short = false } = {}) {
     const { t, s } = this;
     return limit == null ? t('No limit has been agreed yet', 'Er is nog geen grens afgesproken')
       : limit === 0 ? t('Nothing: the business starts without spending money', 'Niets: het bedrijf begint zonder geld uit te geven')
+        : short ? t(`At most ${s.money(limit)} a day`, `Hoogstens ${s.money(limit)} per dag`)
         : t(`At most ${s.money(limit)} a day, so at most ${s.money(limit * 7)} a week`, `Hoogstens ${s.money(limit)} per dag, dus hoogstens ${s.money(limit * 7)} per week`);
   }
 
@@ -313,13 +318,18 @@ export class Facts {
     }[x.kind] || (() => ''))()).filter(Boolean);
   }
 
-  /** What can go wrong and what is done about it: what the plan names itself, and then what follows from it. */
-  risks(doc, steps, limit) {
-    const { t, s } = this;
+  /** What can go wrong and what is done about it: what the plan names itself, and then what follows from it. sees: what
+      this business sees that others don't, as seesAt gives it. */
+  risks(doc, steps, limit, sees = null) {
+    const { t, s } = this, edge = sees && sees.corner === 'edge';
     const guesses = wishesOf(doc).filter(w => w.known === 'guess'), tests = steps.steps.some(x => x.type === 'test'), stops = steps.steps.some(x => x.id === PIT_STOP);
     const loose = doc.requirements.filter(x => !x.metric), first = steps.steps.some(x => x.id === BEACH);
     return [
       ...risksOf(doc).map(r => [r.risk, r.measure || t('The team watches for it. The owner decides when it happens.', 'Het team let erop. De opdrachtgever beslist als het gebeurt.')]),
+      sees && !sees.corner && !sees.so ? [t('Most people turn out to be right about the problem, and this business isn’t', 'De meeste mensen blijken gelijk te hebben over het probleem, en dit bedrijf niet'),
+        t('The team looks for a test that shows who is right, before more is built on it. When most people turn out to be right, the team makes again what it made on that.', 'Het team zoekt een test die laat zien wie er gelijk heeft, voordat er meer op gebouwd wordt. Blijken de meeste mensen gelijk te hebben, dan maakt het team opnieuw wat het daarop maakte.')] : null,
+      edge || (sees && sees.corner === 'shared') ? [edge ? t('Others come to see it too, and do the same', 'Anderen gaan het ook zien, en doen hetzelfde') : t('Others do the same, because most people see it too', 'Anderen doen hetzelfde, omdat de meeste mensen het ook zien'),
+        t(`${edge && first ? 'The first group is captured completely before the business goes on to the next one. ' : ''}The team keeps looking for what most people get wrong.`, `${edge && first ? 'De eerste groep wordt helemaal veroverd voordat het bedrijf doorgaat naar de volgende. ' : ''}Het team blijft zoeken naar wat de meeste mensen verkeerd zien.`)] : null,
       guesses.length ? [t(`People may not really want this: ${s.and(guesses.map(w => quoted(w.text)))}`, `Mensen willen dit misschien niet echt: ${s.and(guesses.map(w => quoted(w.text)))}`),
         tests ? t('Ask a few customers first. The first test shows it with real people, before more is built.', 'Vraag het eerst aan een paar klanten. De eerste test laat het bij echte mensen zien, voordat er meer gebouwd wordt.') : t('Ask a few customers before more is made.', 'Vraag het aan een paar klanten voordat er meer gemaakt wordt.')] : null,
       first ? [t('The people the business starts with don’t really need it, or don’t all need the same', 'De mensen waar het bedrijf mee begint, hebben het niet echt nodig, of niet allemaal hetzelfde'),
@@ -354,13 +364,17 @@ export class Facts {
     return { once: t('Once', 'Eén keer'), round: t('After every test', 'Na elke test'), week: t('Every week', 'Elke week') }[x.repeat] || t('Once', 'Eén keer');
   }
 
-  /** Where the owner decides, in this workflow. doc: the plan says whether what can be lost makes the difference. */
-  decides(steps, doc) {
+  /** Where the owner decides, in this workflow. doc: the plan says whether what can be lost makes the difference. short:
+      what is chosen at the start in a few words, for a summary. */
+  decides(steps, doc, { short = false } = {}) {
     const { t } = this, miss = this.missOf(doc);
-    return [
+    const first = [
       steps.steps.some(x => x.ask && x.id === APART) ? t('on what the team learns from a business it takes apart', 'over wat het team leert van een bedrijf dat het ontleedt') : '',
       steps.steps.some(x => x.ask && x.id === MODEL) ? t('on the business model', 'over het bedrijfsmodel') : '',
       steps.steps.some(x => x.id === BEACH) ? t('on the small groups that are asked first', 'over de kleine groepen die het eerst gevraagd worden') : '',
+    ].filter(Boolean);
+    return [
+      ...(short && first.join(' ').length > 30 ? [t('on the first choices', 'over de eerste keuzes')] : first),
       miss ? t('on everything with which much can be lost', 'over alles waar veel mee te verliezen valt') : '',
       !miss && steps.steps.some(x => x.ask && ![PIT_STOP, MODEL, APART, BEACH].includes(x.id)) ? t('on what customers will read', 'over wat klanten te lezen krijgen') : '',
       !miss && steps.steps.some(x => x.type === 'test') ? t('before a test starts', 'voordat een test begint') : '',
@@ -429,6 +443,98 @@ export class Facts {
     const may = [limits.dailySpend > 0 ? t(`spend up to ${s.money(limits.dailySpend)} a day`, `tot ${s.money(limits.dailySpend)} per dag uitgeven`) : '', limits.launchAlone ? t('start a test', 'een test starten') : ''].filter(Boolean);
     return may.length ? t(`By itself the team may ${s.and(may)}. Everything else waits for the owner.`, `Het team mag zelf ${s.and(may)}. Al het andere wacht op de opdrachtgever.`)
       : t('The team has no room of its own yet: the owner says yes before money is spent or a test starts. It gets more room when its forecasts turn out right.', 'Het team heeft nog geen eigen ruimte: de opdrachtgever zegt ja voordat er geld wordt uitgegeven of een test begint. Het krijgt meer ruimte als zijn voorspellingen uitkomen.');
+  }
+
+  /* ---- what others don't see (edge.js) ---- */
+
+  /** What this business sees that others don't, with what was found out about it by then, or null. doc: the plan of that
+      moment. */
+  seesAt(at, doc = this.h.pve.root()) { return this.h.edge.now({ at, plan: (doc && doc.belief) || null }); }
+
+  /** The two sides of it, a line for each. */
+  views({ most, instead }) {
+    const { t } = this;
+    return [t(`Most people think: ${quoted(most)}`, `De meeste mensen denken: ${quoted(most)}`), t(`This business sees it differently: ${quoted(instead)}`, `Dit bedrijf ziet het anders: ${quoted(instead)}`)];
+  }
+
+  /** It as a row of facts: both sides, where it comes from, and what was found out so far. x: as edge.js gives it, or as a
+      pit stop kept it. */
+  unseen(x) {
+    if (!x) return [];
+    const { t, s } = this, { others, so, corner, said = [] } = x, words = said.slice(-3).map(y => quoted(y.text));
+    const seen = so && (so.test ? t(`the test ${quoted(so.title)}`, `de test ${quoted(so.title)}`) : so.title ? t(`the first test of ${quoted(so.title)}`, `de eerste test van ${quoted(so.title)}`) : bare(so.text));
+    return [[t('What others don’t see', 'Wat anderen niet zien'), [
+      ...this.views(x),
+      x.saw ? t(`Why: ${bare(x.saw)}`, `Waarom: ${bare(x.saw)}`) : '',
+      x.who ? t(`Who feels it already: ${x.who}`, `Wie het al voelt: ${x.who}`) : '',
+      x.test && !so ? t(`What shows who is right: ${bare(x.test)}`, `Waaraan te zien is wie er gelijk heeft: ${bare(x.test)}`) : '',
+      !others ? '' : others.is === 'yes' ? t(`Most people do think that: ${bare(others.text)}`, `De meeste mensen denken dat inderdaad: ${bare(others.text)}`) : t(`Most people see it the same way: ${bare(others.text)}`, `De meeste mensen zien het net zo: ${bare(others.text)}`),
+      !so ? '' : so.is === 'yes' ? t(`What people did shows that it is so: ${seen}`, `Uit wat mensen deden, blijkt dat het zo is: ${seen}`) : t(`What people did shows that it isn’t so: ${seen}`, `Uit wat mensen deden, blijkt dat het niet zo is: ${seen}`),
+      words.length ? t(`People who see it too say: ${s.and(words)}`, `Mensen die het ook zo zien, zeggen: ${s.and(words)}`) : '',
+      corner === 'edge' ? (x.again ? t('That is its edge, but it was found out a while ago: others may see it by now', 'Dat is zijn voorsprong, maar het is een tijd geleden nagegaan: anderen zien het nu misschien ook') : t('That is its edge, for as long as others don’t see it', 'Dat is zijn voorsprong, zolang anderen het niet zien'))
+        : corner === 'shared' ? t('So it is no edge: others can do the same', 'Het is dus geen voorsprong: anderen kunnen hetzelfde doen')
+          : corner === 'nobody' ? t('So nobody had it right, and what is really going on can be the edge', 'Niemand had het dus goed, en wat er echt speelt, kan de voorsprong zijn')
+            : corner ? t('So nothing is built on it', 'Er wordt dus niets op gebouwd')
+              : others ? t('Nobody knows yet whether they are wrong', 'Niemand weet nog of ze ongelijk hebben')
+                : so ? t('Nobody checked yet whether most people really think otherwise', 'Niemand ging nog na of de meeste mensen echt anders denken')
+                  : t('Nobody checked yet whether most people think that, or whether they are wrong', 'Niemand ging nog na of de meeste mensen dat denken, en of ze ongelijk hebben'),
+    ].filter(Boolean).join('\n')]];
+  }
+
+  /** What nobody knows yet about it, in a sentence or two, or ''. item: in a list of such things, which starts with “whether”. */
+  unknownOf(x, item = false) {
+    const { t } = this, start = item ? t('Whether', 'Of') : t('Nobody knows yet whether', 'Niemand weet nog of'), most = x && quoted(x.most);
+    if (x && x.corner === 'edge' && byHand(x)) return t(`${start} this also holds for more people: ${quoted(x.instead)}. So far it held in what the owner tried, and luck can play a part in that.`, `${start} dit ook voor meer mensen geldt: ${quoted(x.instead)}. Tot nu toe klopte het bij wat de opdrachtgever zelf probeerde, en daar kan geluk bij zitten.`);
+    if (!x || x.corner) return '';
+    return x.so ? t(`${start} most people really think this: ${most}. If they see it the way this business does, others can do the same.`, `${start} de meeste mensen dit echt denken: ${most}. Zien zij het net als dit bedrijf, dan kunnen anderen hetzelfde doen.`)
+      : x.others ? t(`${start} most people are wrong when they think this: ${most}. Only what people do shows that.`, `${start} de meeste mensen ongelijk hebben als ze dit denken: ${most}. Dat blijkt alleen uit wat mensen doen.`)
+        : t(`${start} most people really think this, and whether they are wrong: ${most}. That somebody agrees with this business proves nothing: only what people do shows it.`, `${start} de meeste mensen dit echt denken, en of ze ongelijk hebben: ${most}. Dat iemand het met dit bedrijf eens is, bewijst niets: alleen wat mensen doen, laat het zien.`);
+  }
+
+  /** How it turned out, in a few sentences; '' while nobody saw whether it is so and nobody asked around. */
+  turnedOut(x) {
+    if (!x || !(x.corner || x.so)) return '';
+    const { t } = this, most = quoted(x.most), ours = quoted(x.instead);
+    return {
+      edge: () => t(`Most people think this: ${most}. It turned out to be different: ${ours}. That is an edge, for as long as others don’t see it.`, `De meeste mensen denken dit: ${most}. Het bleek anders te zitten: ${ours}. Dat is een voorsprong, zolang anderen het niet zien.`),
+      shared: () => t(`Most people see this too: ${ours}. So others can do the same, and it is no edge.`, `De meeste mensen zien dit ook: ${ours}. Anderen kunnen dus hetzelfde doen, en het is geen voorsprong.`),
+      wrong: () => t(`This turned out not to be so: ${ours}.${x.others ? ' Most people were right.' : ''}`, `Dit bleek niet zo te zijn: ${ours}.${x.others ? ' De meeste mensen hadden gelijk.' : ''}`),
+      nobody: () => t(`This turned out not to be so, and most people thought the same: ${ours}. What is really going on can be an edge.`, `Dit bleek niet zo te zijn, en de meeste mensen dachten hetzelfde: ${ours}. Wat er echt speelt, kan een voorsprong zijn.`),
+    }[x.corner]?.() ?? t(`This turned out to be so: ${ours}. Nobody checked whether most people think otherwise.`, `Dit bleek zo te zijn: ${ours}. Niemand ging na of de meeste mensen er anders over denken.`);
+  }
+
+  /** What to do about it now, as recommendations: who finds out what is still open, and what follows when it is no edge. */
+  edgeAsks(x, when) {
+    if (!x) return [];
+    const { t } = this, open = !x.corner;
+    return [
+      open && !x.others ? [this.owner, t('Asks five people who know this problem what they think about it, without saying first how this business sees it', 'Vraagt vijf mensen die dit probleem kennen wat zij ervan denken, zonder eerst te zeggen hoe dit bedrijf het ziet'), when] : null,
+      x.again ? [this.owner, t('Asks around again whether most people still think otherwise', 'Vraagt opnieuw rond of de meeste mensen er nog steeds anders over denken'), when] : null,
+      (open && !x.so) || (x.corner === 'edge' && byHand(x)) ? [this.team, t('Looks for a test that goes another way when most people are right', 'Zoekt een test die anders afloopt als de meeste mensen gelijk hebben'), when] : null,
+      open || x.corner === 'edge' ? null : [this.team, t('Looks for what else most people get wrong about this problem', 'Zoekt wat de meeste mensen nog meer verkeerd zien aan dit probleem'), when],
+    ].filter(Boolean);
+  }
+
+  /** What a test is going to show about it, as a row of facts. */
+  provesOf({ sees, variants }) {
+    if (!sees) return [];
+    const { t } = this, a = variants[0].id, many = sees.versions.length > 1;
+    return [[t('What others don’t see', 'Wat anderen niet zien'), [
+      ...this.views(sees),
+      t(`When version ${sees.versions.join(' or ')} wins, this business is right`, `Wint versie ${sees.versions.join(' of ')}, dan heeft dit bedrijf gelijk`),
+      t(`When version ${a} does clearly better${many ? ' than each of them' : ''}, most people are right`, `Doet versie ${a} het duidelijk beter${many ? ' dan elk daarvan' : ''}, dan hebben de meeste mensen gelijk`),
+      t('Anything else doesn’t show who is right', 'Bij een andere uitkomst blijft onbekend wie er gelijk heeft'),
+    ].join('\n')]];
+  }
+
+  /** What a test showed about it. short: only what turned out, and not who was right. */
+  proved(exp, short = false) {
+    const x = this.h.experiments.about(exp), { t } = this;
+    if (!x) return '';
+    const most = quoted(x.most), ours = quoted(x.instead);
+    return !x.shown ? t(`The test doesn’t show whether this is so: ${ours}.`, `Of dit zo is, laat de test niet zien: ${ours}.`)
+      : x.shown === 'yes' ? t(`The test also shows that this is so: ${ours}.${short ? '' : ` So people who think this are wrong: ${most}. The team builds on that.`}`, `De test laat ook zien dat dit zo is: ${ours}.${short ? '' : ` Wie dit denkt, heeft dus ongelijk: ${most}. Daar bouwt het team op verder.`}`)
+        : t(`The test also shows that this isn’t so: ${ours}.${short ? '' : ` So people who think this are right: ${most}. The team builds nothing more on it.`}`, `De test laat ook zien dat dit niet zo is: ${ours}.${short ? '' : ` Wie dit denkt, heeft dus gelijk: ${most}. Het team bouwt er niet op verder.`}`);
   }
 
   /* ---- what can be lost ---- */
@@ -911,6 +1017,7 @@ export class Facts {
     const number = m => (m ? ` (${s.metric(m, section)})` : '');
     if (op === 'add') return t(`Add: ${quoted(item.text)}${number(item.metric)}`, `Erbij: ${quoted(item.text)}${number(item.metric)}`);
     if (op === 'remove') return t(`Take out: ${quoted(old ? old.text : id)}`, `Eruit: ${quoted(old ? old.text : id)}`);
+    if (op === 'set' && field === 'belief') return !value ? t('Take out what others don’t see', 'Eruit: wat anderen niet zien') : `${doc.belief ? t('Other words for what others don’t see', 'Andere woorden voor wat anderen niet zien') : t('Add what others don’t see', 'Erbij: wat anderen niet zien')}\n${this.views(value).join('\n')}`;
     if (op === 'set') return t(`Other words for ${{ title: 'the name', request: 'what the owner asks', problem: 'the problem', deliver: 'what is delivered', howToCheck: 'the checks' }[field] || 'the plan'}${typeof value === 'string' ? `: ${quoted(value)}` : ''}`, `Andere woorden voor ${{ title: 'de naam', request: 'wat de opdrachtgever vraagt', problem: 'het probleem', deliver: 'wat er geleverd wordt', howToCheck: 'de controle' }[field] || 'het plan'}${typeof value === 'string' ? `: ${quoted(value)}` : ''}`);
     if (item.text && old && item.text !== old.text) return t(`${quoted(old.text)} becomes ${quoted(item.text)}${number(item.metric)}`, `${quoted(old.text)} wordt ${quoted(item.text)}${number(item.metric)}`);
     if (item.metric) return t(`Another number for ${quoted(old ? old.text : id)}: ${s.metric(item.metric, section)}`, `Een ander getal bij ${quoted(old ? old.text : id)}: ${s.metric(item.metric, section)}`);

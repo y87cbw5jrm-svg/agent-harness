@@ -22,6 +22,7 @@ import { apartText, lessons, subjectName } from './apart.js';
 import { holdText, saysOf } from './beachhead.js';
 import { TO_LOSE, TRY_HOURS } from './stakes.js';
 import { recordText } from './tries.js';
+import { edgeText } from './edge.js';
 
 const DAY = 86400000;
 /** How far back the numbers go: four weeks, next to the four weeks before. */
@@ -192,13 +193,14 @@ export class PitStop {
     const root = this.h.pve.root();
     need(root, 'There is no business PvE yet, so there is nothing to hold against the numbers.', 'not_found');
     const known = k => wishesOf(root).filter(w => w.known === k).map(w => w.id);
-    const before = this.h.made.list({ step: PIT_STOP }).filter(m => m.decision).pop(), idea = this.h.made.idea(), model = this.h.made.model(), real = model && this.h.data.payers(), taken = this.h.made.apart(), beach = this.h.made.beachKept(), tries = this.h.tries.record();
+    const before = this.h.made.list({ step: PIT_STOP }).filter(m => m.decision).pop(), idea = this.h.made.idea(), model = this.h.made.model(), real = model && this.h.data.payers(), taken = this.h.made.apart(), beach = this.h.made.beachKept(), tries = this.h.tries.record(), edge = this.h.edge.now();
     return {
       at: this.h.now(), days: DAYS, version: root.version,
       money: { currency: now.currency, measured: now.measured, in: now.in, out: now.out, profit: now.profit, ...(earlier.length ? { was: sum(() => true) } : {}) },
       tests: { ended: ended.length, won: ended.filter(e => e.result && e.result.winner).length, ...(last ? { last: { id: last.id, title: last.title, winner: last.result && last.result.winner ? last.variants.find(v => v.id === last.result.winner).name : null } } : {}) },
       numbers: this.numbers(),
       wishes: { heard: known('heard'), seen: known('seen'), guess: known('guess') },
+      ...(edge ? { edge: { most: edge.most, instead: edge.instead, others: edge.others, so: edge.so, corner: edge.corner, ...(edge.said.length ? { said: edge.said.slice(-3) } : {}), ...(edge.again ? { again: true } : {}) } } : {}),
       ...(idea ? { idea: { id: idea.id, title: idea.title, saves: savesOf(idea) } } : {}),
       ...(model ? { model: { id: model.id, title: model.title, model: model.model, learned: model.learned || {}, ...(real ? { real } : {}) } } : {}),
       ...(beach ? { beach } : {}),
@@ -222,6 +224,7 @@ export class PitStop {
         ...f.numbers.map(r => numberLine(r, cur)),
         ...['heard', 'seen', 'guess'].filter(k => f.wishes[k].length).map(k => `Customer ${f.wishes[k].length > 1 ? 'wishes' : 'wish'} ${and(f.wishes[k])}: ${{ heard: 'customers said so', seen: 'the numbers show it', guess: 'still a guess' }[k]}.`),
         ...(f.wishes.heard.length + f.wishes.seen.length + f.wishes.guess.length ? [] : ['The PvE has no customer wishes.']),
+        ...(f.edge ? [edgeText(f.edge)] : []),
         ...(f.idea ? [sentence(`The team builds on the change “${f.idea.title}” (${f.idea.id}). ${VALUE.name}: ${savesText(f.idea.saves, cur)}`)] : []),
         ...(f.model ? [[`The team works from the business model “${f.model.title}” (${f.model.id}). ${modelText(f.model, cur)}`, reallyText(f.model.model, f.model.real, cur)].filter(Boolean).join(' ')] : []),
         ...(f.beach ? [`${holdText(f.beach, cur)} ${sentence(saysOf(f.beach).join('. '))}`] : []),

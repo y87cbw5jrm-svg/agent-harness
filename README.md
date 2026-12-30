@@ -14,7 +14,7 @@ owner's data sources (payments, analytics, ads), never from the agents. Profit i
 out in those sources. A version that makes less profit per customer than the current one can't win, and
 a test without measured profit ends undecided: nobody wins, and nobody's forecast is scored.
 
-It combines eight methods:
+It combines nine methods:
 
 | Method | In the harness |
 | --- | --- |
@@ -25,6 +25,7 @@ It combines eight methods:
 | ***Projectmanagement*** and ***Rapportagetechniek*** | A project goes through six phases, and at every milestone the harness makes the document that belongs there, from the project proposal to the final report. Which ones follows the book by Roel Grit. How they are written, for readers with little time, follows the one by Rien Elling and others. See [Project documents](#project-documents). |
 | ***Business Model Generation*** and ***Value Proposition Design*** | How it all fits together and earns money, after the first book by Alexander Osterwalder, Yves Pigneur and others, as an extra step. Every agent drafts another model, the harness does the sums, and you find out what has to be true for it to work. See [The business model](#the-business-model). What people need follows both books: what they want to get done, what bothers them and what they hope for, with what the business gives for it next to it. See [What they need](#what-they-need). |
 | **Startup Secrets**, **Startup School** and ***Zero to One*** | Start small, and end as the only one, after Michael Skok's course at the Harvard i-lab, Y Combinator's lessons and the book by Peter Thiel with Blake Masters. It is the first step of the marketing and sales funnel. The team looks for the lowest hanging fruit, the smallest group in which everybody needs the same, and what people do when you ask them decides who that is. Then the team captures that group completely: it fits them, new ones come by themselves, and one brings the next. Then the group next to it, over and over. See [The lowest hanging fruit](#the-lowest-hanging-fruit). |
+| ***Zero to One***, on secrets | Which change to go for, after the question that book begins with: what do most people think about this problem that you believe is wrong? Your answer is a belief until two things are found out: whether most people really think otherwise, and what people do when it is tested. When you turn out to be right and they aren't, you have an edge, and the team makes everything from it, first of all for the people who felt it already. It is no step of its own: the plan asks it, and so does every idea. See [What others don't see](#what-others-dont-see). |
 | ***Antifragile*** and ***Skin in the Game*** | When to try and when to judge, after two books by Nassim Nicholas Taleb. When little can be lost, several ideas go to real people side by side, and what they do decides. When much can be lost, the team looks first at what happens when it goes wrong, and you decide. It is no step of its own: it is part of every decision that has stakes. See [What can be lost](#what-can-be-lost). |
 
 Around these sit the parts a business needs:
@@ -34,8 +35,10 @@ Around these sit the parts a business needs:
   [The workflow](#the-workflow).
 - **A leverage map, to start at zero cost.** For an owner without money or without an idea yet: what already
   does the work and costs nothing to use, and changes people need that run on it. A change is worth the
-  opportunity cost it saves people. The first test of an idea costs €0, what it may cost later stands apart,
-  and what the owner measures decides whether the team builds on it. See [The leverage map](#the-leverage-map).
+  opportunity cost it saves people, and it is still there to make because most people think something about the
+  problem that isn't so: every idea says what. The first test of an idea costs €0, what it may cost later stands
+  apart, and what the owner measures decides whether the team builds on it. See
+  [The leverage map](#the-leverage-map).
 - **Taking a business apart, to learn from it.** One that exists, an idea or a way to earn: its nine parts are laid
   out and taken out one at a time, to see what holds it up and what nobody would miss. What was found on the web has
   a link to its page, and everything else says that it is a guess. You keep what works for you too and leave out the
@@ -98,11 +101,13 @@ forecasts are scored. After the season the owner plugs in two more steps, a mark
 one of the owner's own, a guest recipe for the blog, which the owner sends back once before saying yes. Then
 comes the leverage map: an idea whose first test would cost €20 is refused, one the owner tries for €0 is
 dropped because it saves too little time, and the next one holds. The owner asks both households what they
-would do with that time, and what it is worth to them. Last comes a pit stop: a customer wish that
-was a guess all season gets its source and its answer, and the owner takes over two of the team's three
-changes to the PvE. The demo says who drafted what; the meetings never do. It ends with the season's profit,
-each agent's own record, the owner's report, `harness-demo/report.html`, and the 60 project documents that
-were made on the way, as Word files in `harness-demo/documents`.
+would do with that time, and what it is worth to them. Each idea says what most people get wrong. With the
+first one most people were right after all. With the second one they weren't, and five parents at the school
+gate confirm that most of them see it otherwise, so that one is an edge. Last comes a pit stop: a customer
+wish that was a guess all season gets its source and its answer, and the owner takes over two of the team's
+three changes to the PvE. The demo says who drafted what; the meetings never do. It ends with the season's
+profit, each agent's own record, the owner's report, `harness-demo/report.html`, and the 60 project documents
+that were made on the way, as Word files in `harness-demo/documents`.
 
 The demo agents are scripts, not language models, and its customers and money are simulated: by the
 harness's own rule, none of it is progress. Real agents connect over MCP and make the same calls.
@@ -124,10 +129,11 @@ yours, blue the team's, pink real people, green a good result and red a problem.
    opportunity cost it saves people. Or [take apart](#taking-a-business-apart) a business you know, and start from
    what you learned. For the plan,
    Claude asks one question at a time, with answers to tap, and fills it in beside the conversation: the
-   problem you solve, who has it, what they want, what you offer, what must always be true, what it may cost, what
-   you can afford to lose on trying things out, and what should get better. The details come last. That plan is
-   the PvE, with the UI kit your pages will be built from. What customers want is a guess until you have asked a
-   few of them.
+   problem you solve, [what most people get wrong about it](#what-others-dont-see), who has it, what they want, what
+   you offer, what must always be true, what it may cost, what you can afford to lose on trying things out, and what
+   should get better. The details come last. That plan is the PvE, with the UI kit your pages will be built from.
+   What customers want is a guess until you have asked a few of them, and what others don't see is one until people
+   show who is right.
    The harness checks each draft; you agree when it says what you want. Changing it later makes a new
    version.
 2. **You plug the steps together.** Claude proposes the ones that fit your business. *Change the steps*
@@ -158,6 +164,8 @@ yours, blue the team's, pink real people, green a good result and red a problem.
      wrong stands first.
    - Try the ideas from the leverage map once, and fill in what you measured before and after. Ask the people
      who need it what they would do with what they get back, and fill that in too.
+   - Find out whether most people really get wrong what you think they do: ask five of them how they see the problem.
+     What people do in a test shows who is right. Write down what somebody says who sees it your way.
    - Find out what has to be true for your business model to work, and fill in what you heard or saw.
    - Ask a few people of each small group the team found to take one small step, and fill in how many did. The one
      that hangs lowest comes first. After that, fill in once a week what you see them do.
@@ -182,11 +190,11 @@ yours, blue the team's, pink real people, green a good result and red a problem.
 
 | Tab | |
 | --- | --- |
-| Today | The flow, what waits for you, the most urgent first, what happens in the group you capture now and what they need, new documents, and what happened |
+| Today | The flow, what waits for you, the most urgent first, what you see that others don't, what happens in the group you capture now and what they need, new documents, and what happened |
 | Tests | The running test and the ones that ended: the versions, how far each is, the result |
 | Numbers | A day to fill in, files, and the profit per week |
 | Team | Who is on the team, the agents you brought along, the steps they take, what they made, their meetings, what the team may do alone, and the full log |
-| Plan | The plan, with how it stands next to your numbers and what is still a guess, to change or copy; what is settled in detail; what you can miss on trying things out; who comes first; the business model; what you learn from other businesses; the project documents, and closing the project; pausing everything; deleting the business |
+| Plan | The plan, with how it stands next to your numbers and what is still a guess, to change or copy; what others don't see; what is settled in detail; what you can miss on trying things out; who comes first; the business model; what you learn from other businesses; the project documents, and closing the project; pausing everything; deleting the business |
 
 What you type is saved as rows from two sources, `typed-counts` and `typed-money`, under the same rules as
 any import: changing a day adds the difference.
@@ -206,7 +214,7 @@ The browser test needs Playwright, and is skipped without it.
 
 ### The version for feedback
 
-An extra version of the app is there to say at every stage what has to change. An example business walks past all 35
+An extra version of the app is there to say at every stage what has to change. An example business walks past all 37
 screens, from the start page to the last project document. On each one, and in a business of your own, you say what is
 good, unclear, should change or doesn't work, and point at the part you mean. Claude reads your notes in the chat
 where the app is made, changes the app, and answers with each note. The app itself has nothing of it.
@@ -228,6 +236,7 @@ harness pve import my-business-pve.md --id business
 harness source add payments --kind payments --provides payment,refund,fee
 harness source add analytics --kind analytics --provides exposures,trial,paid,refunds,complaints
 harness import payments.csv --source payments
+harness edge set --most "…" --instead "…"   # what most people think about the problem, and what you believe
 harness stakes 200 --hours 4            # what you can miss in all on trying things out, and your own hours a week
 harness status
 ```
@@ -477,6 +486,120 @@ The numbers in the rules are the harness's own: a tenth for one try, 14 days, fo
 better than what you use now, half as well again with at least three people. They stand in `src/stakes.js` and
 `src/tries.js`. [BENCHMARKS.md](BENCHMARKS.md) measures what they bring and what they cost.
 
+## What others don't see
+
+When a change helps people, somebody else can make it too. It is there for you as long as others leave it alone, and they
+do that when they think something about the problem that isn't so. So before the harness goes for a change, it asks one
+question:
+
+> What do most people think about this problem that you believe is wrong?
+
+Your answer is a belief. When most people really do think otherwise, and a test shows that you are right, you have an
+**edge**: you see what to make, and others walk past it. When you aren't right, you know that early, and it cost next to
+nothing. It isn't a step you plug in. The harness asks it where a change is chosen: in the plan, right after the problem,
+and of every idea.
+
+### The four ways it can end
+
+Two things have to be found out, and one of them says little without the other:
+
+| | What you believe is so | It isn't so |
+| --- | --- | --- |
+| **Most people think otherwise** | **Your edge.** The team makes everything from it | **Most people were right.** Nothing is built on it |
+| **Most people see it too** | **True, but no edge.** It can still help people, and everybody can do the same | **Nobody has it right.** What is really going on can be your edge |
+
+### How you find out
+
+1. **You answer the question**, with what you saw that doesn't fit what most people think. Being different isn't the
+   point. When nothing comes to mind, there are three other questions to begin with. Not knowing it yet is fine too: then
+   the team keeps looking.
+2. **Every idea answers it as well.** An agent that drafts a change for the [leverage map](#the-leverage-map) says what
+   most people get wrong, what it saw that shows it, and how its first test turns out when most people are right. Or it
+   says that there is nothing others don't see, and then everybody can make that change. In the vote, an idea that stands
+   on something others don't see weighs more than one that everybody can have, as long as there is something behind it.
+3. **You ask five people what they think of the problem**, before you tell them what you believe. That says whether most
+   people really think otherwise.
+4. **What people do shows who is right.** The first test of an idea does that at no cost, and so does a test with
+   visitors: a version that follows from what you believe, next to what you use now or what follows from what most people
+   think. Such a test is worth more to the team than one that makes something a little better.
+5. **Many people count for more than one try.** What held once at your own kitchen table can be luck. So the harness says
+   that you are right *so far*, and keeps looking for a test with visitors. What such a test shows goes before the try,
+   whichever way it comes out. You can always say yourself how it turned out, and that goes before everything until then.
+
+A belief can't be tested when nobody can think of anything that would show it is wrong. The agents are told not to build on
+one like that. They are told the same about what everybody would nod at, and about one side of an old argument. No agent can
+say of a belief that it is so. What was found out is kept apart from the plan, and goes with the words: say something else,
+and nothing is known about it yet.
+
+### What follows from it
+
+- **The people who felt it already come first.** They thought they were the only ones. They come for what you say about the
+  problem, and not for a feature, and they tell others who feel the same. The [first group](#the-lowest-hanging-fruit)
+  starts from them, and what the team makes speaks to them first. Whoever hasn't noticed it yet reads what it does for them.
+- **You write down what they say, in their own words.** The team uses those words for others like them, and never makes any
+  up.
+- **That they follow you is no proof.** A cult has followers too, and is wrong about what others miss. A good business is
+  right about it. From the outside the two look the same, and only what people do tells which one you have. So cheering,
+  agreeing and sharing count for nothing here.
+- **It wears off.** Others see what you do, and one day they see it your way too. So after 90 days the harness asks you to
+  ask around again. Meanwhile you capture that first group completely, and look for the next thing that most people get
+  wrong.
+- **When it isn't so, the team makes again what it made on it**, and doesn't start from it a second time. What you wrote
+  yourself stays as it is.
+
+It stands in the business model as something others can't copy by looking at you, for as long as it lasts. A
+[pit stop](#the-workflow) holds it against the facts, and the [project documents](#project-documents) say how it stands.
+When you [take a business apart](#taking-a-business-apart), the team also asks what that one saw in the beginning, and what
+it gets wrong today.
+
+In the PvE it comes right after the problem:
+
+```markdown
+## What others don’t see
+- Most people think — Families want more recipes to choose from
+- We believe — They are tired of choosing
+- Why we think so — They save forty recipes and cook the same five
+- Who feels it already — Parents who gave up on every recipe app
+- What shows who is right — With less choice they cook more. When most people are right, they cook less.
+```
+
+```sh
+harness edge                                  # the question, where you stand, and what to find out now
+harness edge set --most "Families want more recipes to choose from" --instead "They are tired of choosing"
+harness edge others yes --source "Five parents at school. Four want more to choose from."
+harness edge so yes --source "They cooked more often when the week was chosen for them."   # a test fills this in by itself
+harness edge heard "I thought it was just me" # what somebody says who sees it too
+harness edge others no --id made-2 --source "…"   # what an idea says, when that isn't what the plan says
+harness edge none                             # take it out of the plan
+```
+
+In the app, Claude asks it in the talk about the plan. After that it is a card on *Today*: what most people think as a crowd
+of grey dots, and what you believe as one dot next to them, in yellow, or in blue when it came with an idea of the team. A
+business from before gets the question once, and you can leave it open.
+
+### Where it comes from
+
+From *Zero to One*, in the harness's words. The numbers are the chapters:
+
+| What it teaches | The harness |
+| --- | --- |
+| Look for something that is true and matters, and that few people agree with. It is hard to answer, and it takes courage to say (*1*) | The question, asked about the problem you solve |
+| Begin with what everybody takes for granted, and see whether it holds. Being against the crowd on principle is still following it (*1, 2*) | What you saw that doesn't fit counts, and disagreeing doesn't |
+| Ask what is worth making that nobody makes. Whoever looks at rivals all day ends up doing what they do (*3, 4*) | It says which change to go for |
+| Trying small things without a view of your own only polishes what is there (*6*) | What you believe says what to try, and [what can be lost](#what-can-be-lost) says how |
+| Next to what everybody knows and what nobody can find out, there is a lot that can be found out and that hardly anybody looks for. Some of it is about people, who don't say everything and don't notice everything about themselves (*8*) | There has to be a test that can go against you, and what people do says more than what they say |
+| A lot of it lies in plain sight: rooms and cars that stand empty (*8*) | Every idea on the leverage map answers the question too |
+| Share it with the people who need it to build the business with you, and don't shout it from the rooftops (*8*) | The team and the people who felt it already hear what most people get wrong. Everybody else reads what it does for them |
+| What a few saw first, everybody learns later, and a company that stops looking falls behind (*8*) | After 90 days you ask around again, and the search goes on |
+| A young company with a strong belief looks a bit like a cult. What sets it apart is that it is right (*10*) | The test is what sets the two apart |
+| Start with a few people for whom it is worst today (*11*) | The people who felt it already are the first to ask |
+| A whole trade can go under on something everybody agreed with (*13*) | A belief that most people share is no edge, whatever a test shows |
+| Whoever is followed can start to believe their own legend (*14*) | Followers are never proof |
+
+*Zero to One* is by Peter Thiel with Blake Masters (Crown Business, 2014, ISBN 978-0-8041-3929-8). Nothing here is copied
+from it, and the harness has no ties with its makers. The four ways it can end, the two things to find out and what counts as
+proof are the harness's own, and so are the numbers: five people to ask, and 90 days.
+
 ## The leverage map
 
 For a business that starts without money, or for someone without an idea yet. Value comes from changing
@@ -536,9 +659,10 @@ Plug in the step `leverage`, or use the workflow `zero`:
 
 1. **The team finds one change.** Every agent drafts an idea with its test sheet: what happens today, what
    becomes possible, who needs it and what opportunity cost it saves them, what already does the work, the first
-   test, whose permission it takes, and who would pay to repeat it. The team picks one in a [meeting](#meetings). Once
-   you said what you can miss, you try several of them side by side, once each: see
-   [What can be lost](#what-can-be-lost).
+   test, whose permission it takes, and who would pay to repeat it. It also says why nobody made this change yet: what
+   most people think about the problem that isn't so, or that there is nothing like it. See
+   [What others don't see](#what-others-dont-see). The team picks one in a [meeting](#meetings). Once you said what you
+   can miss, you try several of them side by side, once each: see [What can be lost](#what-can-be-lost).
 2. **The first test costs €0.** An agent's draft is refused when its test names any amount of money. It takes
    some of your time, at most one working day, and the sheet says how much.
 3. **What it may cost later stands apart.** Each cost has its own line, with an amount or *nobody knows how much
@@ -546,7 +670,8 @@ Plug in the step `leverage`, or use the workflow `zero`:
 4. **You try it once, and what you measure decides.** What is counted, and the smallest change that is worth it,
    are fixed before the test. You fill in the number before and the number after. The idea holds, and the team
    builds on it; or it is dropped, and the team looks for another with what you saw. Either way it scores the
-   team's forecast. You can also go on without the test, and then nothing is scored.
+   team's forecast, and shows for the first time who is right: most people, or this idea. You can also go on without
+   the test, and then nothing is scored.
 5. **You ask what it is worth**, best while you try it with the people who need it. What they said takes the place
    of the team's guess, and you can fill in more whenever you know more.
 
@@ -754,9 +879,10 @@ is Paul Graham's. *Zero to One* is by Peter Thiel with Blake Masters (Crown Busi
 
 1. **Every agent lays two to four small groups side by side**, and each agent starts somewhere else: whom you know
    already, who comes already, who makes do with something clumsy, who is together, who has a date, who is left out,
-   and what nobody says. Each group says who they are, what they all need, [from every side](#what-they-need), how
-   many there are and where that number comes from, what makes it clearly better for them, what you say to them first,
-   and who comes after them. The team picks one draft in a [meeting](#meetings).
+   and what nobody says. When the plan says [what others don't see](#what-others-dont-see), they look first at the
+   people who feel that already. Each group says who they are, what they all need, [from every side](#what-they-need),
+   how many there are and where that number comes from, what makes it clearly better for them, what you say to them
+   first, and who comes after them. The team picks one draft in a [meeting](#meetings).
 2. **Six signs say how low a group hangs:** they need it now, you can reach them for nothing, nobody serves them
    well, they decide and pay themselves, you can help them this month, and they tell each other. That is a guess, and
    it says so.
@@ -1283,6 +1409,8 @@ harness beachhead                       how to find the lowest hanging fruit: se
 harness made asked <id> <group> --asked 10 --yes 4   what people did when you asked them; or: made narrow|pick|onward|only <id>
 harness made needs <id> <group> [<side> heard|seen|wrong|guess --said "…"]   what they need, and what you found out about it
 harness made others <step>              the drafts the team didn't pick; and: made choose <step> <draft>
+harness edge                            what do most people think that you believe is wrong: see What others don't see
+harness edge set|none|others|so|heard   write it down, what you found out about it, and what people say who see it too
 harness stakes [<amount> --hours 4]     what you can miss in all on trying things out: see What can be lost
 harness try [<id>]                      what is with real people now; and: try <id> A --shown 20 --did 6, try <id> done
 harness try <id> use|leave|let <A>      or you decide yourself; and: try <id> stop, try <id> others --note "…"
@@ -1336,9 +1464,10 @@ What has little to lose needs no level. The team may try it from the start, with
 [What can be lost](#what-can-be-lost).
 
 Always the owner's, at every level: what has much to lose, once the PvE says what you can miss; changing the
-business PvE; what customers want, in any PvE; relaxing, removing or rewording a requirement or constraint;
-changing what counts as success or the scope; different prices for different people; anything that may reach
-minors; confirming a declared deadline or stock count; and spending above the business budget.
+business PvE; what customers want, and what others don't see, in any PvE; relaxing, removing or rewording a
+requirement or constraint; changing what counts as success or the scope; different prices for different people;
+anything that may reach minors; confirming a declared deadline or stock count; and spending above the business
+budget.
 
 ## Benchmarks
 
@@ -1419,6 +1548,11 @@ model is involved, so the numbers measure the harness's rules. In short, from
 - **One try is one try.** Two numbers say whether an idea from the leverage map is worth going on with, not that
   it works for everyone: that is what the tests with real people are for. The harness refuses a first test that
   names an amount of money, and can't tell whether one that names none is really free.
+- **An edge is as sure as what was looked at.** Five people say little about what most people think, and one try can be
+  luck: that is why the harness keeps asking for a test with visitors. Such a test shows that people do more with the
+  version that follows from what you believe. It can't show that they do it for the reason you think. And agents on one
+  model learned from the same texts what most people think, so what looks new to them can be old news in your trade. You
+  are the one who has seen something yourself.
 - **What a change is worth is what a few people say.** The harness keeps a guess apart from what people told you,
   but it can't tell whether they would really do that other thing, or pay for the change. The tests with real
   people show that.
@@ -1512,6 +1646,7 @@ src/made.js           what the team makes in a step, and the owner's answer to i
 src/stakes.js         what can be lost with a draft: the four questions, and whether that is little or much
 src/tries.js          what is with real people: side by side, once more, what it taught, and what is left to miss
 src/pitstop.js        the pit stop: the PvE next to the numbers, what is settled, the team's advice
+src/edge.js           what others don't see: the question, how a belief can end, what was found out and what counts as proof
 src/leverage.js       the leverage map, the test sheet of an idea, the opportunity cost it saves, and what a trial says
 src/model.js          the business model: its nine parts, how it earns, its sums and what has to be true
 src/apart.js          taking a business apart: what holds it up, how anyone knows, and what to do with the pieces
@@ -1543,6 +1678,7 @@ app/agents.js         the app: the PvE interview and the agents' steps
 app/outside.js        the app: agents from outside, the question to pass on and reading the answer
 app/words.js          the app: everything the owner reads, in the plan's own words
 app/numbers.js        the app: the numbers the owner types in or brings in from a file
+app/edge.js           the app: what most people think next to what you believe, what to find out, and who sees it too
 app/stakes.js         the app: what can be lost with a decision, the versions side by side, and what the owner can miss
 app/views.js          the app: what each part of the page shows
 app/documents.js      the app: the project documents, taking them along, and closing the project

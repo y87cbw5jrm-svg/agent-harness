@@ -8,6 +8,9 @@
    against what happened. This way of working follows Oskam and others, "Ontwerpen van technische
    innovaties" (4th edition, 2026), chapter 1.
 
+   Next to the problem a PvE can say what most people get wrong about it (edge.js). That is where a business starts that
+   does something nobody else does. It stays a belief here: what was found out about it isn't written in the PvE.
+
    PvEs form layers: one for the business, others below it for products and funnels. Items lower down say
    which item above them they serve, as "business:R1".
 
@@ -15,6 +18,7 @@
    the owner depends on what it does (see classifyChange) and on the agent's level (autonomy.js). */
 import { fail, need, clean, list, DOC_ID, OWNER, TEAM } from './util.js';
 import { parseKit, formatKit, kitChange } from './ui.js';
+import { beliefLines, checkBelief, knownText as howFar } from './edge.js';
 
 /** What the result is judged by. The customers' wishes come before them, in a section of their own. */
 export const SECTIONS = ['requirements', 'constraints', 'preferences'];
@@ -22,7 +26,7 @@ export const WISHES = 'wishes';
 const ALL = [WISHES, ...SECTIONS];
 export const PREFIX = { wishes: 'W', requirements: 'R', constraints: 'C', preferences: 'P' };
 export const BINDING = new Set(['requirements', 'constraints']);
-export const FIELDS = ['title', 'request', 'problem', 'deliver', 'direction', 'howToCheck'];
+export const FIELDS = ['title', 'request', 'problem', 'belief', 'deliver', 'direction', 'howToCheck'];
 export const REF = /^[a-z][a-z0-9-]{0,39}:[WRCP]\d+$/;
 /** How much a wish matters to customers, and what that counts for. */
 export const IMPORTANCE = { high: 3, normal: 2, low: 1 };
@@ -161,6 +165,7 @@ export function normalizeDoc(raw, fixed = {}) {
   const id = fixed.id ?? raw.id;
   const parent = (fixed.parent !== undefined ? fixed.parent : raw.parent) || null;
   const deliver = raw.deliver && typeof raw.deliver === 'object' ? raw.deliver : {};
+  const belief = checkBelief(raw.belief, { owner: true });
   const doc = {
     id,
     kind: clean(fixed.kind ?? raw.kind, 40) || (parent ? 'part' : 'business'),
@@ -168,6 +173,7 @@ export function normalizeDoc(raw, fixed = {}) {
     title: clean(raw.title, 200),
     request: whole(raw.request, 8000, 'The request'),
     problem: whole(raw.problem, 4000, 'The problem to solve'),
+    ...(belief ? { belief } : {}),
     deliver: {
       deliverable: clean(deliver.deliverable, 500),
       audience: clean(deliver.audience, 500),
@@ -302,7 +308,7 @@ function keep(doc) {
     relax     – removes, rewords or loosens a binding item (a UI kit that allows more is looser)
     objective – changes a preference: what agents try to improve
     wish      – changes what customers want, or how that is known
-    scope     – changes the title, request, problem, deliverable, direction or how to check
+    scope     – changes the title, request, problem, what others don't see, deliverable, direction or how to check
     create    – a new PvE below an existing one */
 export function classifyChange(doc, change) {
   if (change.op === 'create') return 'create';
@@ -342,6 +348,7 @@ const BOILERPLATE = [
 const HEADINGS = {
   'original request': 'request',
   'the problem to solve': 'problem',
+  'what others don’t see': 'belief',
   'what to deliver': 'deliver',
   'customer wishes': 'wishes',
   'agreed direction': 'direction',
@@ -354,6 +361,8 @@ const DELIVER_LABELS = {
   'deliverable': 'deliverable', 'eventual deliverable': 'deliverable',
   'intended audience': 'audience', 'intended outcome': 'outcome',
 };
+/* The lines of what others don't see. How far that is by now is for the reader: nobody can bring it in with a file. */
+const BELIEF_LABELS = { 'most people think': 'most', 'we believe': 'instead', 'why we think so': 'saw', 'who feels it already': 'who', 'what shows who is right': 'test', 'so far': '' };
 /* A line below an item that names one of its fields. Who, Importance and Known belong to a wish, and From
    counts only when it says where an item can come from; anything else stays part of the text. */
 const KEYED = /^(Check|Metric|Serves|UI kit|From)\s+[—–-]\s+(.*)$/;
@@ -419,6 +428,18 @@ function parseWish(entry) {
   return wish;
 }
 
+/** What others don't see, like "Most people think — they want more to choose from". Text without a label says why. null when
+    it isn't that at all, but a note under the same heading. */
+function parseBelief(lines) {
+  const belief = {}, more = [];
+  for (const entry of items(lines)) {
+    const [label, value] = splitDash(entry.first), key = BELIEF_LABELS[label.toLowerCase().replace(/'/g, '’')], full = [key === undefined ? entry.first : value, ...entry.rest].join(' ');
+    if (key === undefined) more.push(full); else if (key) belief[key] = full;
+  }
+  if (!belief.most && !belief.instead) return null;
+  return more.length ? { ...belief, saw: [belief.saw, ...more].filter(Boolean).join(' ') } : belief;
+}
+
 /** Reads a PvE written by Systems Engineering or exported by the harness. Returns { doc, meta }. */
 export function fromMarkdown(markdown) {
   const lines = String(markdown).replace(/\r\n?/g, '\n').split('\n');
@@ -438,7 +459,7 @@ export function fromMarkdown(markdown) {
     const h1 = /^#\s+(.+?)\s*$/.exec(line);
     if (h1 && !current && !doc.title) { doc.title = h1[1].replace(TITLE_SUFFIX, '').trim(); continue; }
     const h2 = /^##\s+(.+?)\s*$/.exec(line);
-    if (h2) { current = { heading: h2[1], key: HEADINGS[h2[1].toLowerCase()] || null, lines: [] }; sections.push(current); continue; }
+    if (h2) { current = { heading: h2[1], key: HEADINGS[h2[1].toLowerCase().replace(/'/g, '’')] || null, lines: [] }; sections.push(current); continue; }
     if (current) current.lines.push(line);
   }
   for (const s of sections) {
@@ -446,6 +467,11 @@ export function fromMarkdown(markdown) {
     switch (s.key) {
       case 'request':
       case 'problem': doc[s.key] = body; break;
+      case 'belief': {
+        const belief = parseBelief(s.lines);
+        if (belief) doc.belief = belief; else doc.notes.push({ heading: s.heading, body });
+        break;
+      }
       case 'wishes':
         for (const entry of items(s.lines)) doc.wishes.push(parseWish(entry));
         break;
@@ -487,8 +513,9 @@ export function fromMarkdown(markdown) {
   return { doc, meta };
 }
 
-/** Writes a PvE in the Systems Engineering format, with ids, metrics and references added. */
-export function toMarkdown(doc) {
+/** Writes a PvE in the Systems Engineering format, with ids, metrics and references added. known: how far what others
+    don't see is by now, for whoever reads it. */
+export function toMarkdown(doc, { known = '' } = {}) {
   const out = [];
   const meta = [`id=${doc.id}`, `kind=${doc.kind}`];
   if (doc.parent) meta.push(`parent=${doc.parent}`);
@@ -497,6 +524,7 @@ export function toMarkdown(doc) {
   out.push(`# ${doc.title} — programme of requirements (PvE)`, '', BOILERPLATE[0], '', BOILERPLATE[1], '');
   if (doc.request) out.push('## Original request', doc.request, '');
   if (doc.problem) out.push('## The problem to solve', doc.problem, '');
+  if (doc.belief) out.push('## What others don’t see', ...beliefLines(doc.belief).map(([label, text]) => `- ${label} — ${text}`), ...(known ? [`- So far — ${known}`] : []), '');
   const d = doc.deliver || {};
   if (d.deliverable || d.audience || d.outcome) {
     out.push('## What to deliver');
@@ -685,7 +713,11 @@ export class Pve {
     return this.put(actor, { ...doc, id, parent, kind }, { note: options.note || 'Imported from Markdown' });
   }
 
-  markdown(id) { return toMarkdown(this.get(id)); }
+  /** As text, with how far what others don't see is by now. */
+  markdown(id) {
+    const doc = this.get(id);
+    return toMarkdown(doc, doc.belief ? { known: howFar(this.h.edge.of(doc.belief)) } : {});
+  }
 
   history(id) { this.get(id); return this.h.store.versions(id); }
 
@@ -936,11 +968,16 @@ function fieldText(item, fields = LINES) {
   }).join('');
 }
 
+/** ": most people think “…”, and we believe “…”" for a change that sets it. */
+function beliefText(value) {
+  try { const b = checkBelief(value, { owner: true }); return b ? `: most people think “${b.most}”, and we believe “${b.instead}”` : ': take it out'; } catch { return ''; }
+}
+
 export function describeChange(change, doc, cls) {
   const where = doc ? doc.id : '';
   switch (change.op) {
     case 'create': return `Create PvE "${change.doc && change.doc.id}" below ${where} (${cls}).`;
-    case 'set': return `Change ${change.field} of ${where}${typeof change.value === 'string' ? ` to “${clean(change.value, 200)}”` : ''} (${cls}).`;
+    case 'set': return `${change.field === 'belief' ? `Change what others don’t see in ${where}${beliefText(change.value)}` : `Change ${change.field} of ${where}${typeof change.value === 'string' ? ` to “${clean(change.value, 200)}”` : ''}`} (${cls}).`;
     case 'add': return `Add to ${where} ${change.section}: "${clean(change.item && change.item.text, 120)}"${fieldText(change.item)}${kitText(change.item)}${knownText(change.item)} (${cls}).`;
     case 'remove': return `Remove ${where}:${change.id} (${cls}).`;
     case 'update': return `Update ${where}:${change.id}${fieldText(change.item, ['text', ...LINES])}${kitText(change.item)}${knownText(change.item)} (${cls}).`;

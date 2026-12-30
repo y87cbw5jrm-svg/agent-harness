@@ -23,6 +23,7 @@
 import { need, clean, list, OWNER, SYSTEM, TEAM, percent, points, plural, perUnit, hashFraction, sentence } from './util.js';
 import { sampleSize, minDetectable, twoProportion, wilson, normInv, normCdf } from './stats.js';
 import { isRate, meets, formatMetric, parseMetric, REF } from './pve.js';
+import { sameBelief } from './edge.js';
 import { checkLaunch } from './rules.js';
 import { parseUse } from './ui.js';
 import { subjectName } from './apart.js';
@@ -165,7 +166,8 @@ export class Experiments {
   /** A design, checked and worked out, without saving it: the sample each version needs and the days
       that takes. A draft for the team must be able to reach a decision; the owner may save an
       underpowered one and force its launch. few: with little to lose it may go ahead with fewer people than it needs to be
-      sure. tasks: the real-world work the test needs, each serving an item in the PvE. */
+      sure. tasks: the real-world work the test needs, each serving an item in the PvE. belief: true when the test shows who
+      is right about what others don't see (edge.js): the new versions follow from that, and the control doesn't. */
   check(spec = {}, { owner = false, few = false } = {}) {
     const pve = this.h.pve.get(clean(spec.pve, 40));
     const title = clean(spec.title, 200);
@@ -244,10 +246,12 @@ export class Experiments {
         explanation = spec.explanation;
       }
     }
-    const tasks = list(spec.tasks).slice(0, 6).map(t => this.h.tasks.check(pve.id, t));
+    const tasks = list(spec.tasks).slice(0, 6).map(t => this.h.tasks.check(pve.id, t)), sees = spec.belief === true ? this.h.edge.now() : null;
+    need(spec.belief !== true || sees, 'Nobody said yet what others don’t see about this problem, so no test can show who is right. Leave belief out.');
     return {
       title, hypothesis, pve: pve.id, pveVersion: pve.version, analysis, explanation,
       variants: vs, objective, guardrails, design, advice, status, ...(tasks.length ? { tasks } : {}),
+      ...(sees ? { sees: { most: sees.most, instead: sees.instead, versions: vs.slice(1).map(v => v.id) } } : {}),
     };
   }
 
@@ -302,12 +306,13 @@ export class Experiments {
     const from = cards.filter(c => used.has(c)).map(c => c.draft), one = from.length === 1, first = from[0], unique = (xs, key) => [...new Map(xs.map(x => [key(x), x])).values()];
     const wait = Math.max(...from.map(d => d.design.wait || 0)), dailyTraffic = Math.max(...from.map(d => d.design.dailyTraffic));
     const variants = [{ ...now, id: IDS[0] }, ...picked.map(({ v }, i) => ({ ...v, id: IDS[i + 1] }))], names = picked.map(({ v }) => v.name), named = `${names.slice(0, -1).join(', ')} or ${names.at(-1)}`;
-    const why = from.find(d => d.analysis), tasks = unique(from.flatMap(d => d.tasks || []), t => t.title.toLowerCase()).slice(0, 6), rest = c => ({ text: c.text, ...(c.dangers ? { dangers: c.dangers } : {}) });
+    const why = from.find(d => d.analysis), about = from.find(d => d.sees), tasks = unique(from.flatMap(d => d.tasks || []), t => t.title.toLowerCase()).slice(0, 6), rest = c => ({ text: c.text, ...(c.dangers ? { dangers: c.dangers } : {}) });
     const exp = this.insert({
       title: one ? first.title : clean(names.length > 1 ? named : names[0], 200), hypothesis: one ? first.hypothesis : clean([...new Set(from.map(d => sentence(d.hypothesis)))].join(' '), 1000),
       pve: first.pve, pveVersion: first.pveVersion, analysis: why ? why.analysis : null, explanation: why ? why.explanation : null,
       variants, objective: first.objective, guardrails: unique(from.flatMap(d => d.guardrails), g => formatMetric(g.metric)),
       design: this.quickDesign({ ...first.design, wait, dailyTraffic }, variants.length), advice: null, status: 'draft', ...(tasks.length ? { tasks } : {}),
+      ...(about ? { sees: { ...about.sees, versions: picked.map(({ c }, i) => (sameBelief(c.draft.sees, about.sees) ? IDS[i + 1] : '')).filter(Boolean) } } : {}),
       stakes: { ...from.map(d => d.stakes).reduce(careful), money: cents(money) },
       quick: { round: round.id, go: 1, money: cents(money), from: Object.fromEntries(picked.map(({ c }, i) => [IDS[i + 1], c.id])), held: aside.map(rest), left: safe.filter(c => !used.has(c)).map(rest) },
     }, TEAM);
@@ -361,7 +366,7 @@ export class Experiments {
     const beach = this.h.made.aimed(), size = beach && progressOf(beach, this.h.now()).group.size, tried = this.h.tries.lessons({ step: 'test', last: 3 });
     return {
       question: 'Which test does the team run next?',
-      context: `${a ? `The latest analysis, ${a.id}: ${a.conclusion} ` : ''}${tried.length ? `What was tried before, newest first: ${tried.join(' ')} ` : ''}${stakes ? `When little can be lost with a test, it doesn’t have to be sure: the new versions of several of you run side by side for ${SOON} days at most, and the one that does clearly better goes once more. A big change shows with few people, and a small one doesn’t. ` : ''}${made.length ? `What the team made and works from: ${made.join(', ')}. ` : ''}${learnt.length ? `Taken apart, to learn from: ${learnt.join(', ')}. ` : ''}${beach ? `The team captures one small group first (${beach.id}). ${aimText(beach, this.h.policy().currency, this.h.now())} The test is for these people. ${this.h.made.fitting(beach)}${size ? ` There are only about ${size.toLocaleString('en-US')} of them, and two versions share them: look for a change that is so big that this many people can show it. Say so when the test needs more people than there are.` : ''} ` : ''}${going.length ? `Not ended yet: ${going.join(', ')}.` : 'No test is running.'}`,
+      context: `${a ? `The latest analysis, ${a.id}: ${a.conclusion} ` : ''}${tried.length ? `What was tried before, newest first: ${tried.join(' ')} ` : ''}${this.h.edge.forTest() ? `${this.h.edge.forTest()} ` : ''}${stakes ? `When little can be lost with a test, it doesn’t have to be sure: the new versions of several of you run side by side for ${SOON} days at most, and the one that does clearly better goes once more. A big change shows with few people, and a small one doesn’t. ` : ''}${made.length ? `What the team made and works from: ${made.join(', ')}. ` : ''}${learnt.length ? `Taken apart, to learn from: ${learnt.join(', ')}. ` : ''}${beach ? `The team captures one small group first (${beach.id}). ${aimText(beach, this.h.policy().currency, this.h.now())} The test is for these people. ${this.h.made.fitting(beach)}${size ? ` There are only about ${size.toLocaleString('en-US')} of them, and two versions share them: look for a change that is so big that this many people can show it. Say so when the test needs more people than there are.` : ''} ` : ''}${going.length ? `Not ended yet: ${going.join(', ')}.` : 'No test is running.'}`,
     };
   }
 
@@ -961,12 +966,35 @@ export class Experiments {
     return this.decided(exp, q.leads, `${id} wins on ${rateOf(m)}: it did better twice, with different people. ${counts}${profitSummary}`, extra);
   }
 
+  /** What a test shows about what others don't see, for the owner: whose that is (own: the owner's), what it showed (shown:
+      yes or no, '' while nobody knows), when it says so (rule), and what came out (result). null for another test. */
+  about(exp) {
+    if (!exp.sees) return null;
+    const { most, instead, versions } = exp.sees, own = sameBelief(exp.sees, (this.h.pve.root() || {}).belief), right = own ? 'you are right' : 'the idea is right';
+    const shown = (this.shows(exp.sees).find(x => x.test === exp.id) || {}).is || '';
+    return {
+      most, instead, own, shown,
+      rule: `When version ${versions.join(' or ')} wins, ${right}. When version A does clearly better${versions.length > 1 ? ' than each of them' : ''}, most people are. Anything else says nothing about it.`,
+      result: !shown ? 'This test didn’t show who is right.' : shown === 'yes' ? `This test shows that ${right}.` : 'This test shows that most people are right.',
+    };
+  }
+
+  /** What tests with visitors showed about what others don't see (edge.js). A version that follows from it wins: it is so.
+      What runs now does better than every one of those, and not by chance: it isn't. Anything else shows nothing. */
+  shows(b) {
+    return this.h.store.all('experiment').filter(e => e.sees && e.status === 'concluded' && sameBelief(e.sees, b)).flatMap(e => {
+      const { winner, comparisons = [], summary: text, decidedAt: at } = e.result, ours = e.sees.versions;
+      const is = ours.includes(winner) ? 'yes' : !winner && ours.every(id => comparisons.some(c => c.version === id && c.significant && !c.better)) ? 'no' : '';
+      return is ? [{ is, test: e.id, title: e.title, text, at }] : [];
+    });
+  }
+
   /** A test that reached a decision: what it says is kept, and every forecast it answers is scored. */
   decided(exp, winner, summary, result) {
     const { id } = exp;
     exp.status = 'concluded';
     exp.result = { decidedAt: this.h.now(), winner, ...result, summary };
-    this.save(exp);
+    this.h.edge.during([exp.sees], () => this.save(exp));
     this.h.log(SYSTEM, 'experiment.concluded', id, { winner, summary });
     this.h.understand.addFinding(SYSTEM, { kind: 'result', summary: `${exp.title}: ${summary}`, refs: [exp.objective.ref], experiment: id, data: { winner } });
     for (const r of this.h.meeting.linked(id)) {
@@ -1037,6 +1065,7 @@ export class Experiments {
       out.sideBySide = { go: exp.quick.go, versions: this.shown(exp).map(v => v.id), ...(q ? { bestSoFar: q.leads, first: q.first.summary } : {}), rule: `The one that does clearly better than what runs now goes once more with other people, for at most ${plural(SOON, 'day')} each time. When it does better again, it wins.` };
     }
     if (exp.stakes) out.stakes = exp.stakes;
+    if (exp.sees) out.shows = { most: exp.sees.most, instead: exp.sees.instead, versions: exp.sees.versions, rule: 'When one of these versions wins, it is so. When what runs now does clearly better than all of them, most people are right.' };
     const made = this.h.meeting.madeIt('experiment', id);
     if (made) out.meeting = { id: made.id, why: made.decision.why };
     const rewriting = this.h.meeting.openOn('revision', id);
